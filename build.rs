@@ -1,0 +1,31 @@
+//! Linka SDL2 mesmo sem pacote -dev (só a lib de runtime .so.0),
+//! que é o caso do Arch-R e desta VM.
+use std::path::Path;
+
+fn main() {
+    let dirs = [
+        "/usr/lib",
+        "/usr/lib64",
+        "/usr/lib/x86_64-linux-gnu",
+        "/usr/lib/aarch64-linux-gnu",
+        "/lib",
+        "/lib/x86_64-linux-gnu",
+        "/lib/aarch64-linux-gnu",
+    ];
+    for dir in dirs {
+        if Path::new(dir).join("libSDL2.so").exists() {
+            println!("cargo:rustc-link-search=native={dir}");
+            println!("cargo:rustc-link-lib=dylib=SDL2");
+            return;
+        }
+    }
+    for dir in dirs {
+        if Path::new(dir).join("libSDL2-2.0.so.0").exists() {
+            println!("cargo:rustc-link-search=native={dir}");
+            println!("cargo:rustc-link-lib=dylib:+verbatim=libSDL2-2.0.so.0");
+            return;
+        }
+    }
+    // Último recurso: deixa o linker procurar no caminho padrão
+    println!("cargo:rustc-link-lib=dylib=SDL2");
+}

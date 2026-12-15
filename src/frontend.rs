@@ -1,0 +1,873 @@
+//! Frontend SDL2 com menu grande em PT-BR (640x480, pensado pro R36S).
+//!
+//! Sem crate externa: FFI direto pra libSDL2, que já existe no Arch-R.
+//! A tela é desenhada num canvas software 640x480 e enviada como textura
+//! — simples, previsível e rápido o bastante pra GB/GBC/GBA.
+//!
+//! Controles:
+//! - Menu: L3, Guide, Select+X, Select+Start ou Esc
+//! - Jogo: D-pad/analógico, A/B/X/Y (X/Y = A/B turbo simples: mapeiam
+//!   pra A/B), L/R, Select, Start
+//! - Teclado: setas, X=A, Z=B, Q/W=L/R, Enter=Start, Shift=Select,
+//!   Tab segurado = fast-forward, F5/F8 = salvar/carregar estado
+//! - No menu: cima/baixo navega, A/Enter confirma, B/Esc volta,
+//!   esquerda/direita ajusta slot/velocidade/tela/paleta
+
+use crate::font;
+use crate::gb::Gb;
+use crate::gba::Gba;
+use crate::{title_of, Input, Kind, System};
+use std::ffi::CString;
+use std::os::raw::{c_char, c_int, c_void};
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+pub const SCREEN_W: usize = 640;
+pub const SCREEN_H: usize = 480;
+
+// ---------- FFI SDL2 (só o que usamos) ----------
+extern "C" {
+    fn SDL_Init(flags: u32) -> c_int;
+    fn SDL_Quit();
+    fn SDL_GetError() -> *const c_char;
+    fn SDL_CreateWindow(
+        title: *const c_char, x: c_int, y: c_int, w: c_int, h: c_int, flags: u32,
+    ) -> *mut c_void;
+    fn SDL_DestroyWindow(w: *mut c_void);
+    fn SDL_CreateRenderer(w: *mut c_void, index: c_int, flags: u32) -> *mut c_void;
+    fn SDL_DestroyRenderer(r: *mut c_void);
+    fn SDL_CreateTexture(
+        r: *mut c_void, format: u32, access: c_int, w: c_int, h: c_int,
+    ) -> *mut c_void;
+    fn SDL_DestroyTexture(t: *mut c_void);
+    fn SDL_UpdateTexture(
+        t: *mut c_void, rect: *const c_void, pixels: *const c_void, pitch: c_int,
+    ) -> c_int;
+    fn SDL_RenderClear(r: *mut c_void) -> c_int;
+    fn SDL_RenderCopy(
+        r: *mut c_void, t: *mut c_void, src: *const c_void, dst: *const c_void,
+    ) -> c_int;
+    fn SDL_RenderPresent(r: *mut c_void);
+    fn SDL_SetTextureBlendMode(t: *mut c_void, mode: c_int) -> c_int;
+    fn SDL_PollEvent(event: *mut u8) -> c_int;
+    fn SDL_NumJoysticks() -> c_int;
+    fn SDL_IsGameController(index: c_int) -> c_int;
+    fn SDL_GameControllerOpen(index: c_int) -> *mut c_void;
+    fn SDL_GameControllerClose(c: *mut c_void);
+    fn SDL_ShowCursor(toggle: c_int) -> c_int;
+    fn SDL_OpenAudioDevice(
+        device: *const c_char, iscapture: c_int,
+        desired: *const AudioSpec, obtained: *mut AudioSpec, allowed: c_int,
+    ) -> u32;
+    fn SDL_PauseAudioDevice(dev: u32, pause_on: c_int);
+    fn SDL_QueueAudio(dev: u32, data: *const c_void, len: u32) -> c_int;
+    fn SDL_GetQueuedAudioSize(dev: u32) -> u32;
+    fn SDL_ClearQueuedAudio(dev: u32);
+    fn SDL_CloseAudioDevice(dev: u32);
+}
+
+#[repr(C)]
+struct AudioSpec {
+    freq: c_int,
+    format: u16,
+    channels: u8,
+    silence: u8,
+    samples: u16,
+    padding: u16,
+    size: u32,
+    callback: *mut c_void,
+    userdata: *mut c_void,
+}
+
+const SDL_INIT_AUDIO: u32 = 0x10;
+const SDL_INIT_VIDEO: u32 = 0x20;
+const SDL_INIT_JOYSTICK: u32 = 0x200;
+const SDL_INIT_GAMECONTROLLER: u32 = 0x2000;
+const SDL_WINDOW_SHOWN: u32 = 0x4;
+const SDL_WINDOW_FULLSCREEN_DESKTOP: u32 = 0x1001;
+const SDL_RENDERER_SOFTWARE: u32 = 0x1;
+const SDL_RENDERER_ACCELERATED: u32 = 0x2;
+const SDL_TEXTUREACCESS_STREAMING: c_int = 1;
+const SDL_PIXELFORMAT_ARGB8888: u32 = 372_645_892;
+
+const EV_QUIT: u32 = 0x100;
+const EV_KEYDOWN: u32 = 0x300;
+const EV_KEYUP: u32 = 0x301;
+const EV_CONTROLLER_AXIS: u32 = 0x650;
+const EV_CONTROLLER_BUTTONDOWN: u32 = 0x651;
+const EV_CONTROLLER_BUTTONUP: u32 = 0x652;
+const EV_CONTROLLER_DEVICEADDED: u32 = 0x653;
+
+fn sdl_error() -> String {
+    unsafe {
+        let p = SDL_GetError();
+        if p.is_null() {
+            return "erro SDL desconhecido".into();
+        }
+        std::ffi::CStr::from_ptr(p).to_string_lossy().into_owned()
+    }
+}
+
+struct Sdl {
+    window: *mut c_void,
+    renderer: *mut c_void,
+    texture: *mut c_void,
+    controller: *mut c_void,
+    audio_device: u32,
+}
+
+impl Sdl {
+    fn new(fullscreen: bool) -> Result<Self, String> {
+        unsafe {
+            if SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_JOYSTICK | SDL_INIT_GAMECONTROLLER) != 0 {
+                return Err(format!("SDL_Init: {}", sdl_error()));
+            }
+            let title = CString::new("Capixaba Emu").unwrap();
+            let flags = SDL_WINDOW_SHOWN
+                | if fullscreen { SDL_WINDOW_FULLSCREEN_DESKTOP } else { 0 };
+            let window = SDL_CreateWindow(
+                title.as_ptr(), 0x2FFF_0000, 0x2FFF_0000,
+                SCREEN_W as c_int, SCREEN_H as c_int, flags,
+            );
+            if window.is_null() {
+                return Err(format!("SDL_CreateWindow: {}", sdl_error()));
+            }
+            let mut renderer = SDL_CreateRenderer(window, -1, SDL_RENDERER_ACCELERATED);
+            if renderer.is_null() {
+                renderer = SDL_CreateRenderer(window, -1, SDL_RENDERER_SOFTWARE);
+            }
+            if renderer.is_null() {
+                return Err(format!("SDL_CreateRenderer: {}", sdl_error()));
+            }
+            let texture = SDL_CreateTexture(
+                renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING,
+                SCREEN_W as c_int, SCREEN_H as c_int,
+            );
+            if texture.is_null() {
+                return Err(format!("SDL_CreateTexture: {}", sdl_error()));
+            }
+            // Canvas é RGB888 (alfa=0): sem isto, renderer acelerado
+            // mistura com o fundo preto e a tela fica preta.
+            SDL_SetTextureBlendMode(texture, 0); // SDL_BLENDMODE_NONE
+            SDL_ShowCursor(0);
+            let spec = AudioSpec {
+                freq: 44_100, format: 0x8010, channels: 2, silence: 0,
+                samples: 1024, padding: 0, size: 0,
+                callback: std::ptr::null_mut(), userdata: std::ptr::null_mut(),
+            };
+            let audio_device = SDL_OpenAudioDevice(
+                std::ptr::null(), 0, &spec, std::ptr::null_mut(), 0,
+            );
+            if audio_device != 0 {
+                SDL_PauseAudioDevice(audio_device, 0);
+            }
+            let mut sdl = Self {
+                window, renderer, texture,
+                controller: std::ptr::null_mut(), audio_device,
+            };
+            sdl.open_controller();
+            Ok(sdl)
+        }
+    }
+
+    fn open_controller(&mut self) {
+        unsafe {
+            if !self.controller.is_null() {
+                return;
+            }
+            for i in 0..SDL_NumJoysticks() {
+                if SDL_IsGameController(i) == 1 {
+                    self.controller = SDL_GameControllerOpen(i);
+                    if !self.controller.is_null() {
+                        break;
+                    }
+                }
+            }
+        }
+    }
+
+    fn queue_audio(&self, samples: &[i16]) {
+        if self.audio_device == 0 || samples.is_empty() {
+            return;
+        }
+        unsafe {
+            // Não deixa a fila crescer sem limite (latência)
+            if SDL_GetQueuedAudioSize(self.audio_device) > 44_100 * 4 / 2 {
+                SDL_ClearQueuedAudio(self.audio_device);
+            }
+            SDL_QueueAudio(
+                self.audio_device,
+                samples.as_ptr() as *const c_void,
+                (samples.len() * 2) as u32,
+            );
+        }
+    }
+
+    fn clear_audio(&self) {
+        if self.audio_device != 0 {
+            unsafe { SDL_ClearQueuedAudio(self.audio_device) };
+        }
+    }
+
+    fn present(&self, canvas: &[u32]) {
+        unsafe {
+            SDL_UpdateTexture(
+                self.texture, std::ptr::null(),
+                canvas.as_ptr() as *const c_void, (SCREEN_W * 4) as c_int,
+            );
+            SDL_RenderClear(self.renderer);
+            SDL_RenderCopy(self.renderer, self.texture, std::ptr::null(), std::ptr::null());
+            SDL_RenderPresent(self.renderer);
+        }
+    }
+}
+
+impl Drop for Sdl {
+    fn drop(&mut self) {
+        unsafe {
+            if self.audio_device != 0 { SDL_CloseAudioDevice(self.audio_device); }
+            if !self.controller.is_null() { SDL_GameControllerClose(self.controller); }
+            if !self.texture.is_null() { SDL_DestroyTexture(self.texture); }
+            if !self.renderer.is_null() { SDL_DestroyRenderer(self.renderer); }
+            if !self.window.is_null() { SDL_DestroyWindow(self.window); }
+            SDL_Quit();
+        }
+    }
+}
+
+// ---------- Canvas / desenho ----------
+struct Canvas {
+    px: Vec<u32>,
+}
+
+impl Canvas {
+    fn new() -> Self {
+        Self { px: vec![0x101418; SCREEN_W * SCREEN_H] }
+    }
+    fn fill(&mut self, color: u32) {
+        self.px.iter_mut().for_each(|p| *p = color);
+    }
+    fn rect(&mut self, x: i32, y: i32, w: i32, h: i32, color: u32) {
+        for yy in y.max(0)..(y + h).min(SCREEN_H as i32) {
+            for xx in x.max(0)..(x + w).min(SCREEN_W as i32) {
+                self.px[yy as usize * SCREEN_W + xx as usize] = color;
+            }
+        }
+    }
+    fn blend_rect(&mut self, x: i32, y: i32, w: i32, h: i32, color: u32, alpha: u32) {
+        // alpha 0..=255 do color sobre o fundo
+        let (r, g, b) = ((color >> 16) & 0xFF, (color >> 8) & 0xFF, color & 0xFF);
+        for yy in y.max(0)..(y + h).min(SCREEN_H as i32) {
+            for xx in x.max(0)..(x + w).min(SCREEN_W as i32) {
+                let i = yy as usize * SCREEN_W + xx as usize;
+                let bg = self.px[i];
+                let mix = |fg: u32, bgc: u32| (fg * alpha + bgc * (255 - alpha)) / 255;
+                self.px[i] = (mix(r, (bg >> 16) & 0xFF) << 16)
+                    | (mix(g, (bg >> 8) & 0xFF) << 8)
+                    | mix(b, bg & 0xFF);
+            }
+        }
+    }
+    fn border(&mut self, x: i32, y: i32, w: i32, h: i32, thickness: i32, color: u32) {
+        self.rect(x, y, w, thickness, color);
+        self.rect(x, y + h - thickness, w, thickness, color);
+        self.rect(x, y, thickness, h, color);
+        self.rect(x + w - thickness, y, thickness, h, color);
+    }
+    fn text(&mut self, x: i32, y: i32, scale: usize, color: u32, text: &str) {
+        let mut cx = x;
+        for ch in text.chars() {
+            if let Some(rows) = font::glyph(ch) {
+                for (ry, row) in rows.iter().enumerate() {
+                    for (rx, bit) in row.bytes().enumerate() {
+                        if bit == b'1' {
+                            self.rect(
+                                cx + (rx * scale) as i32,
+                                y + (ry * scale) as i32,
+                                scale as i32, scale as i32, color,
+                            );
+                        }
+                    }
+                }
+            }
+            cx += (6 * scale) as i32;
+        }
+    }
+    fn text_centered(&mut self, y: i32, scale: usize, color: u32, text: &str) {
+        let w = font::text_width(text, scale) as i32;
+        self.text((SCREEN_W as i32 - w) / 2, y, scale, color, text);
+    }
+}
+
+// ---------- App / menu ----------
+pub struct PlayOptions {
+    pub fullscreen: bool,
+    pub start_in_menu: bool,
+    pub max_frames: Option<u64>,
+    pub screenshot: Option<PathBuf>,
+    pub fit_screen: bool,
+    pub perf_log: Option<PathBuf>,
+}
+
+impl Default for PlayOptions {
+    fn default() -> Self {
+        Self {
+            fullscreen: false,
+            start_in_menu: false,
+            max_frames: None,
+            screenshot: None,
+            fit_screen: false,
+            perf_log: None,
+        }
+    }
+}
+
+const ITEMS: usize = 11;
+// 0 Continuar, 1 Salvar estado, 2 Carregar estado, 3 Slot,
+// 4 Velocidade, 5 Tela, 6 Paleta GB, 7 Som, 8 Foto, 9 Reiniciar, 10 Sair
+
+struct App {
+    sys: Box<dyn System>,
+    rom: Vec<u8>,
+    kind: Kind,
+    rom_path: PathBuf,
+    game_title: String,
+    menu_open: bool,
+    selected: usize,
+    slot: u8,
+    speed: u32,
+    fit_screen: bool,
+    palette_gray: bool,
+    sound_on: bool,
+    message: String,
+    message_frames: u32,
+    kb: Input,
+    pad: Input,
+    axis_x: i16,
+    axis_y: i16,
+    fast_forward: bool,
+    quit: bool,
+    frames: u64,
+    show_fps: bool,
+    fps_value: f64,
+    fps_count: u32,
+    fps_since: Instant,
+}
+
+fn make_system(rom: Vec<u8>, kind: Kind) -> Box<dyn System> {
+    match kind {
+        Kind::Gba => Box::new(Gba::new(rom)),
+        _ => Box::new(Gb::new(rom)),
+    }
+}
+
+fn write_atomic(path: &Path, data: &[u8]) -> std::io::Result<()> {
+    let tmp = path.with_extension("tmp");
+    std::fs::write(&tmp, data)?;
+    std::fs::rename(&tmp, path)
+}
+
+impl App {
+    fn new(rom: Vec<u8>, kind: Kind, rom_path: PathBuf, opts: &PlayOptions) -> Self {
+        let game_title = {
+            let t = title_of(&rom, kind);
+            if t.is_empty() {
+                rom_path.file_stem().map(|s| s.to_string_lossy().into_owned())
+                    .unwrap_or_else(|| "JOGO".into())
+            } else {
+                t
+            }
+        };
+        let mut sys = make_system(rom.clone(), kind);
+        let sav = rom_path.with_extension("sav");
+        if let Ok(data) = std::fs::read(&sav) {
+            sys.load_save_ram(&data);
+        }
+        Self {
+            sys,
+            rom,
+            kind,
+            rom_path,
+            game_title,
+            menu_open: opts.start_in_menu,
+            selected: 0,
+            slot: 1,
+            speed: 1,
+            fit_screen: opts.fit_screen,
+            palette_gray: false,
+            sound_on: true,
+            message: String::new(),
+            message_frames: 0,
+            kb: Input::default(),
+            pad: Input::default(),
+            axis_x: 0,
+            axis_y: 0,
+            fast_forward: false,
+            quit: false,
+            show_fps: true,
+            fps_value: 0.0,
+            fps_count: 0,
+            fps_since: Instant::now(),
+            frames: 0,
+        }
+    }
+
+    fn say(&mut self, msg: impl Into<String>) {
+        self.message = msg.into();
+        self.message_frames = 180;
+    }
+
+    fn state_path(&self) -> PathBuf {
+        self.rom_path.with_extension(format!("state{}", self.slot))
+    }
+
+    fn save_battery(&mut self) {
+        if !self.sys.save_ram().is_empty() {
+            let sav = self.rom_path.with_extension("sav");
+            let data = self.sys.save_ram().to_vec();
+            let _ = write_atomic(&sav, &data);
+        }
+    }
+
+    fn save_state(&mut self) {
+        let path = self.state_path();
+        match write_atomic(&path, &self.sys.save_state()) {
+            Ok(()) => self.say(format!("ESTADO SALVO NO SLOT {}", self.slot)),
+            Err(e) => self.say(format!("ERRO AO SALVAR: {e}")),
+        }
+        self.save_battery();
+    }
+
+    fn load_state(&mut self) {
+        let path = self.state_path();
+        match std::fs::read(&path) {
+            Ok(data) if self.sys.load_state(&data) => {
+                self.say(format!("ESTADO {} CARREGADO", self.slot));
+                self.menu_open = false;
+            }
+            Ok(_) => self.say("ARQUIVO DE ESTADO INVALIDO"),
+            Err(_) => self.say(format!("SLOT {} VAZIO", self.slot)),
+        }
+    }
+
+    fn screenshot(&mut self, canvas: &Canvas) {
+        let path = self.rom_path.with_extension(format!("foto{}.ppm", self.frames));
+        let mut ppm = format!("P6\n{SCREEN_W} {SCREEN_H}\n255\n").into_bytes();
+        for px in &canvas.px {
+            ppm.extend_from_slice(&[(px >> 16) as u8, (px >> 8) as u8, *px as u8]);
+        }
+        match std::fs::write(&path, ppm) {
+            Ok(()) => self.say("FOTO SALVA"),
+            Err(e) => self.say(format!("ERRO NA FOTO: {e}")),
+        }
+    }
+
+    fn reset(&mut self) {
+        self.save_battery();
+        self.sys = make_system(self.rom.clone(), self.kind);
+        let sav = self.rom_path.with_extension("sav");
+        if let Ok(data) = std::fs::read(&sav) {
+            self.sys.load_save_ram(&data);
+        }
+        self.menu_open = false;
+        self.say("JOGO REINICIADO");
+    }
+
+    fn menu_label(&self, item: usize) -> String {
+        match item {
+            0 => "CONTINUAR".into(),
+            1 => "SALVAR ESTADO".into(),
+            2 => "CARREGAR ESTADO".into(),
+            3 => format!("SLOT: < {} >", self.slot),
+            4 => format!("VELOCIDADE: < {}X >", self.speed),
+            5 => format!("TELA: < {} >", if self.fit_screen { "PREENCHER" } else { "INTEIRA" }),
+            6 => format!("PALETA GB: < {} >", if self.palette_gray { "CINZA" } else { "VERDE" }),
+            7 => format!("SOM: < {} >", if self.sound_on { "LIGADO" } else { "DESLIGADO" }),
+            8 => "TIRAR FOTO".into(),
+            9 => "REINICIAR JOGO".into(),
+            _ => "SAIR".into(),
+        }
+    }
+
+    fn menu_adjust(&mut self, dir: i32) {
+        match self.selected {
+            3 => {
+                self.slot = ((self.slot as i32 - 1 + dir).rem_euclid(4) + 1) as u8;
+            }
+            4 => {
+                let speeds = [1u32, 2, 4];
+                let i = speeds.iter().position(|&s| s == self.speed).unwrap_or(0) as i32;
+                self.speed = speeds[(i + dir).rem_euclid(3) as usize];
+            }
+            5 => self.fit_screen = !self.fit_screen,
+            6 => self.palette_gray = !self.palette_gray,
+            7 => self.sound_on = !self.sound_on,
+            _ => {}
+        }
+    }
+
+    fn menu_confirm(&mut self, canvas: &Canvas) {
+        match self.selected {
+            0 => self.menu_open = false,
+            1 => self.save_state(),
+            2 => self.load_state(),
+            3 | 4 | 5 | 6 | 7 => self.menu_adjust(1),
+            8 => self.screenshot(canvas),
+            9 => self.reset(),
+            _ => self.quit = true,
+        }
+    }
+
+    fn current_input(&self) -> Input {
+        let mut i = self.kb;
+        let p = self.pad;
+        i.a |= p.a; i.b |= p.b; i.select |= p.select; i.start |= p.start;
+        i.right |= p.right || self.axis_x > 12000;
+        i.left |= p.left || self.axis_x < -12000;
+        i.down |= p.down || self.axis_y > 12000;
+        i.up |= p.up || self.axis_y < -12000;
+        i.l |= p.l; i.r |= p.r;
+        i
+    }
+
+    fn draw(&self, canvas: &mut Canvas) {
+        canvas.fill(0x101418);
+        // Jogo escalado (inteiro ou preencher), vizinho mais próximo
+        let (gw, gh) = (self.sys.width(), self.sys.height());
+        let scale = if self.fit_screen {
+            (SCREEN_W as f32 / gw as f32).min(SCREEN_H as f32 / gh as f32)
+        } else {
+            ((SCREEN_W / gw).min(SCREEN_H / gh)).max(1) as f32
+        };
+        let (dw, dh) = ((gw as f32 * scale) as usize, (gh as f32 * scale) as usize);
+        let (ox, oy) = ((SCREEN_W - dw) / 2, (SCREEN_H - dh) / 2);
+        let fb = self.sys.framebuffer();
+        // mapas de amostragem pré-calculados (sem float por pixel)
+        let x_map: Vec<usize> = (0..dw)
+            .map(|x| ((x as f32 / scale) as usize).min(gw - 1))
+            .collect();
+        for y in 0..dh {
+            let sy = ((y as f32 / scale) as usize).min(gh - 1);
+            let src_row = &fb[sy * gw..sy * gw + gw];
+            let dst_base = (oy + y) * SCREEN_W + ox;
+            for (x, &sx) in x_map.iter().enumerate() {
+                let mut px = src_row[sx];
+                if self.palette_gray {
+                    px = match px {
+                        0xE0F8D0 => 0xF8F8F8,
+                        0x88C070 => 0xA8A8A8,
+                        0x346856 => 0x585858,
+                        0x081820 => 0x080808,
+                        other => other,
+                    };
+                }
+                canvas.px[dst_base + x] = px;
+            }
+        }
+
+        if self.menu_open {
+            canvas.blend_rect(0, 0, SCREEN_W as i32, SCREEN_H as i32, 0x000000, 150);
+            let (x, y, w, h) = (60, 14, 520, 452);
+            canvas.blend_rect(x, y, w, h, 0x14202A, 235);
+            canvas.border(x, y, w, h, 4, 0x2EC4B6);
+            canvas.text_centered(y + 18, 4, 0xFFFFFF, "CAPIXABA EMU");
+            let subtitle = format!("PAUSADO - {}", self.game_title.to_uppercase());
+            let subtitle: String = subtitle.chars().take(38).collect();
+            canvas.text_centered(y + 56, 2, 0x9AD1C8, &subtitle);
+            for item in 0..ITEMS {
+                let iy = y + 82 + item as i32 * 29;
+                if item == self.selected {
+                    canvas.rect(x + 24, iy - 5, w - 48, 30, 0x1D4A44);
+                    canvas.text(x + 36, iy, 3, 0x2EC4B6, ">");
+                }
+                let color = if item == self.selected { 0xFFFFFF } else { 0xC8D6DA };
+                canvas.text(x + 72, iy, 3, color, &self.menu_label(item));
+            }
+            canvas.text_centered(
+                y + h - 30, 2, 0x7FA8A0, "A CONFIRMA   B VOLTA   L3 MENU",
+            );
+        }
+
+        if self.show_fps {
+            let label = format!("FPS {:.1}", self.fps_value);
+            let w = font::text_width(&label, 2) as i32 + 16;
+            canvas.blend_rect(6, 6, w, 26, 0x000000, 180);
+            canvas.text(14, 11, 2, 0x2EC4B6, &label);
+        }
+
+        if self.message_frames > 0 && !self.message.is_empty() {
+            let w = font::text_width(&self.message, 2) as i32 + 24;
+            let x = (SCREEN_W as i32 - w) / 2;
+            canvas.blend_rect(x, SCREEN_H as i32 - 44, w, 32, 0x14202A, 230);
+            canvas.border(x, SCREEN_H as i32 - 44, w, 32, 2, 0x2EC4B6);
+            canvas.text_centered(SCREEN_H as i32 - 36, 2, 0xFFFFFF, &self.message);
+        }
+    }
+}
+
+// ---------- Entrada e loop principal ----------
+#[derive(Clone, Copy, PartialEq)]
+enum Action {
+    Up, Down, Left, Right, Confirm, Back, Menu, Save, Load, Shot,
+}
+
+impl App {
+    fn handle_action(&mut self, action: Action, canvas: &Canvas) {
+        if self.menu_open {
+            match action {
+                Action::Up => self.selected = (self.selected + ITEMS - 1) % ITEMS,
+                Action::Down => self.selected = (self.selected + 1) % ITEMS,
+                Action::Left => self.menu_adjust(-1),
+                Action::Right => self.menu_adjust(1),
+                Action::Confirm => self.menu_confirm(canvas),
+                Action::Back | Action::Menu => self.menu_open = false,
+                _ => {}
+            }
+        } else {
+            match action {
+                Action::Menu => {
+                    self.menu_open = true;
+                    self.selected = 0;
+                    self.save_battery();
+                }
+                Action::Save => self.save_state(),
+                Action::Load => self.load_state(),
+                Action::Shot => self.screenshot(canvas),
+                _ => {}
+            }
+        }
+    }
+
+    fn key(&mut self, sym: i32, down: bool, repeat: bool, canvas: &Canvas) {
+        // Teclas de jogo (estado)
+        match sym {
+            1073741903 => self.kb.right = down,
+            1073741904 => self.kb.left = down,
+            1073741905 => self.kb.down = down,
+            1073741906 => self.kb.up = down,
+            120 => self.kb.a = down,
+            122 => self.kb.b = down,
+            113 => self.kb.l = down,
+            119 => self.kb.r = down,
+            13 => self.kb.start = down,          // Enter
+            1073742049 | 1073742053 => self.kb.select = down, // Shift
+            9 => self.fast_forward = down,       // Tab
+            _ => {}
+        }
+        if !down || repeat {
+            return;
+        }
+        let action = match sym {
+            27 => Some(if self.menu_open { Action::Back } else { Action::Menu }), // Esc
+            1073741906 => Some(Action::Up),
+            1073741905 => Some(Action::Down),
+            1073741904 => Some(Action::Left),
+            1073741903 => Some(Action::Right),
+            13 | 120 => Some(Action::Confirm),
+            122 => Some(Action::Back),
+            1073741886 => Some(Action::Save),  // F5
+            1073741889 => Some(Action::Load),  // F8
+            1073741882 => Some(Action::Shot),  // F1
+            1073741883 => { self.show_fps = !self.show_fps; None } // F2
+            112 => Some(Action::Menu),
+            _ => None,
+        };
+        if let Some(a) = action {
+            // No jogo, setas/X/Z/Enter são do jogo, não do menu
+            if self.menu_open || matches!(a, Action::Menu | Action::Save | Action::Load | Action::Shot) {
+                self.handle_action(a, canvas);
+            }
+        }
+    }
+
+    fn pad_button(&mut self, button: u8, down: bool, canvas: &Canvas) {
+        // SDL_GameControllerButton: A0 B1 X2 Y3 Back4 Guide5 Start6
+        // L3=7 R3=8 L=9 R=10 Up11 Down12 Left13 Right14
+        match button {
+            0 | 2 => self.pad.a = down,   // A e X
+            1 | 3 => self.pad.b = down,   // B e Y
+            4 => self.pad.select = down,
+            6 => self.pad.start = down,
+            9 => self.pad.l = down,
+            10 => self.pad.r = down,
+            11 => self.pad.up = down,
+            12 => self.pad.down = down,
+            13 => self.pad.left = down,
+            14 => self.pad.right = down,
+            _ => {}
+        }
+        if !down {
+            return;
+        }
+        // Combos estilo DraStic-KK / Arch-R
+        let combo_menu = (self.pad.select && (button == 2 || button == 6))
+            || button == 7   // L3
+            || button == 5;  // Guide/FN
+        if combo_menu {
+            self.handle_action(Action::Menu, canvas);
+            return;
+        }
+        if self.menu_open {
+            let action = match button {
+                11 => Some(Action::Up),
+                12 => Some(Action::Down),
+                13 => Some(Action::Left),
+                14 => Some(Action::Right),
+                0 => Some(Action::Confirm),
+                1 => Some(Action::Back),
+                _ => None,
+            };
+            if let Some(a) = action {
+                self.handle_action(a, canvas);
+            }
+        }
+    }
+}
+
+pub fn play(rom: Vec<u8>, kind: Kind, rom_path: PathBuf, opts: PlayOptions) -> Result<(), String> {
+    let mut sdl = Sdl::new(opts.fullscreen)?;
+    let mut app = App::new(rom, kind, rom_path, &opts);
+    let mut canvas = Canvas::new();
+    let frame_time = Duration::from_secs_f64(1.0 / 59.73);
+    let mut next_frame = Instant::now();
+    // Log de desempenho: 1 linha CSV por segundo (60 frames apresentados)
+    let mut perf_file = match &opts.perf_log {
+        Some(path) => {
+            let mut f = std::fs::File::create(path)
+                .map_err(|e| format!("perf-log: {e}"))?;
+            use std::io::Write;
+            let _ = writeln!(f, "segundo,sistema,fps_capacidade,frame_ms_medio,frame_ms_p95,frame_ms_max,velocidade,menu_aberto");
+            Some(f)
+        }
+        None => None,
+    };
+    let mut perf_samples: Vec<f64> = Vec::with_capacity(60);
+    let mut perf_second = 0u64;
+    let session_start = Instant::now();
+
+    while !app.quit {
+        // Eventos
+        loop {
+            let mut event = [0u8; 56];
+            let has = unsafe { SDL_PollEvent(event.as_mut_ptr()) };
+            if has == 0 {
+                break;
+            }
+            let ev_type = u32::from_le_bytes(event[0..4].try_into().unwrap());
+            match ev_type {
+                EV_QUIT => app.quit = true,
+                EV_KEYDOWN | EV_KEYUP => {
+                    let sym = i32::from_le_bytes(event[20..24].try_into().unwrap());
+                    let repeat = event[13] != 0;
+                    app.key(sym, ev_type == EV_KEYDOWN, repeat, &canvas);
+                }
+                EV_CONTROLLER_BUTTONDOWN | EV_CONTROLLER_BUTTONUP => {
+                    app.pad_button(event[12], ev_type == EV_CONTROLLER_BUTTONDOWN, &canvas);
+                }
+                EV_CONTROLLER_AXIS => {
+                    let value = i16::from_le_bytes(event[16..18].try_into().unwrap());
+                    match event[12] {
+                        0 => app.axis_x = value,
+                        1 => app.axis_y = value,
+                        _ => {}
+                    }
+                }
+                EV_CONTROLLER_DEVICEADDED => sdl.open_controller(),
+                _ => {}
+            }
+        }
+
+        let work_start = Instant::now();
+        if !app.menu_open {
+            app.sys.set_input(app.current_input());
+            let steps = app.speed * if app.fast_forward { 4 } else { 1 };
+            for _ in 0..steps {
+                app.sys.run_frame();
+            }
+            let audio = app.sys.take_audio();
+            // Em fast-forward/velocidade alta, descarta (sem pitch maluco)
+            if app.sound_on && app.speed == 1 && !app.fast_forward {
+                sdl.queue_audio(&audio);
+            }
+        } else {
+            let _ = app.sys.take_audio();
+            sdl.clear_audio();
+        }
+        app.draw(&mut canvas);
+        let work_ms = work_start.elapsed().as_secs_f64() * 1000.0;
+        sdl.present(&canvas.px);
+        app.frames += 1;
+        app.fps_count += 1;
+        let fps_elapsed = app.fps_since.elapsed().as_secs_f64();
+        if fps_elapsed >= 0.5 {
+            app.fps_value = app.fps_count as f64 / fps_elapsed;
+            app.fps_count = 0;
+            app.fps_since = Instant::now();
+        }
+        if perf_file.is_some() {
+            perf_samples.push(work_ms);
+            if perf_samples.len() >= 60 {
+                use std::io::Write;
+                let mut sorted = perf_samples.clone();
+                sorted.sort_by(|a, b| a.partial_cmp(b).unwrap());
+                let avg = perf_samples.iter().sum::<f64>() / perf_samples.len() as f64;
+                let p95 = sorted[(sorted.len() as f64 * 0.95) as usize];
+                let max = sorted[sorted.len() - 1];
+                perf_second += 1;
+                if let Some(f) = &mut perf_file {
+                    let _ = writeln!(
+                        f,
+                        "{},{:?},{:.1},{:.3},{:.3},{:.3},{},{}",
+                        perf_second,
+                        app.kind,
+                        1000.0 / avg.max(0.001),
+                        avg,
+                        p95,
+                        max,
+                        app.speed * if app.fast_forward { 4 } else { 1 },
+                        app.menu_open as u8
+                    );
+                    let _ = f.flush();
+                }
+                perf_samples.clear();
+            }
+        }
+        if app.message_frames > 0 {
+            app.message_frames -= 1;
+        }
+        // Save de bateria periódico (a cada ~10 s)
+        if app.frames % 600 == 0 {
+            app.save_battery();
+        }
+        if let Some(max) = opts.max_frames {
+            if app.frames >= max {
+                break;
+            }
+        }
+
+        next_frame += frame_time;
+        let now = Instant::now();
+        if next_frame > now {
+            std::thread::sleep(next_frame - now);
+        } else {
+            next_frame = now;
+        }
+    }
+
+    if let Some(path) = &opts.screenshot {
+        let mut ppm = format!("P6\n{SCREEN_W} {SCREEN_H}\n255\n").into_bytes();
+        for px in &canvas.px {
+            ppm.extend_from_slice(&[(px >> 16) as u8, (px >> 8) as u8, *px as u8]);
+        }
+        std::fs::write(path, ppm).map_err(|e| format!("screenshot: {e}"))?;
+    }
+    app.save_battery();
+    if perf_file.is_some() {
+        eprintln!(
+            "sessão: {} frames em {:.1}s (log de desempenho gravado)",
+            app.frames,
+            session_start.elapsed().as_secs_f64()
+        );
+    }
+    Ok(())
+}

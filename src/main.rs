@@ -1,0 +1,163 @@
+//! CLI headless: info / run (dump PPM) / bench.
+//! O frontend gráfico (SDL2, menu grande) entra depois, usando o mesmo core.
+
+use capixaba_emu::gb::Gb;
+use capixaba_emu::gba::Gba;
+use capixaba_emu::frontend::{play, PlayOptions};
+use capixaba_emu::{detect, make_system, title_of, Kind, System};
+use std::path::PathBuf;
+use std::time::Instant;
+
+fn load(path: &str) -> (Vec<u8>, Kind) {
+    let rom = std::fs::read(path).unwrap_or_else(|e| {
+        eprintln!("não consegui ler {path}: {e}");
+        std::process::exit(1);
+    });
+    let kind = detect(&rom).unwrap_or_else(|| {
+        // Sem logo reconhecível: cai pra extensão
+        if path.to_lowercase().ends_with(".gba") {
+            Kind::Gba
+        } else if path.to_lowercase().ends_with(".gbc") {
+            Kind::Gbc
+        } else {
+            Kind::Gb
+        }
+    });
+    (rom, kind)
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().collect();
+    let usage = "uso: capixaba-emu <play|info|run|bench|diag> <rom> [opções]\n  play: --fullscreen --menu --fit --frames N --screenshot arq.ppm --perf-log arq.csv";
+    if args.len() < 3 {
+        eprintln!("{usage}");
+        std::process::exit(2);
+    }
+    let (rom, kind) = load(&args[2]);
+    match args[1].as_str() {
+        "play" => {
+            let mut opts = PlayOptions::default();
+            let mut i = 3;
+            while i < args.len() {
+                match args[i].as_str() {
+                    "--fullscreen" => opts.fullscreen = true,
+                    "--menu" => opts.start_in_menu = true,
+                    "--fit" => opts.fit_screen = true,
+                    "--frames" => {
+                        i += 1;
+                        opts.max_frames = args.get(i).and_then(|s| s.parse().ok());
+                    }
+                    "--screenshot" => {
+                        i += 1;
+                        opts.screenshot = args.get(i).map(PathBuf::from);
+                    }
+                    "--perf-log" => {
+                        i += 1;
+                        opts.perf_log = args.get(i).map(PathBuf::from);
+                    }
+                    other => eprintln!("opção ignorada: {other}"),
+                }
+                i += 1;
+            }
+            if let Err(e) = play(rom, kind, PathBuf::from(&args[2]), opts) {
+                eprintln!("{e}");
+                std::process::exit(1);
+            }
+        }
+        "test" => {
+            // Roda uma test ROM (Blargg/Mooneye): saída serial e/ou
+            // protocolo de memória do Blargg ($A000 status, $A004 texto)
+            let frames: u32 = args.get(3).and_then(|s| s.parse().ok()).unwrap_or(3600);
+            let mut gb = Gb::new(rom);
+            let mut done = false;
+            for chunk in 0..(frames / 60).max(1) {
+                for _ in 0..60 {
+                    gb.run_frame();
+                    gb.discard_audio();
+                }
+                let _ = chunk;
+                if gb.serial_out.windows(6).any(|w| w == b"Passed")
+                    || gb.serial_out.windows(6).any(|w| w == b"Failed")
+                {
+                    done = true;
+                    break;
+                }
+                if gb.peek(0xA001) == 0xDE && gb.peek(0xA002) == 0xB0 && gb.peek(0xA003) == 0x61
+                    && gb.peek(0xA000) != 0x80
+                {
+                    done = true;
+                    break;
+                }
+            }
+            print!("{}", String::from_utf8_lossy(&gb.serial_out));
+            if gb.peek(0xA001) == 0xDE && gb.peek(0xA002) == 0xB0 && gb.peek(0xA003) == 0x61 {
+                let status = gb.peek(0xA000);
+                let mut text = Vec::new();
+                for addr in 0xA004..0xC000 {
+                    let b = gb.peek(addr);
+                    if b == 0 {
+                        break;
+                    }
+                    text.push(b);
+                }
+                print!("{}", String::from_utf8_lossy(&text));
+                println!("[status Blargg: {}]", if status == 0 { "Passed" } else { "Failed" });
+            } else if !done {
+                println!("[sem resultado em {frames} frames]");
+            }
+            println!();
+        }
+        "info" => {
+            println!("sistema: {kind:?}");
+            println!("título:  {}", title_of(&rom, kind));
+            println!("tamanho: {} KB", rom.len() / 1024);
+            if kind != Kind::Gba {
+                println!("cartucho: tipo 0x{:02X}, ROM {} KB, RAM código {}",
+                    rom.get(0x147).copied().unwrap_or(0),
+                    32 << rom.get(0x148).copied().unwrap_or(0),
+                    rom.get(0x149).copied().unwrap_or(0));
+            }
+        }
+        "diag" => {
+            // Roda N frames e imprime o estado interno (GBA)
+            let frames: u32 = args.get(3).and_then(|s| s.parse().ok()).unwrap_or(600);
+            let mut gba = Gba::new(rom);
+            gba.set_trace(true);
+            for chunk in 0..(frames / 60).max(1) {
+                for _ in 0..60 {
+                    gba.run_frame();
+                }
+                let _ = gba.take_audio();
+                println!("frame {}: {}", (chunk + 1) * 60, gba.diag());
+            }
+        }
+        "run" | "bench" => {
+            let frames: u32 = args.get(3).and_then(|s| s.parse().ok()).unwrap_or(60);
+            let mut sys = make_system(rom, kind);
+            let start = Instant::now();
+            for _ in 0..frames {
+                sys.run_frame();
+                sys.discard_audio();
+            }
+            let elapsed = start.elapsed();
+            println!(
+                "{frames} frames em {:.2?} ({:.0} fps, {:.1}x tempo real)",
+                elapsed,
+                frames as f64 / elapsed.as_secs_f64(),
+                frames as f64 / elapsed.as_secs_f64() / 59.73
+            );
+            if let Some(out) = args.get(4) {
+                let mut ppm = format!("P6\n{} {}\n255\n", sys.width(), sys.height()).into_bytes();
+                for px in sys.framebuffer() {
+                    ppm.extend_from_slice(&[(px >> 16) as u8, (px >> 8) as u8, *px as u8]);
+                }
+                std::fs::write(out, ppm).expect("escrever PPM");
+                println!("frame salvo em {out}");
+            }
+        }
+        _ => {
+            eprintln!("{usage}");
+            std::process::exit(2);
+        }
+    }
+}

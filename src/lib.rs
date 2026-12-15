@@ -1,0 +1,123 @@
+//! Capixaba Emu — core GB/GBC/GBA em Rust puro, sem dependências.
+//!
+//! Meta: emulador standalone pro R36S no Arch-R (SDL2/Wayland no frontend),
+//! com menu grande em PT-BR, sem passar pelo RetroArch.
+//! Este crate é só o core + CLI headless; o frontend gráfico vem depois,
+//! consumindo `framebuffer()` (RGB888) e `set_input()`.
+
+pub mod apu;
+pub mod font;
+#[cfg(feature = "frontend")]
+pub mod frontend;
+pub mod gb;
+pub mod gba;
+
+/// Botões compartilhados entre GB/GBC/GBA (L/R só existem no GBA).
+#[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
+pub struct Input {
+    pub a: bool,
+    pub b: bool,
+    pub select: bool,
+    pub start: bool,
+    pub right: bool,
+    pub left: bool,
+    pub up: bool,
+    pub down: bool,
+    pub l: bool,
+    pub r: bool,
+}
+
+/// Interface comum dos cores, pro frontend não saber qual sistema é.
+pub trait System {
+    fn run_frame(&mut self);
+    fn framebuffer(&self) -> &[u32]; // RGB888, linha a linha
+    fn width(&self) -> usize;
+    fn height(&self) -> usize;
+    fn set_input(&mut self, input: Input);
+    /// RAM de save do cartucho (.sav), se houver.
+    fn save_ram(&self) -> &[u8];
+    fn load_save_ram(&mut self, data: &[u8]);
+    /// Savestate completo (formato próprio, versionado por magic).
+    fn save_state(&self) -> Vec<u8>;
+    fn load_state(&mut self, data: &[u8]) -> bool;
+    /// Descarta as amostras mantendo a capacidade do buffer quando possível.
+    fn discard_audio(&mut self) { drop(self.take_audio()); }
+    /// Amostras de áudio estéreo i16 intercaladas a 44,1 kHz geradas
+    /// desde a última chamada (vazio se o core ainda não tem som).
+    fn take_audio(&mut self) -> Vec<i16> {
+        Vec::new()
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    Gb,
+    Gbc,
+    Gba,
+}
+
+/// Detecta o sistema pelo header (logo Nintendo), sem depender da extensão.
+pub fn detect(rom: &[u8]) -> Option<Kind> {
+    const GB_LOGO: [u8; 8] = [0xCE, 0xED, 0x66, 0x66, 0xCC, 0x0D, 0x00, 0x0B];
+    const GBA_LOGO: [u8; 8] = [0x24, 0xFF, 0xAE, 0x51, 0x69, 0x9A, 0xA2, 0x21];
+    if rom.len() >= 0x150 && rom[0x104..0x10C] == GB_LOGO {
+        return Some(if rom[0x143] & 0x80 != 0 {
+            Kind::Gbc
+        } else {
+            Kind::Gb
+        });
+    }
+    if rom.len() >= 0xC0 && rom[0x04..0x0C] == GBA_LOGO {
+        return Some(Kind::Gba);
+    }
+    None
+}
+
+pub fn title_of(rom: &[u8], kind: Kind) -> String {
+    let (start, len) = match kind {
+        Kind::Gba => (0xA0, 12),
+        _ => (0x134, 16),
+    };
+    if rom.len() < start + len {
+        return String::new();
+    }
+    rom[start..start + len]
+        .iter()
+        .take_while(|&&b| b != 0)
+        .map(|&b| if b.is_ascii_graphic() || b == b' ' { b as char } else { '?' })
+        .collect::<String>()
+        .trim()
+        .to_string()
+}
+
+/// Leitor sequencial pra savestates.
+pub(crate) struct Reader<'a> {
+    data: &'a [u8],
+    pub cur: usize,
+}
+
+impl<'a> Reader<'a> {
+    pub fn new(data: &'a [u8]) -> Self {
+        Self { data, cur: 0 }
+    }
+    pub fn take(&mut self, n: usize) -> Option<&'a [u8]> {
+        let s = self.data.get(self.cur..self.cur + n)?;
+        self.cur += n;
+        Some(s)
+    }
+    pub fn u32(&mut self) -> Option<u32> {
+        let v = self.take(4)?;
+        Some(u32::from_le_bytes([v[0], v[1], v[2], v[3]]))
+    }
+    pub fn remaining(&self) -> usize {
+        self.data.len() - self.cur
+    }
+}
+
+/// Cria o core certo pro tipo detectado (usado pela CLI e pelo lab).
+pub fn make_system(rom: Vec<u8>, kind: Kind) -> Box<dyn System> {
+    match kind {
+        Kind::Gba => Box::new(gba::Gba::new(rom)),
+        _ => Box::new(gb::Gb::new(rom)),
+    }
+}
