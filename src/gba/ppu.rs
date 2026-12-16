@@ -1,0 +1,681 @@
+//! PPU: BG texto/afim/bitmap, sprites, janelas, blending e mosaic.
+
+use super::*;
+
+pub(super) fn palette_color(bus: &Bus, index: usize) -> u32 {
+    bus.palette_cache[index & 0x1FF]
+}
+
+pub(super) fn blend_colors(a: u32, b: u32, eva: u32, evb: u32) -> u32 {
+    let mix = |ca: u32, cb: u32| ((ca * eva + cb * evb) / 16).min(255);
+    let r = mix((a >> 16) & 0xFF, (b >> 16) & 0xFF);
+    let g = mix((a >> 8) & 0xFF, (b >> 8) & 0xFF);
+    let bl = mix(a & 0xFF, b & 0xFF);
+    (r << 16) | (g << 8) | bl
+}
+
+pub(super) fn brightness(color: u32, evy: u32, brighten: bool) -> u32 {
+    let adj = |c: u32| {
+        if brighten {
+            c + (255 - c) * evy / 16
+        } else {
+            c - c * evy / 16
+        }
+    };
+    (adj((color >> 16) & 0xFF) << 16) | (adj((color >> 8) & 0xFF) << 8) | adj(color & 0xFF)
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct Pixel {
+    pub(super) color: u32,
+    pub(super) priority: u8,
+    pub(super) layer: u8, // 0-3 BG, 4 OBJ, 5 backdrop
+    pub(super) semi_transparent: bool,
+}
+
+impl Pixel {
+    #[inline]
+    pub(super) fn in_front_of(self, other: Self) -> bool {
+        // No empate: OBJ, BG0, BG1, BG2, BG3. IDs de camada também
+        // indexam BLDCNT e as janelas, por isso mantemos os IDs originais.
+        // Chave única: prioridade manda; no empate OBJ(0) < BG0..3(1..4)
+        // < backdrop(5). Comparar a chave é o mesmo que a regra antiga.
+        const RANK: [u8; 6] = [1, 2, 3, 4, 0, 5];
+        ((self.priority << 3) | RANK[self.layer as usize])
+            < ((other.priority << 3) | RANK[other.layer as usize])
+    }
+}
+
+pub(super) fn render_scanline(bus: &mut Bus, y: usize, fb: &mut [u32]) {
+    let dispcnt = bus.io16(0x000);
+    let mode = dispcnt & 7;
+    let forced_blank = dispcnt & 0x0080 != 0;
+    let row = &mut fb[y * WIDTH..(y + 1) * WIDTH];
+    if forced_blank {
+        row.fill(0xFF_FFFF);
+        return;
+    }
+    let backdrop = palette_color(bus, 0);
+    let bldcnt = bus.io16(0x050);
+    // OBJ semitransparente ainda pode precisar do segundo alvo no modo 0.
+    if dispcnt & 0xe000 == 0 && bldcnt & 0x3fc0 == 0 {
+        let mut layers = [[Pixel { color: backdrop, priority: 4, layer: 5, semi_transparent: false }]; WIDTH];
+        compose_layers(bus, y, dispcnt, mode, &mut layers, &mut [false; WIDTH]);
+        for (out, pixel) in row.iter_mut().zip(layers.iter()) { *out = pixel[0].color; }
+        return;
+    }
+    let mut layers = [[Pixel { color: backdrop, priority: 4, layer: 5, semi_transparent: false }; 3]; WIDTH];
+    let mut obj_window_mask = [false; WIDTH];
+    compose_layers(bus, y, dispcnt, mode, &mut layers, &mut obj_window_mask);
+    let win0 = dispcnt & 0x2000 != 0;
+    let win1 = dispcnt & 0x4000 != 0;
+    let winobj = dispcnt & 0x8000 != 0;
+    let any_window = win0 || win1 || winobj;
+    let win_in = [bus.io16(0x048) as u8, (bus.io16(0x048) >> 8) as u8];
+    let win_out = bus.io16(0x04A) as u8;
+    let win_obj_ctrl = (bus.io16(0x04A) >> 8) as u8;
+    let in_window = |bus: &Bus, x: usize, which: usize| -> bool {
+        let (h, v) = if which == 0 {
+            (bus.io16(0x040), bus.io16(0x044))
+        } else {
+            (bus.io16(0x042), bus.io16(0x046))
+        };
+        let (x1, x2) = ((h >> 8) as usize, (h & 0xFF) as usize);
+        let (y1, y2) = ((v >> 8) as usize, (v & 0xFF) as usize);
+        let in_x = if x1 <= x2 { x >= x1 && x < x2 } else { x >= x1 || x < x2 };
+        let in_y = if y1 <= y2 { y >= y1 && y < y2 } else { y >= y1 || y < y2 };
+        in_x && in_y
+    };
+    let bldalpha = bus.io16(0x052);
+    let bldy = bus.io16(0x054) & 0x1F;
+    let blend_mode = (bldcnt >> 6) & 3;
+    let eva = (bldalpha & 0x1F).min(16) as u32;
+    let evb = ((bldalpha >> 8) & 0x1F).min(16) as u32;
+    let evy = bldy.min(16) as u32;
+
+    for x in 0..WIDTH {
+        // controle de janela pro pixel
+        let ctrl_bits: u8 = if !any_window {
+            0x3F
+        } else if win0 && in_window(bus, x, 0) {
+            win_in[0]
+        } else if win1 && in_window(bus, x, 1) {
+            win_in[1]
+        } else if winobj && obj_window_mask[x] {
+            win_obj_ctrl
+        } else {
+            win_out
+        };
+        // escolhe topo visível conforme janela
+        let visible = |p: &Pixel| -> bool {
+            if p.layer == 5 {
+                return true;
+            }
+            ctrl_bits & (1 << p.layer) != 0
+        };
+        // Topo e segundo visíveis conforme a janela (task 19): com 3
+        // camadas guardadas, esconder o topo não perde o segundo pro
+        // blending (antes caía direto no backdrop).
+        let mut vis = layers[x].iter().filter(|p| visible(p));
+        let top = vis.next().copied().unwrap_or(Pixel {
+            color: backdrop, priority: 4, layer: 5, semi_transparent: false,
+        });
+        let second = vis.next().copied().unwrap_or(Pixel {
+            color: backdrop, priority: 5, layer: 5, semi_transparent: false,
+        });
+        let blend_enabled = ctrl_bits & 0x20 != 0;
+        let top_is_target1 = bldcnt & (1 << top.layer) != 0;
+        let second_is_target2 = bldcnt & (0x100 << second.layer) != 0;
+        let color = if blend_enabled && top.semi_transparent && second_is_target2 {
+            blend_colors(top.color, second.color, eva, evb)
+        } else if !blend_enabled || !top_is_target1 {
+            top.color
+        } else {
+            match blend_mode {
+                1 => {
+                    if second_is_target2 {
+                        blend_colors(top.color, second.color, eva, evb)
+                    } else {
+                        top.color
+                    }
+                }
+                2 => brightness(top.color, evy, true),
+                3 => brightness(top.color, evy, false),
+                _ => top.color,
+            }
+        };
+        row[x] = color;
+    }
+}
+
+// N=1 evita inicializar/copiar as camadas ocultas. N=3 preserva o compositor
+// de janelas e transparência. Os dois usam a mesma regra de prioridade.
+pub(super) fn compose_layers<const N: usize>(bus: &mut Bus, y: usize, dispcnt: u16, mode: u16,
+    layers: &mut [[Pixel; N]; WIDTH], obj_window_mask: &mut [bool; WIDTH]) {
+    let mosaic = bus.io16(0x04C);
+    let bg_mosaic_h = (mosaic & 0xF) as usize + 1;
+    let bg_mosaic_v = ((mosaic >> 4) & 0xF) as usize + 1;
+    let obj_mosaic_h = ((mosaic >> 8) & 0xF) as usize + 1;
+    let obj_mosaic_v = ((mosaic >> 12) & 0xF) as usize + 1;
+
+    let mut put_pixel = |layers: &mut [[Pixel; N]; WIDTH], x: usize, p: Pixel| {
+        if N == 1 {
+            if p.in_front_of(layers[x][0]) { layers[x][0] = p; }
+        } else if p.in_front_of(layers[x][0]) {
+            layers[x][2] = layers[x][1];
+            layers[x][1] = layers[x][0];
+            layers[x][0] = p;
+        } else if p.in_front_of(layers[x][1]) {
+            layers[x][2] = layers[x][1];
+            layers[x][1] = p;
+        } else if p.in_front_of(layers[x][2]) {
+            layers[x][2] = p;
+        }
+    };
+
+    // BGs
+    for bg in 0..4usize {
+        if dispcnt & (0x0100 << bg) == 0 {
+            continue;
+        }
+        let active = match mode {
+            0 => true,
+            1 => bg < 3,
+            2 => bg >= 2,
+            3..=5 => bg == 2,
+            _ => false,
+        };
+        if !active {
+            continue;
+        }
+        render_bg_scanline(
+            bus, bg, mode, dispcnt, y, bg_mosaic_h, bg_mosaic_v,
+            layers, &mut put_pixel,
+        );
+    }
+
+    // OBJ
+    if dispcnt & 0x1000 != 0 {
+        render_obj_scanline(
+            bus,
+            y,
+            dispcnt,
+            obj_mosaic_h,
+            obj_mosaic_v,
+            layers,
+            obj_window_mask,
+            &mut put_pixel,
+        );
+    }
+
+}
+
+/// Renderiza um BG na scanline com parâmetros lidos uma vez e cache
+/// de tile (antes: bg_pixel relia DISPCNT/ctrl/scroll e fazia
+/// divisões/módulos por pixel — caro no Cortex-A35).
+#[allow(clippy::too_many_arguments)]
+pub(super) fn render_bg_scanline<const N: usize>(
+    bus: &mut Bus,
+    bg: usize,
+    mode: u16,
+    dispcnt: u16,
+    y: usize,
+    mosaic_h: usize,
+    mosaic_v: usize,
+    layers: &mut [[Pixel; N]; WIDTH],
+    put_pixel: &mut impl FnMut(&mut [[Pixel; N]; WIDTH], usize, Pixel),
+) {
+    let ctrl = bus.io16(0x008 + bg * 2);
+    let priority = (ctrl & 3) as u8;
+    let use_mosaic = ctrl & 0x40 != 0;
+    let sample_y = if use_mosaic { y - (y % mosaic_v) } else { y };
+    let mut put = |layers: &mut [[Pixel; N]; WIDTH], x: usize, color: u32| {
+        put_pixel(
+            layers,
+            x,
+            Pixel { color, priority, layer: bg as u8, semi_transparent: false },
+        );
+    };
+    match mode {
+        3 => {
+            // Bitmap 240x160 RGB555 direto
+            let base = sample_y * WIDTH * 2;
+            for x in 0..WIDTH {
+                let sx = if use_mosaic { x - (x % mosaic_h) } else { x };
+                let off = base + sx * 2;
+                let v = u16::from_le_bytes([bus.vram[off], bus.vram[off + 1]]) as u32;
+                put(layers, x, rgb555(v));
+            }
+        }
+        4 => {
+            let frame = if dispcnt & 0x0010 != 0 { 0xA000 } else { 0 };
+            let base = frame + sample_y * WIDTH;
+            for x in 0..WIDTH {
+                let sx = if use_mosaic { x - (x % mosaic_h) } else { x };
+                let idx = bus.vram[base + sx] as usize;
+                if idx != 0 {
+                    put(layers, x, bus.palette_cache[idx]);
+                }
+            }
+        }
+        5 => {
+            if sample_y >= 128 {
+                return;
+            }
+            let frame = if dispcnt & 0x0010 != 0 { 0xA000 } else { 0 };
+            let base = frame + sample_y * 160 * 2;
+            for x in 0..160usize {
+                let sx = if use_mosaic { x - (x % mosaic_h) } else { x };
+                if sx >= 160 {
+                    continue;
+                }
+                let off = base + sx * 2;
+                let v = u16::from_le_bytes([bus.vram[off], bus.vram[off + 1]]) as u32;
+                put(layers, x, rgb555(v));
+            }
+        }
+        _ => {
+            let affine = (mode == 1 && bg == 2) || mode == 2;
+            if affine {
+                render_affine_scanline(bus, bg, ctrl, y, use_mosaic, mosaic_h, &mut put, layers);
+            } else {
+                render_text_scanline(
+                    bus, bg, ctrl, sample_y, use_mosaic, mosaic_h, &mut put, layers,
+                );
+            }
+        }
+    }
+}
+
+#[inline]
+pub(super) fn rgb555(v: u32) -> u32 {
+    // *255/31 exato via (c*527+23)>>6, sem divisão
+    let conv = |c: u32| (c * 527 + 23) >> 6;
+    (conv(v & 0x1F) << 16) | (conv((v >> 5) & 0x1F) << 8) | conv((v >> 10) & 0x1F)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn render_text_scanline<const N: usize>(
+    bus: &Bus,
+    bg: usize,
+    ctrl: u16,
+    sample_y: usize,
+    use_mosaic: bool,
+    mosaic_h: usize,
+    put: &mut impl FnMut(&mut [[Pixel; N]; WIDTH], usize, u32),
+    layers: &mut [[Pixel; N]; WIDTH],
+) {
+    let char_base = ((ctrl >> 2) & 3) as usize * 0x4000;
+    let color256 = ctrl & 0x80 != 0;
+    let screen_base = ((ctrl >> 8) & 0x1F) as usize * 0x800;
+    let size = (ctrl >> 14) & 3;
+    let (w, h) = match size {
+        0 => (256usize, 256usize),
+        1 => (512, 256),
+        2 => (256, 512),
+        _ => (512, 512),
+    };
+    let scroll_x = (bus.io16(0x010 + bg * 4) & 0x1FF) as usize;
+    let scroll_y = (bus.io16(0x012 + bg * 4) & 0x1FF) as usize;
+    let py = (sample_y + scroll_y) & (h - 1);
+    let screen_row = screen_base + ((py >> 8) * (w >> 8)) * 0x800 + ((py & 0xFF) >> 3) * 64;
+    let ty = py & 7;
+    // Cache do tile corrente: entrada + linha de pixels já localizada
+    let mut cached_col = usize::MAX;
+    let mut tile_row_off = 0usize;
+    let mut flip_x = false;
+    let mut palette = 0usize;
+    // px avança incrementalmente (task 50), sem somar scroll por pixel.
+    let mut px = scroll_x & (w - 1);
+    for x in 0..WIDTH {
+        let sample_px = if use_mosaic {
+            ((x - (x % mosaic_h)) + scroll_x) & (w - 1)
+        } else {
+            px
+        };
+        px = (px + 1) & (w - 1);
+        let px = sample_px;
+        let col = px >> 3;
+        if col != cached_col {
+            cached_col = col;
+            let entry_off = screen_row + ((px & 0xFF) >> 3) * 2 + (px >> 8) * 0x800;
+            let entry = read_u16_at(&*bus.vram, entry_off);
+            let tile = (entry & 0x3FF) as usize;
+            flip_x = entry & 0x0400 != 0;
+            let flip_y = entry & 0x0800 != 0;
+            palette = (entry >> 12) as usize;
+            let tyy = if flip_y { 7 - ty } else { ty };
+            tile_row_off = if color256 {
+                char_base + tile * 64 + tyy * 8
+            } else {
+                char_base + tile * 32 + tyy * 4
+            };
+        }
+        let mut tx = px & 7;
+        if flip_x {
+            tx = 7 - tx;
+        }
+        let idx = if color256 {
+            bus.vram[tile_row_off + tx] as usize
+        } else {
+            let byte = bus.vram[tile_row_off + tx / 2];
+            let nib = if tx % 2 == 0 { byte & 0xF } else { byte >> 4 };
+            if nib == 0 {
+                continue;
+            }
+            palette * 16 + nib as usize
+        };
+        if idx != 0 {
+            put(layers, x, bus.palette_cache[idx]);
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn render_affine_scanline<const N: usize>(
+    bus: &Bus,
+    bg: usize,
+    ctrl: u16,
+    y: usize,
+    use_mosaic: bool,
+    mosaic_h: usize,
+    put: &mut impl FnMut(&mut [[Pixel; N]; WIDTH], usize, u32),
+    layers: &mut [[Pixel; N]; WIDTH],
+) {
+    let _ = y;
+    let char_base = ((ctrl >> 2) & 3) as usize * 0x4000;
+    let screen_base = ((ctrl >> 8) & 0x1F) as usize * 0x800;
+    let wrap = ctrl & 0x2000 != 0;
+    let size_tiles = [16usize, 32, 64, 128][((ctrl >> 14) & 3) as usize];
+    let size_px = (size_tiles * 8) as i32;
+    let base = if bg == 2 { 0x020 } else { 0x030 };
+    let pa = bus.io16(base) as i16 as i32;
+    let pb = bus.io16(base + 2) as i16 as i32;
+    // referência interna avança por linha (atualizada no fim da scanline)
+    let mut fx = bus.bg_ref[bg - 2][0];
+    let mut fy = bus.bg_ref[bg - 2][1];
+    let mut cached_tile = usize::MAX;
+    let mut tile_off = 0usize;
+    for x in 0..WIDTH {
+        // mosaic afim: amostra a coluna do bloco (aproximação igual à
+        // anterior, que amostava sample_x na fórmula)
+        let (px, py) = if use_mosaic {
+            let sx = (x - (x % mosaic_h)) as i32;
+            ((bus.bg_ref[bg - 2][0] + pa * sx) >> 8, (bus.bg_ref[bg - 2][1] + pb * sx) >> 8)
+        } else {
+            let p = (fx >> 8, fy >> 8);
+            fx += pa;
+            fy += pb;
+            p
+        };
+        let (px, py) = if wrap {
+            (px & (size_px - 1), py & (size_px - 1))
+        } else {
+            if px < 0 || py < 0 || px >= size_px || py >= size_px {
+                continue;
+            }
+            (px, py)
+        };
+        let tile_idx = (py as usize / 8) * size_tiles + (px as usize / 8);
+        if tile_idx != cached_tile {
+            cached_tile = tile_idx;
+            let tile = bus.vram[screen_base + tile_idx] as usize;
+            tile_off = char_base + tile * 64;
+        }
+        let idx = bus.vram[tile_off + (py as usize & 7) * 8 + (px as usize & 7)] as usize;
+        if idx != 0 {
+            put(layers, x, bus.palette_cache[idx]);
+        }
+    }
+}
+
+pub(super) fn obj_size(shape: u16, size: u16) -> (usize, usize) {
+    match (shape, size) {
+        (0, 0) => (8, 8),
+        (0, 1) => (16, 16),
+        (0, 2) => (32, 32),
+        (0, _) => (64, 64),
+        (1, 0) => (16, 8),
+        (1, 1) => (32, 8),
+        (1, 2) => (32, 16),
+        (1, _) => (64, 32),
+        (2, 0) => (8, 16),
+        (2, 1) => (8, 32),
+        (2, 2) => (16, 32),
+        _ => (32, 64),
+    }
+}
+
+/// Reparseia os 128 OBJ uma vez por mudança de OAM (task 50).
+/// Desabilitados e modo proibido ficam fora; a ordem de OAM (que
+/// decide orçamento e empate) é preservada.
+pub(super) fn rebuild_obj_list(bus: &mut Bus) {
+    bus.obj_list.clear();
+    for i in 0..128usize {
+        let off = i * 8;
+        let attr0 = read_u16_at(&*bus.oam, off);
+        let attr1 = read_u16_at(&*bus.oam, off + 2);
+        let attr2 = read_u16_at(&*bus.oam, off + 4);
+        let affine = attr0 & 0x0100 != 0;
+        let double_size = attr0 & 0x0200 != 0;
+        if !affine && double_size {
+            continue;
+        }
+        let mode = (attr0 >> 10) & 3;
+        if mode == 3 {
+            continue;
+        }
+        let (w, h) = obj_size((attr0 >> 14) & 3, (attr1 >> 14) & 3);
+        let (bw, bh) = if affine && double_size { (w * 2, h * 2) } else { (w, h) };
+        let mut y = (attr0 & 0xFF) as i32;
+        if y >= 160 { y -= 256; }
+        let mut x = (attr1 & 0x1FF) as i32;
+        if x >= 240 { x -= 512; }
+        bus.obj_list.push(ObjEntry {
+            x,
+            y,
+            w,
+            h,
+            bw,
+            bh,
+            affine,
+            mosaic: attr0 & 0x1000 != 0,
+            color256: attr0 & 0x2000 != 0,
+            mode,
+            priority: ((attr2 >> 10) & 3) as u8,
+            palette: (attr2 >> 12) as usize,
+            tile_base: (attr2 & 0x3FF) as usize,
+            flip_x: attr1 & 0x1000 != 0,
+            flip_y: attr1 & 0x2000 != 0,
+            group: ((attr1 >> 9) & 0x1F) as usize,
+        });
+    }
+    bus.obj_list_dirty = false;
+}
+
+pub(super) fn render_obj_scanline<const N: usize>(
+    bus: &mut Bus,
+    y: usize,
+    dispcnt: u16,
+    mosaic_h: usize,
+    mosaic_v: usize,
+    layers: &mut [[Pixel; N]; WIDTH],
+    obj_window_mask: &mut [bool; WIDTH],
+    put_pixel: &mut impl FnMut(&mut [[Pixel; N]; WIDTH], usize, Pixel),
+) {
+    if bus.obj_list_dirty {
+        rebuild_obj_list(bus);
+    }
+    let one_dim = dispcnt & 0x0040 != 0;
+    let mode = dispcnt & 7;
+    let obj_base = if mode >= 3 { 0x1_4000 } else { 0x1_0000 };
+    // Limite de OBJ por scanline (task 19): ~1210 ciclos de avaliação
+    // por linha (954 no HBlank forçado); coluna custa 1, afim custa 2.
+    let mut obj_budget: i32 = if dispcnt & 0x0020 != 0 { 954 } else { 1210 };
+    // Copia a lista (Copy, tipicamente dezenas) pra não segurar o
+    // empréstimo do bus enquanto compõe.
+    let mut entries = [ObjEntry {
+        x: 0, y: 0, w: 0, h: 0, bw: 0, bh: 0, affine: false, mosaic: false,
+        color256: false, mode: 0, priority: 0, palette: 0, tile_base: 0,
+        flip_x: false, flip_y: false, group: 0,
+    }; 128];
+    let count = bus.obj_list.len();
+    entries[..count].copy_from_slice(&bus.obj_list);
+    for e in &entries[..count] {
+        let sample_y = if e.mosaic { y - (y % mosaic_v) } else { y } as i32;
+        if sample_y < e.y || sample_y >= e.y + e.bh as i32 {
+            continue;
+        }
+        obj_budget -= e.bw as i32 * if e.affine { 2 } else { 1 };
+        if obj_budget < 0 {
+            break;
+        }
+        // Recorte horizontal uma vez, não por pixel.
+        let sx_start = (-e.x).max(0) as usize;
+        let sx_end = e.bw.min((WIDTH as i32 - e.x).max(0) as usize);
+        if sx_start >= sx_end {
+            continue;
+        }
+        if !e.affine {
+            // Caminho comum (task 50): linha de tile fixa, sem divisão
+            // por pixel; offset do tile só muda a cada 8 colunas.
+            let mut ty = (sample_y - e.y) as usize;
+            if e.flip_y {
+                ty = e.h - 1 - ty;
+            }
+            let tile_y = ty >> 3;
+            let row_in_tile = ty & 7;
+            let mut cached_tile_x = usize::MAX;
+            let mut tile_off = 0usize;
+            for sx in sx_start..sx_end {
+                let sample_sx = if e.mosaic { sx - (sx % mosaic_h) } else { sx };
+                let tx = if e.flip_x { e.w - 1 - sample_sx } else { sample_sx };
+                let tile_x = tx >> 3;
+                if tile_x != cached_tile_x {
+                    cached_tile_x = tile_x;
+                    let tile = if one_dim {
+                        if e.color256 {
+                            e.tile_base + (tile_y * (e.w >> 3) + tile_x) * 2
+                        } else {
+                            e.tile_base + tile_y * (e.w >> 3) + tile_x
+                        }
+                    } else if e.color256 {
+                        (e.tile_base & !1) + tile_y * 32 + tile_x * 2
+                    } else {
+                        e.tile_base + tile_y * 32 + tile_x
+                    };
+                    tile_off = obj_base + tile * 32;
+                }
+                let idx = if e.color256 {
+                    let off = tile_off + row_in_tile * 8 + (tx & 7);
+                    if off >= bus.vram.len() {
+                        continue;
+                    }
+                    let v = bus.vram[off] as usize;
+                    if v == 0 { continue; }
+                    256 + v
+                } else {
+                    let off = tile_off + row_in_tile * 4 + ((tx & 7) >> 1);
+                    if off >= bus.vram.len() {
+                        continue;
+                    }
+                    let byte = bus.vram[off];
+                    let nib = if tx & 1 == 0 { byte & 0xF } else { byte >> 4 };
+                    if nib == 0 {
+                        continue;
+                    }
+                    256 + e.palette * 16 + nib as usize
+                };
+                let screen_x = (e.x + sx as i32) as usize;
+                if e.mode == 2 {
+                    obj_window_mask[screen_x] = true;
+                    continue;
+                }
+                put_pixel(layers, screen_x, Pixel {
+                    color: palette_color(bus, idx),
+                    priority: e.priority,
+                    layer: 4,
+                    semi_transparent: e.mode == 1,
+                });
+            }
+            continue;
+        }
+        // Afim: matriz lida ao vivo da OAM (pode mudar sem mudar attr).
+        let get = |bus: &Bus, idx: usize| -> i32 {
+            let o = e.group * 32 + idx * 8 + 6;
+            read_u16_at(&*bus.oam, o) as i16 as i32
+        };
+        let (pa, pb, pc, pd) = (get(bus, 0), get(bus, 1), get(bus, 2), get(bus, 3));
+        let cy = sample_y - e.y - (e.bh / 2) as i32;
+        for sx in sx_start..sx_end {
+            let sample_sx = if e.mosaic { sx - (sx % mosaic_h) } else { sx };
+            let cx = sample_sx as i32 - (e.bw / 2) as i32;
+            let tx = ((pa * cx + pb * cy) >> 8) + (e.w / 2) as i32;
+            let ty = ((pc * cx + pd * cy) >> 8) + (e.h / 2) as i32;
+            if tx < 0 || ty < 0 || tx >= e.w as i32 || ty >= e.h as i32 {
+                continue;
+            }
+            let (tx, ty) = (tx as usize, ty as usize);
+            let tile_x = tx >> 3;
+            let tile_y = ty >> 3;
+            let tile = if one_dim {
+                if e.color256 {
+                    e.tile_base + (tile_y * (e.w >> 3) + tile_x) * 2
+                } else {
+                    e.tile_base + tile_y * (e.w >> 3) + tile_x
+                }
+            } else if e.color256 {
+                (e.tile_base & !1) + tile_y * 32 + tile_x * 2
+            } else {
+                e.tile_base + tile_y * 32 + tile_x
+            };
+            let idx = if e.color256 {
+                let off = obj_base + tile * 32 + (ty & 7) * 8 + (tx & 7);
+                if off >= bus.vram.len() {
+                    continue;
+                }
+                let v = bus.vram[off] as usize;
+                if v == 0 { continue; }
+                256 + v
+            } else {
+                let off = obj_base + tile * 32 + (ty & 7) * 4 + ((tx & 7) >> 1);
+                if off >= bus.vram.len() {
+                    continue;
+                }
+                let byte = bus.vram[off];
+                let nib = if tx & 1 == 0 { byte & 0xF } else { byte >> 4 };
+                if nib == 0 {
+                    continue;
+                }
+                256 + e.palette * 16 + nib as usize
+            };
+            let screen_x = (e.x + sx as i32) as usize;
+            if e.mode == 2 {
+                obj_window_mask[screen_x] = true;
+                continue;
+            }
+            put_pixel(layers, screen_x, Pixel {
+                color: palette_color(bus, idx),
+                priority: e.priority,
+                layer: 4,
+                semi_transparent: e.mode == 1,
+            });
+        }
+    }
+}
+
+// ============================== ÁUDIO (PSG + DirectSound) ==============================
+//
+// PSG fiel (v0.7.0): comportamento portado do core Kotlin corrigido
+// (GbaAudioEngine.kt) e do APU GB deste projeto (src/apu.rs), mas
+// orientado a ciclos de CPU do GBA (16,777216 MHz = 4x o clock do GB,
+// então os períodos em ciclos são 4x os T-cycles do GB):
+// - frame sequencer de 512 Hz: length 256 Hz, sweep 128 Hz, envelope 64 Hz
+// - envelope (volume inicial, direção, período), length counters com
+//   quirk de extra clock em passo ímpar, sweep com shadow register,
+//   overflow e quirk do negate, duty 12,5/25/50/75%
+// - canal wave com DAC, volume 0/25/50/75(force)/100%, dois bancos de
+//   wave RAM (32 ou 64 amostras)
+// - ruído com LFSR 15/7 bits e clock real pelo divisor/shift
+// DirectSound FIFO/timer/DMA continua como estava.
+
