@@ -1,5 +1,15 @@
 # Novidades do Capixaba Emu
 
+## 0.16.0 — 2026-12-16
+
+- Correção: no Game Boy clássico, o sprite mais à esquerda agora fica na frente como no hardware.
+- Correção: reconectar o controle funciona — ao remover, botões e eixos são zerados e o próximo controle abre normalmente.
+- Áudio mais suave: a correção de deriva agora reamostra no máximo 0,5% em vez de descartar amostras, e fila gigante limpa sem punir o bloco novo.
+- Save periódico gravado em outra thread, sem engasgar o jogo no cartão SD; atomicidade e backup mantidos.
+- Desempenho: salvar/carregar estado não recalcula mais o hash da ROM inteira, CRC do .zip por tabela e ROM .zip/.7z descompactada só em memória, sem pasta temporária.
+- ROM compartilhada sem cópias ao reiniciar e buffers de áudio reutilizados entre quadros.
+- Repositório: LICENSE MIT, instalador do Arch-R em scripts/ e CI com testes, clippy e build ARM64.
+
 ## 0.15.0 — 2026-12-16
 
 - Desempenho: acessos de dados à ROM e à RAM fundidos num caminho só, sem mudar a cobrança de ciclos.
