@@ -1,6 +1,6 @@
 [package]
 name = "capixaba-emu"
-version = "0.12.0"
+version = "0.15.0"
 edition = "2021"
 description = "Emulador GB/GBC/GBA em Rust, standalone, pensado pro R36S (Arch-R) — sem RetroArch"
 license = "MIT"
@@ -18,3 +18,8 @@ panic = "abort"
 # Mantém símbolos e verificações de debug sem interpretar cada ciclo a opt-level 0.
 [profile.dev]
 opt-level = 2
+
+# Use scripts/build-r36s.sh para aplicar -C target-cpu apenas ao destino.
+[profile.r36s]
+inherits = "release"
+strip = "debuginfo"

@@ -3,16 +3,19 @@
 
 use capixaba_emu::gb::Gb;
 use capixaba_emu::gba::Gba;
-use capixaba_emu::frontend::{play, PlayOptions};
+use capixaba_emu::frontend::{play, Frameskip, PlayOptions};
 use capixaba_emu::{detect, make_system, title_of, Kind, System};
 use std::path::PathBuf;
 use std::time::Instant;
 
-fn load(path: &str) -> (Vec<u8>, Kind) {
-    let rom = std::fs::read(path).unwrap_or_else(|e| {
-        eprintln!("não consegui ler {path}: {e}");
+fn load(path: &str) -> (capixaba_emu::archive::LoadedRom, Kind) {
+    // .zip/.7z: extrai a ROM pra temp; saves ficam ao lado do
+    // arquivo compactado (o caminho passado ao frontend é o dele).
+    let loaded = capixaba_emu::archive::load(std::path::Path::new(path)).unwrap_or_else(|e| {
+        eprintln!("{e}");
         std::process::exit(1);
     });
+    let rom = &loaded.bytes;
     let kind = detect(&rom).unwrap_or_else(|| {
         // Sem logo reconhecível: cai pra extensão
         if path.to_lowercase().ends_with(".gba") {
@@ -23,7 +26,7 @@ fn load(path: &str) -> (Vec<u8>, Kind) {
             Kind::Gb
         }
     });
-    (rom, kind)
+    (loaded, kind)
 }
 
 fn main() {
@@ -32,12 +35,13 @@ fn main() {
         println!("capixaba-emu {}", env!("CARGO_PKG_VERSION"));
         return;
     }
-    let usage = "uso: capixaba-emu <play|info|run|bench|diag> <rom> [opções]\n  play: --fullscreen --menu --fit --frames N --screenshot arq.ppm --perf-log arq.csv";
+    let usage = "uso: capixaba-emu <play|info|run|bench|diag> <rom[.zip|.7z]> [opções]\n  play: --fullscreen --menu --fit --frames N --screenshot arq.ppm --perf-log arq.csv --frameskip auto|0|1|2";
     if args.len() < 3 {
         eprintln!("{usage}");
         std::process::exit(2);
     }
-    let (rom, kind) = load(&args[2]);
+    let (loaded, kind) = load(&args[2]);
+    let rom = loaded.bytes.clone();
     match args[1].as_str() {
         "play" => {
             let mut opts = PlayOptions::default();
@@ -58,6 +62,16 @@ fn main() {
                     "--perf-log" => {
                         i += 1;
                         opts.perf_log = args.get(i).map(PathBuf::from);
+                    }
+                    "--frameskip" => {
+                        i += 1;
+                        match args.get(i).and_then(|s| Frameskip::parse(s)) {
+                            Some(f) => opts.frameskip = f,
+                            None => {
+                                eprintln!("--frameskip espera auto, 0, 1 ou 2");
+                                std::process::exit(2);
+                            }
+                        }
                     }
                     other => eprintln!("opção ignorada: {other}"),
                 }

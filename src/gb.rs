@@ -62,6 +62,7 @@ pub struct Gb {
     tima_counter: u32,
     ppu_dot: u32,
     window_line: u8,
+    skip_render: bool,
     stat_int_line: bool,
     double_speed: bool,
     key1_prepare: bool,
@@ -156,6 +157,7 @@ impl Gb {
             tima_counter: 0,
             ppu_dot: 0,
             window_line: 0,
+            skip_render: false,
             stat_int_line: false,
             double_speed: false,
             key1_prepare: false,
@@ -977,7 +979,15 @@ impl Gb {
             // Fim do desenho da linha -> renderiza a scanline
             if prev_dot < 252 && self.ppu_dot >= 252 && self.io[0x44] < 144 {
                 let ly = self.io[0x44];
-                self.render_scanline(ly);
+                if self.skip_render {
+                    // Frameskip: mantém window_line como se desenhasse.
+                    let lcdc = self.io[0x40];
+                    if lcdc & 0x20 != 0 && ly >= self.io[0x4A] && self.io[0x4B] <= 166 {
+                        self.window_line = self.window_line.wrapping_add(1);
+                    }
+                } else {
+                    self.render_scanline(ly);
+                }
                 self.hdma_hblank();
             }
             if self.ppu_dot >= 456 {
@@ -1145,6 +1155,12 @@ impl System for Gb {
         }
         self.cheats = writes;
         true
+    }
+
+    fn run_frame_skip_render(&mut self, skip_render: bool) {
+        self.skip_render = skip_render;
+        self.run_frame();
+        self.skip_render = false;
     }
 
     fn run_frame(&mut self) {

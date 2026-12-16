@@ -416,6 +416,43 @@ impl Canvas {
 }
 
 // ---------- App / menu ----------
+/// Frameskip (0.15.0): desligado por padrão. Auto pula a
+/// renderização quando o quadro anterior estourou o orçamento
+/// (máx. 2 seguidos); fixo pula N de cada N+1. Timing e áudio
+/// rodam sempre — só a PPU não desenha.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum Frameskip {
+    #[default]
+    Off,
+    Auto,
+    Fixed(u8),
+}
+
+impl Frameskip {
+    pub fn parse(s: &str) -> Option<Self> {
+        match s.to_ascii_lowercase().as_str() {
+            "off" | "0" | "nao" | "não" => Some(Self::Off),
+            "auto" => Some(Self::Auto),
+            "1" => Some(Self::Fixed(1)),
+            "2" => Some(Self::Fixed(2)),
+            _ => None,
+        }
+    }
+    fn label(self) -> &'static str {
+        match self {
+            Self::Off => "DESLIGADO",
+            Self::Auto => "AUTO",
+            Self::Fixed(1) => "1",
+            _ => "2",
+        }
+    }
+    fn cycle(self, dir: i32) -> Self {
+        let all = [Self::Off, Self::Auto, Self::Fixed(1), Self::Fixed(2)];
+        let i = all.iter().position(|&f| f == self).unwrap_or(0) as i32;
+        all[(i + dir).rem_euclid(4) as usize]
+    }
+}
+
 pub struct PlayOptions {
     pub fullscreen: bool,
     pub start_in_menu: bool,
@@ -423,6 +460,7 @@ pub struct PlayOptions {
     pub screenshot: Option<PathBuf>,
     pub fit_screen: bool,
     pub perf_log: Option<PathBuf>,
+    pub frameskip: Frameskip,
 }
 
 impl Default for PlayOptions {
@@ -434,6 +472,7 @@ impl Default for PlayOptions {
             screenshot: None,
             fit_screen: false,
             perf_log: None,
+            frameskip: Frameskip::Off,
         }
     }
 }
@@ -447,6 +486,7 @@ struct OverlayKey {
     fit_screen: bool,
     palette_gray: bool,
     sound_on: bool,
+    frameskip: Frameskip,
     cheat_index: usize,
     confirm_restore: bool,
     show_fps: bool,
@@ -455,9 +495,9 @@ struct OverlayKey {
     message_visible: bool,
 }
 
-const ITEMS: usize = 13;
+const ITEMS: usize = 14;
 // 0 Continuar, 1 Salvar estado, 2 Carregar estado, 3 Slot,
-// 4 Velocidade, 5 Tela, 6 Paleta GB, 7 Som, 8 Foto, 9 Reiniciar, 10 Cheats, 11 Backup, 12 Sair
+// 4 Velocidade, 5 Tela, 6 Paleta GB, 7 Som, 8 Foto, 9 Reiniciar, 10 Cheats, 11 Backup, 12 Frameskip, 13 Sair
 
 struct App {
     battery: Battery,
@@ -476,6 +516,7 @@ struct App {
     fit_screen: bool,
     palette_gray: bool,
     sound_on: bool,
+    frameskip: Frameskip,
     message: String,
     message_frames: u32,
     kb: Input,
@@ -550,6 +591,7 @@ impl App {
             fit_screen: opts.fit_screen,
             palette_gray: false,
             sound_on: true,
+            frameskip: opts.frameskip,
             message: notice.to_owned(),
             message_frames: 180,
             kb: Input::default(),
@@ -683,6 +725,7 @@ impl App {
                 None => "CHEATS: SEM CODIGOS".into(),
             },
             11 => "RESTAURAR BACKUP".into(),
+            12 => format!("FRAMESKIP: < {} >", self.frameskip.label()),
             _ => "SAIR".into(),
         }
     }
@@ -700,6 +743,7 @@ impl App {
             5 => self.fit_screen = !self.fit_screen,
             6 => self.palette_gray = !self.palette_gray,
             7 => self.sound_on = !self.sound_on,
+            12 => self.frameskip = self.frameskip.cycle(dir),
             10 if !self.cheats.is_empty() => {
                 self.cheat_index = (self.cheat_index as i32 + dir).rem_euclid(self.cheats.len() as i32) as usize;
             }
@@ -712,7 +756,7 @@ impl App {
             0 => self.menu_open = false,
             1 => self.save_state(),
             2 => self.load_state(),
-            3 | 4 | 5 | 6 | 7 => self.menu_adjust(1),
+            3 | 4 | 5 | 6 | 7 | 12 => self.menu_adjust(1),
             8 => { let _ = canvas; self.screenshot() }
             9 => self.reset(),
             10 => {
@@ -789,6 +833,7 @@ impl App {
             fit_screen: self.fit_screen,
             palette_gray: self.palette_gray,
             sound_on: self.sound_on,
+            frameskip: self.frameskip,
             cheat_index: self.cheat_index,
             confirm_restore: self.confirm_restore,
             show_fps: self.show_fps,
@@ -855,7 +900,7 @@ impl App {
             let subtitle: String = subtitle.chars().take(38).collect();
             canvas.text_centered(y + 56, 2, 0x9AD1C8, &subtitle);
             for item in 0..ITEMS {
-                let iy = y + 80 + item as i32 * 26;
+                let iy = y + 76 + item as i32 * 24;
                 if item == self.selected {
                     canvas.rect(x + 24, iy - 5, w - 48, 26, 0x1D4A44);
                     canvas.text(x + 36, iy, 3, 0x2EC4B6, ">");
@@ -1015,13 +1060,13 @@ pub fn play(rom: Vec<u8>, kind: Kind, rom_path: PathBuf, opts: PlayOptions) -> R
     let mut canvas = Canvas::new();
     let frame_time = Duration::from_secs_f64(1.0 / 59.73);
     let mut next_frame = Instant::now();
-    // Log de desempenho: 1 linha CSV por segundo (60 frames apresentados)
+    // Janela de 60 apresentações. A duração real varia com a carga.
     let mut perf_file = match &opts.perf_log {
         Some(path) => {
             let mut f = std::fs::File::create(path)
                 .map_err(|e| format!("perf-log: {e}"))?;
             use std::io::Write;
-            let _ = writeln!(f, "segundo,sistema,fps_capacidade,frame_ms_medio,frame_ms_p95,frame_ms_max,velocidade,menu_aberto,frame_real_ms_medio,frame_real_ms_max,hitches,rss_kb,audio_fila_ms,audio_underruns");
+            writeln!(f, "bloco,sistema,fps_capacidade,frame_ms_medio,frame_ms_p95,frame_ms_max,velocidade,menu_aberto,frame_real_ms_medio,frame_real_ms_max,hitches,rss_kb,audio_fila_ms,audio_underruns,tempo_s,fps_real,quadros_jogo,core_ms,cpu_ms,bus_ms,irq_ms,ppu_ms,timers_ms,dma_ms,som_rtc_ms,audio_sdl_ms,overlay_ms,apresentacao_ms,frameskip_pulados").map_err(|e|format!("perf-log: {e}"))?;
             Some(f)
         }
         None => None,
@@ -1030,9 +1075,15 @@ pub fn play(rom: Vec<u8>, kind: Kind, rom_path: PathBuf, opts: PlayOptions) -> R
     let mut perf_real: Vec<f64> = Vec::with_capacity(60);
     let mut perf_hitches = 0u32;
     let mut perf_underruns = 0u32;
+    let mut perf_skipped = 0u32;
+    let mut skip_streak = 0u32;
+    let mut fixed_counter = 0u32;
+    let mut prev_work_ms = 0.0f64;
     let mut perf_audio_ms = 0.0f64;
     let mut last_frame_at: Option<Instant> = None;
-    let mut perf_second = 0u64;
+    let mut perf_block = 0u64;
+    let mut parts = [0.0f64; 11];
+    let mut playing = 0u32;
     let session_start = Instant::now();
 
     while !app.quit {
@@ -1067,12 +1118,86 @@ pub fn play(rom: Vec<u8>, kind: Kind, rom_path: PathBuf, opts: PlayOptions) -> R
             }
         }
 
-        let work_start = Instant::now();
+        let logging = perf_file.is_some();
+        // Sem perf-log, nenhum relógio por quadro além do pacing (52).
+        let work_start = (logging || app.frameskip == Frameskip::Auto).then(Instant::now);
         if !app.menu_open {
             app.sys.set_input(app.current_input());
+            if logging {
+                playing += 1;
+                if let Some(profile) = app.sys.profile() {
+                    profile.enabled = true;
+                    profile.reset();
+                }
+            }
             let steps = app.speed * if app.fast_forward { 4 } else { 1 };
-            for _ in 0..steps {
-                app.sys.run_frame();
+            for step_i in 0..steps {
+                // Frameskip: só o último passo do quadro pode desenhar;
+                // auto pula quando atrasado/estourado (máx. 2 seguidos).
+                let last = step_i + 1 == steps;
+                let skip = if !last {
+                    true
+                } else {
+                    match app.frameskip {
+                        Frameskip::Off => false,
+                        Frameskip::Fixed(n) => {
+                            fixed_counter += 1;
+                            fixed_counter % (n as u32 + 1) != 0
+                        }
+                        Frameskip::Auto => {
+                            let behind = Instant::now()
+                                .saturating_duration_since(next_frame)
+                                .as_secs_f64() * 1000.0;
+                            (prev_work_ms > 16.74 || behind > 8.0) && skip_streak < 2
+                        }
+                    }
+                };
+                if last {
+                    if skip {
+                        perf_skipped += 1;
+                        skip_streak += 1;
+                    } else {
+                        skip_streak = 0;
+                    }
+                }
+                app.sys.run_frame_skip_render(skip);
+            }
+            let audio_start = logging.then(Instant::now);
+            if let (Some(t), Some(ws)) = (audio_start, work_start) {
+                let core_ms = t.duration_since(ws).as_secs_f64() * 1000.0;
+                parts[0] += core_ms;
+                let mut residual = core_ms;
+                // Task 51: resíduo (CPU+barramento+IRQ) repartido pelos
+                // contadores de ciclos do core; subsistemas cronometrados
+                // (PPU/timers/DMA/som) saem antes da repartição.
+                let (mut bus_share, mut irq_share) = (0.0f64, 0.0f64);
+                if let Some(profile) = app.sys.profile() {
+                    for (i,ns) in profile.ns.iter().enumerate() {
+                        let ms = *ns as f64 / 1_000_000.0;
+                        parts[4+i] += ms;
+                        residual -= ms;
+                    }
+                    if profile.total_cycles > 0 {
+                        // Proporção de acessos (não de ciclos emulados:
+                        // waitstate é tempo do jogo, não do host).
+                        let denom = (profile.bus_accesses + profile.instructions) as f64;
+                        bus_share = if denom > 0.0 {
+                            profile.bus_accesses as f64 / denom
+                        } else {
+                            0.0
+                        };
+                        // Entrada de IRQ custa ~3 ciclos + trampolim;
+                        // o handler em si conta como CPU.
+                        irq_share = (profile.irq_entries * 3) as f64
+                            / profile.total_cycles as f64;
+                    }
+                }
+                let residual = residual.max(0.0);
+                let bus_ms = residual * bus_share.min(0.95);
+                let irq_ms = residual * irq_share.min(0.5);
+                parts[1] += (residual - bus_ms - irq_ms).max(0.0);
+                parts[2] += bus_ms;
+                parts[3] += irq_ms;
             }
             let audio = app.sys.take_audio();
             // Em fast-forward/velocidade alta, descarta (sem pitch maluco)
@@ -1083,12 +1208,18 @@ pub fn play(rom: Vec<u8>, kind: Kind, rom_path: PathBuf, opts: PlayOptions) -> R
                     perf_underruns += 1;
                 }
             }
+            if let Some(t) = audio_start { parts[8] += t.elapsed().as_secs_f64() * 1000.0; }
         } else {
+            perf_audio_ms = 0.0;
             let _ = app.sys.take_audio();
             sdl.clear_audio();
         }
+        let overlay_start = logging.then(Instant::now);
         let overlay_dirty = app.draw_overlay(&mut canvas);
-        let work_ms = work_start.elapsed().as_secs_f64() * 1000.0;
+        if let Some(t) = overlay_start { parts[9] += t.elapsed().as_secs_f64() * 1000.0; }
+        let display_start = logging.then(Instant::now);
+        let work_ms = work_start.map(|t| t.elapsed().as_secs_f64() * 1000.0).unwrap_or(0.0);
+        if !app.menu_open { prev_work_ms = work_ms; }
         let dst = app.dst_rect();
         let show_overlay = app.overlay_visible();
         // fb emprestado do core/scratch: apresentar antes de voltar a
@@ -1102,6 +1233,7 @@ pub fn play(rom: Vec<u8>, kind: Kind, rom_path: PathBuf, opts: PlayOptions) -> R
             if overlay_dirty { Some(&canvas.px) } else { None },
             show_overlay,
         );
+        if let Some(t) = display_start { parts[10] += t.elapsed().as_secs_f64() * 1000.0; }
         app.frames += 1;
         app.fps_count += 1;
         let fps_elapsed = app.fps_since.elapsed().as_secs_f64();
@@ -1136,12 +1268,14 @@ pub fn play(rom: Vec<u8>, kind: Kind, rom_path: PathBuf, opts: PlayOptions) -> R
                     perf_real.iter().sum::<f64>() / perf_real.len() as f64
                 };
                 let real_max = perf_real.iter().copied().fold(0.0f64, f64::max);
-                perf_second += 1;
+                perf_block += 1;
+                let mut means = parts;
+                for v in &mut means { *v /= perf_samples.len() as f64; }
                 if let Some(f) = &mut perf_file {
-                    let _ = writeln!(
+                    if let Err(e) = writeln!(
                         f,
-                        "{},{:?},{:.1},{:.3},{:.3},{:.3},{},{},{:.3},{:.3},{},{},{:.1},{}",
-                        perf_second,
+                        "{},{:?},{:.1},{:.3},{:.3},{:.3},{},{},{:.3},{:.3},{},{},{:.1},{},{:.3},{:.2},{},{:.4},{:.4},{:.4},{:.4},{:.4},{:.4},{:.4},{:.4},{:.4},{:.4},{:.4},{}",
+                        perf_block,
                         app.kind,
                         1000.0 / avg.max(0.001),
                         avg,
@@ -1154,14 +1288,24 @@ pub fn play(rom: Vec<u8>, kind: Kind, rom_path: PathBuf, opts: PlayOptions) -> R
                         perf_hitches,
                         rss_kb(),
                         perf_audio_ms,
-                        perf_underruns
-                    );
-                    let _ = f.flush();
+                        perf_underruns,
+                        session_start.elapsed().as_secs_f64(),
+                        1000.0 / real_avg.max(0.001),
+                        playing,
+                        means[0],means[1],means[2],means[3],means[4],means[5],means[6],means[7],means[8],means[9],means[10],perf_skipped
+                    ).and_then(|_| f.flush()) {
+                        eprintln!("perf-log interrompido: {e}");
+                        perf_file = None;
+                        if let Some(profile) = app.sys.profile() { profile.enabled = false; }
+                    }
                 }
+                playing = 0;
+                parts.fill(0.0);
                 perf_samples.clear();
                 perf_real.clear();
                 perf_hitches = 0;
                 perf_underruns = 0;
+                perf_skipped = 0;
             }
         }
         if app.message_frames > 0 {

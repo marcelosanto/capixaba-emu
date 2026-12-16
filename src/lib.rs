@@ -5,6 +5,7 @@
 //! Este crate é só o core + CLI headless; o frontend gráfico vem depois,
 //! consumindo `framebuffer()` (RGB888) e `set_input()`.
 
+pub mod archive;
 pub mod apu;
 pub mod font;
 #[cfg(feature = "frontend")]
@@ -50,7 +51,15 @@ pub struct Input {
 
 /// Interface comum dos cores, pro frontend não saber qual sistema é.
 pub trait System {
+    fn profile(&mut self) -> Option<&mut CoreProfile> { None }
     fn run_frame(&mut self);
+    /// Frameskip (0.15.0): roda o quadro inteiro (CPU, timers, DMA,
+    /// IRQ, áudio) pulando só a renderização da PPU. O framebuffer
+    /// mantém a imagem anterior. Padrão: ignora o pedido.
+    fn run_frame_skip_render(&mut self, skip_render: bool) {
+        let _ = skip_render;
+        self.run_frame();
+    }
     fn framebuffer(&self) -> &[u32]; // RGB888, linha a linha
     fn width(&self) -> usize;
     fn height(&self) -> usize;
@@ -169,3 +178,7 @@ fn verify_state<'a>(data: &'a [u8], rom: &[u8], magic: &[u8; 8]) -> Option<&'a [
     }
     Some(&data[..n])
 }
+
+mod profile;
+pub use profile::CoreProfile;
+pub(crate) use profile::{DMA, PPU, SOUND, TIMERS};

@@ -185,3 +185,31 @@ fn ajuste_de_deriva_de_audio() {
     // RSS legível no Linux (0 fora dele, mas aqui é Linux)
     assert!(rss_kb() > 0);
 }
+
+#[test]
+fn frameskip_parse_e_ciclo() {
+    assert_eq!(Frameskip::parse("auto"), Some(Frameskip::Auto));
+    assert_eq!(Frameskip::parse("0"), Some(Frameskip::Off));
+    assert_eq!(Frameskip::parse("1"), Some(Frameskip::Fixed(1)));
+    assert_eq!(Frameskip::parse("2"), Some(Frameskip::Fixed(2)));
+    assert_eq!(Frameskip::parse("9"), None);
+    assert_eq!(Frameskip::Off.cycle(1), Frameskip::Auto);
+    assert_eq!(Frameskip::Fixed(2).cycle(1), Frameskip::Off);
+    assert_eq!(Frameskip::Off.cycle(-1), Frameskip::Fixed(2));
+}
+
+#[test]
+fn frameskip_preserva_estado_e_audio() {
+    // Pular render não muda estado nem áudio, só o framebuffer.
+    for kind in [Kind::Gb, Kind::Gba] {
+        let f = Fixture::new();
+        let mut a = f.app(kind);
+        let mut b = f.app(kind);
+        for _ in 0..30 {
+            a.sys.run_frame();
+            b.sys.run_frame_skip_render(true);
+        }
+        assert_eq!(a.sys.save_state(), b.sys.save_state(), "{kind:?}");
+        assert_eq!(a.sys.take_audio(), b.sys.take_audio(), "{kind:?}");
+    }
+}

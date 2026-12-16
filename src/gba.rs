@@ -347,6 +347,10 @@ pub struct Bus {
     eeprom_read: VecDeque<u8>,
     dma: [Dma; 4],
     timers: [Timer; 4],
+    // Ciclos desde a última sincronização e prazo absoluto relativo a ela.
+    timer_pending: u32,
+    timer_deadline: u32,
+    profile: crate::CoreProfile,
     fifo: [VecDeque<i8>; 2],
     halted: bool,
     last_bios_word: u32,
@@ -368,6 +372,63 @@ pub struct Bus {
     /// Cache de paleta já convertida pra RGB888 (task 09).
     palette_cache: Box<[u32; 512]>,
     rtc: Rtc,
+    /// WAITCNT decodificado (task 46): custo de halfword ROM por região
+    /// [WS0/WS1/WS2][não-sequencial/sequencial], SRAM e prefetch ligado.
+    /// Recalculado só na escrita em 0x204, não a cada acesso.
+    rom_half_cost: [[u32; 2]; 3],
+    sram_cost: u32,
+    prefetch_on: bool,
+    /// IRQ pendente cacheado (task 46): IE & IF & IME sem reler o IO
+    /// a cada instrução. Atualizado em escrita 0x200/0x202/0x208 e
+    /// em request_irq; recalculado ao restaurar estado.
+    irq_pending_cached: bool,
+    /// Cache de instruções pré-decodificadas + blocos (tasks 44/48):
+    /// direct-mapped por PC+estado, guarda opcode e classe decodificada.
+    /// ROM é imutável; EWRAM/IWRAM invalidam por geração de sub-região
+    /// (16 fatias cada), então escrita na pilha não derruba código em
+    /// outra fatia nem o cache da ROM. O custo de fetch (WAITCNT/
+    /// prefetch) continua cobrado exatamente como antes em cada busca.
+    icache: Box<[ICacheEntry; ICACHE_SIZE]>,
+    ewram_gen: [u32; 16],
+    iwram_gen: [u32; 16],
+    /// Lista de OBJ ativos parseada uma vez por mudança de OAM (task 50).
+    obj_list: Vec<ObjEntry>,
+    obj_list_dirty: bool,
+}
+
+/// Entrada do cache de instruções: tag = PC com bit0 = Thumb.
+#[derive(Clone, Copy)]
+struct ICacheEntry {
+    tag: u32,
+    op: u32,
+    gen: u32,
+    /// Classe pré-decodificada: ARM = cond<<3 | grupo; Thumb = hi nibble.
+    kind: u8,
+}
+
+const ICACHE_SIZE: usize = 4096;
+const ICACHE_EMPTY: ICacheEntry = ICacheEntry { tag: u32::MAX, op: 0, gen: 0, kind: 0 };
+
+/// OBJ já parseado pra scanline (task 50): evita reler/redecodificar os
+/// 128 atributos a cada uma das 160 linhas quando a OAM não mudou.
+#[derive(Clone, Copy)]
+struct ObjEntry {
+    x: i32,
+    y: i32,
+    w: usize,
+    h: usize,
+    bw: usize,
+    bh: usize,
+    affine: bool,
+    mosaic: bool,
+    color256: bool,
+    mode: u16,
+    priority: u8,
+    palette: usize,
+    tile_base: usize,
+    flip_x: bool,
+    flip_y: bool,
+    group: usize,
 }
 
 impl Bus {
@@ -396,6 +457,9 @@ impl Bus {
             eeprom_read: VecDeque::new(),
             dma: [Dma::default(); 4],
             timers: [Timer::default(); 4],
+            timer_pending: 0,
+            timer_deadline: u32::MAX,
+            profile: crate::CoreProfile::default(),
             fifo: [VecDeque::new(), VecDeque::new()],
             halted: false,
             last_bios_word: 0xE129_F000,
@@ -410,6 +474,15 @@ impl Bus {
             prefetch_halfwords: 0,
             palette_cache: Box::new([0; 512]),
             rtc: Rtc::new(&[]),
+            rom_half_cost: [[4, 2], [4, 4], [4, 8]],
+            sram_cost: 4,
+            prefetch_on: false,
+            irq_pending_cached: false,
+            icache: Box::new([ICACHE_EMPTY; ICACHE_SIZE]),
+            ewram_gen: [0; 16],
+            iwram_gen: [0; 16],
+            obj_list: Vec::new(),
+            obj_list_dirty: true,
         };
         bus.rtc = Rtc::new(&bus.rom);
         bus.init_hle_bios();
@@ -451,6 +524,31 @@ impl Bus {
         set16(&mut self.io, 0x130, 0x03FF);
         set16(&mut self.io, 0x134, 0x8000);
         set16(&mut self.io, 0x300, 0x0001);
+        self.refresh_waitcnt();
+        self.refresh_irq_pending();
+    }
+
+    /// Decodifica o WAITCNT uma vez por escrita (task 46).
+    fn refresh_waitcnt(&mut self) {
+        let w = self.io16(0x204) as u32;
+        let first = [4u32, 3, 2, 8];
+        let seq_tables = [[2u32, 1], [4, 1], [8, 1]];
+        let f_bits = [(w >> 2) & 3, (w >> 5) & 3, (w >> 8) & 3];
+        let s_bits = [(w >> 4) & 1, (w >> 7) & 1, (w >> 10) & 1];
+        for r in 0..3 {
+            self.rom_half_cost[r] = [
+                first[f_bits[r] as usize],
+                seq_tables[r][s_bits[r] as usize],
+            ];
+        }
+        self.sram_cost = first[(w & 3) as usize];
+        self.prefetch_on = w & (1 << 14) != 0;
+    }
+
+    #[inline]
+    fn refresh_irq_pending(&mut self) {
+        self.irq_pending_cached =
+            self.io16(0x208) & 1 != 0 && (self.io16(0x200) & self.io16(0x202)) != 0;
     }
 
     #[inline]
@@ -470,37 +568,33 @@ impl Bus {
         if mask != 0 {
             self.halted = false;
         }
+        self.refresh_irq_pending();
     }
 
+    #[inline]
     fn irq_pending(&self) -> bool {
-        self.io16(0x208) & 1 != 0 && (self.io16(0x200) & self.io16(0x202)) != 0
+        self.irq_pending_cached
     }
 
-    /// Custo em ciclos de um acesso ao barramento (task 18).
+    /// Custo em ciclos de um acesso ao barramento (tasks 18/46/49).
     /// Regiões internas: IWRAM/IO/OAM 1 ciclo; EWRAM 3 (16 bits) ou 6
     /// (32 bits, barramento de 16); palette/VRAM 1, ou 2 em 32 bits.
-    /// ROM/SRAM seguem o WAITCNT (0x204): tabelas do GBATEK, com acesso
-    /// sequencial mais barato que o não-sequencial. O prefetch (bit 14)
-    /// é modelado em charge_fetch.
+    /// ROM/SRAM usam a tabela do WAITCNT já decodificada em
+    /// refresh_waitcnt, com sequencial mais barato que não-sequencial.
+    #[inline]
     fn access_cost(&self, addr: u32, width: u32) -> u32 {
-        let waitcnt = self.io16(0x204) as u32;
-        let first = [4u32, 3, 2, 8];
         match addr >> 24 {
             0x02 => if width == 4 { 6 } else { 3 },
             0x05 | 0x06 => if width == 4 { 2 } else { 1 },
             0x08..=0x0D => {
-                let region = ((addr >> 24) - 0x08) / 2; // WS0/WS1/WS2
-                let (f_bits, s_bit, s_table): (u32, u32, [u32; 2]) = match region {
-                    0 => ((waitcnt >> 2) & 3, (waitcnt >> 4) & 1, [2, 1]),
-                    1 => ((waitcnt >> 5) & 3, (waitcnt >> 7) & 1, [4, 1]),
-                    _ => ((waitcnt >> 8) & 3, (waitcnt >> 10) & 1, [8, 1]),
-                };
+                let region = (((addr >> 24) - 0x08) >> 1) as usize;
+                let costs = self.rom_half_cost[region];
                 let seq = addr == self.last_access.wrapping_add(width);
-                let half = if seq { s_table[s_bit as usize] } else { first[f_bits as usize] };
+                let half = costs[seq as usize];
                 // ROM é barramento de 16 bits: 32 bits = dois acessos
-                if width == 4 { half + s_table[s_bit as usize] } else { half }
+                if width == 4 { half + costs[1] } else { half }
             }
-            0x0E | 0x0F => first[(waitcnt & 3) as usize],
+            0x0E | 0x0F => self.sram_cost,
             _ => 1,
         }
     }
@@ -515,10 +609,14 @@ impl Bus {
         let cost = self.access_cost(addr, width);
         self.access_cycles += cost;
         self.last_access = addr;
+        if self.profile.enabled {
+            self.profile.bus_accesses += 1;
+            self.profile.bus_cycles += cost as u64;
+        }
         if (0x08..=0x0D).contains(&(addr >> 24)) {
             // Dado em ROM ocupa o barramento: buffer se perde.
             self.clear_prefetch();
-        } else if self.prefetch_halfwords > 0 && self.io16(0x204) & (1 << 14) != 0 {
+        } else if self.prefetch_halfwords > 0 && self.prefetch_on {
             // Ciclos livres fora da ROM enchem o buffer (task 38):
             // ~1 halfword a cada 2 ciclos, teto de 8 como no hardware.
             let fill = ((cost + 1) / 2) as u8;
@@ -526,44 +624,169 @@ impl Bus {
         }
     }
 
+    /// Contabiliza um acesso já decodificado (0.15.0): os caminhos
+    /// quentes de leitura/escrita fundem cobrança + acesso num único
+    /// match de região, sem repetir a decodificação em access_cost,
+    /// note_write e *_inner. Custo, last_access, profiler e prefetch
+    /// ficam idênticos aos de charge().
+    #[inline]
+    fn account(&mut self, addr: u32, cost: u32, in_rom: bool) {
+        self.access_cycles += cost;
+        self.last_access = addr;
+        if self.profile.enabled {
+            self.profile.bus_accesses += 1;
+            self.profile.bus_cycles += cost as u64;
+        }
+        if in_rom {
+            self.clear_prefetch();
+        } else if self.prefetch_halfwords > 0 && self.prefetch_on {
+            let fill = ((cost + 1) / 2) as u8;
+            self.prefetch_halfwords = (self.prefetch_halfwords + fill).min(8);
+        }
+    }
+
+    /// Custo de halfword em ROM pela tabela WAITCNT (0.15.0), com
+    /// sequencial detectado pelo último acesso — mesmo cálculo de
+    /// access_cost, sem o match de região.
+    #[inline]
+    fn rom_cost(&self, addr: u32, width: u32) -> u32 {
+        let region = (((addr >> 24) - 0x08) >> 1) as usize;
+        let costs = self.rom_half_cost[region];
+        let seq = addr == self.last_access.wrapping_add(width);
+        let half = costs[seq as usize];
+        if width == 4 { half + costs[1] } else { half }
+    }
+
     /// Busca de opcode com prefetch do WAITCNT (bit 14, task 38).
     /// Buffer de até 8 halfwords: opcode já bufferizado custa 1 ciclo;
     /// a cada busca o buffer avança e repõe 1 halfword (busca sequencial
     /// durante a execução). Branch fora do buffer e dado em ROM/DMA
     /// invalidam. Bit 14 = 0: custo cheio, como antes.
+    #[inline]
     fn charge_fetch(&mut self, addr: u32, width: u32) {
-        let prefetch_on = self.io16(0x204) & (1 << 14) != 0;
         let in_rom = (0x08..=0x0D).contains(&(addr >> 24));
-        if prefetch_on && in_rom {
+        let cost = if self.prefetch_on && in_rom {
             let end = self.prefetch_start.wrapping_add(self.prefetch_halfwords as u32 * 2);
             if self.prefetch_halfwords > 0 && addr >= self.prefetch_start && addr < end {
-                self.access_cycles += 1;
                 let consumed = ((addr - self.prefetch_start) / 2) as u8 + (width / 2) as u8;
                 self.prefetch_halfwords = self.prefetch_halfwords.saturating_sub(consumed);
                 self.prefetch_start = addr.wrapping_add(width);
                 self.prefetch_halfwords = (self.prefetch_halfwords + 1).min(8);
+                1
             } else {
-                self.access_cycles += self.access_cost(addr, width);
+                let c = self.access_cost(addr, width);
                 self.prefetch_start = addr.wrapping_add(width);
                 self.prefetch_halfwords = 1;
+                c
             }
         } else {
-            self.access_cycles += self.access_cost(addr, width);
+            let c = self.access_cost(addr, width);
             self.clear_prefetch();
-        }
+            c
+        };
+        self.access_cycles += cost;
         self.last_access = addr;
+        if self.profile.enabled {
+            self.profile.bus_accesses += 1;
+            self.profile.bus_cycles += cost as u64;
+        }
     }
 
-    pub fn fetch16(&mut self, addr: u32) -> u16 {
+    /// Geração da sub-região de RAM do endereço (invalidação do icache,
+    /// task 48). ROM/BIOS: geração fixa 0 (imutáveis). None = não cacheia
+    /// (IO, VRAM, OAM, GPIO, EEPROM, save).
+    #[inline]
+    fn code_gen(&self, addr: u32) -> Option<u32> {
+        match addr >> 24 {
+            0x00 if addr < 0x4000 => Some(0),
+            0x02 => Some(self.ewram_gen[((addr >> 14) & 0xF) as usize]),
+            0x03 => Some(self.iwram_gen[((addr >> 11) & 0xF) as usize]),
+            0x08..=0x0C if !(0x0800_00C4..=0x0800_00C9).contains(&addr) => Some(0),
+            _ => None,
+        }
+    }
+
+    /// Escrita em RAM invalida o bloco cacheado daquela sub-região
+    /// (task 48); escrita em OAM marca a lista de OBJ pra reparsear.
+    #[inline]
+    fn note_write(&mut self, addr: u32) {
+        match addr >> 24 {
+            0x02 => self.ewram_gen[((addr >> 14) & 0xF) as usize] =
+                self.ewram_gen[((addr >> 14) & 0xF) as usize].wrapping_add(1),
+            0x03 => self.iwram_gen[((addr >> 11) & 0xF) as usize] =
+                self.iwram_gen[((addr >> 11) & 0xF) as usize].wrapping_add(1),
+            0x07 => self.obj_list_dirty = true,
+            _ => {}
+        }
+    }
+
+    #[inline]
+    fn icache_index(tag: u32) -> usize {
+        ((tag >> 1) ^ (tag >> 13)) as usize & (ICACHE_SIZE - 1)
+    }
+
+    /// Busca com cache pré-decodificado (tasks 44/48). O custo de
+    /// barramento já foi cobrado por charge_fetch antes da consulta;
+    /// o cache só evita reler e redecodificar o opcode. Em miss em
+    /// região cacheável, pré-busca o bloco sequencial seguinte
+    /// (4 instruções) sem cobrar nada — a cobrança acontece na busca
+    /// de cada uma, exatamente como sem cache.
+    fn fetch_cached(&mut self, addr: u32, thumb: bool) -> Option<(u32, u8)> {
+        let gen = self.code_gen(addr)?;
+        let tag = addr | thumb as u32;
+        let entry = self.icache[Self::icache_index(tag)];
+        if entry.tag == tag && entry.gen == gen {
+            return Some((entry.op, entry.kind));
+        }
+        let width = if thumb { 2 } else { 4 };
+        let mut result = None;
+        for i in 0..4u32 {
+            let a = addr.wrapping_add(i * width);
+            // Não cruza região nem entra em GPIO/EEPROM.
+            if self.code_gen(a) != Some(gen) && i > 0 {
+                break;
+            }
+            let op = if thumb {
+                self.read16_inner(a) as u32
+            } else {
+                self.read32_inner(a)
+            };
+            let kind = if thumb {
+                (op >> 12) as u8
+            } else {
+                (((op >> 28) << 3) | ((op >> 25) & 7)) as u8
+            };
+            let t = a | thumb as u32;
+            self.icache[Self::icache_index(t)] = ICacheEntry { tag: t, op, gen, kind };
+            if i == 0 {
+                result = Some((op, kind));
+            }
+        }
+        result
+    }
+
+    /// Busca Thumb: (opcode, hi nibble pré-decodificado).
+    #[inline]
+    pub fn fetch16_decoded(&mut self, addr: u32) -> (u16, u8) {
         let addr = addr & !1;
         self.charge_fetch(addr, 2);
-        self.read16_inner(addr)
+        if let Some((op, kind)) = self.fetch_cached(addr, true) {
+            return (op as u16, kind);
+        }
+        let op = self.read16_inner(addr);
+        (op, (op >> 12) as u8)
     }
 
-    pub fn fetch32(&mut self, addr: u32) -> u32 {
+    /// Busca ARM: (opcode, cond<<3 | grupo pré-decodificado).
+    #[inline]
+    pub fn fetch32_decoded(&mut self, addr: u32) -> (u32, u8) {
         let addr = addr & !3;
         self.charge_fetch(addr, 4);
-        self.read32_inner(addr)
+        if let Some(hit) = self.fetch_cached(addr, false) {
+            return hit;
+        }
+        let op = self.read32_inner(addr);
+        (op, (((op >> 28) << 3) | ((op >> 25) & 7)) as u8)
     }
 
     fn refresh_palette_entry(&mut self, off: usize) {
@@ -581,9 +804,23 @@ impl Bus {
         }
     }
 
+    #[inline]
     pub fn read8(&mut self, addr: u32) -> u8 {
-        self.charge(addr, 1);
-        self.read8_inner(addr)
+        // Caminho quente fundido (0.15.0): um match só.
+        match addr >> 24 {
+            0x02 => { self.account(addr, 3, false); self.ewram[(addr as usize) & 0x3_FFFF] }
+            0x03 => { self.account(addr, 1, false); self.iwram[(addr as usize) & 0x7FFF] }
+            0x05 => { self.account(addr, 1, false); self.palette[(addr as usize) & 0x3FF] }
+            0x06 => { self.account(addr, 1, false); self.vram[vram_offset(addr)] }
+            0x07 => { self.account(addr, 1, false); self.oam[(addr as usize) & 0x3FF] }
+            0x08..=0x0C if !(0x0800_00C4..=0x0800_00C9).contains(&addr) => {
+                let cost = self.rom_cost(addr, 1);
+                self.account(addr, cost, true);
+                let off = (addr as usize) & 0x01FF_FFFF;
+                self.rom.get(off).copied().unwrap_or(0xFF)
+            }
+            _ => { self.charge(addr, 1); self.read8_inner(addr) }
+        }
     }
 
     fn read8_inner(&mut self, addr: u32) -> u8 {
@@ -619,35 +856,33 @@ impl Bus {
         }
     }
 
+    #[inline]
     pub fn read16(&mut self, addr: u32) -> u16 {
         let addr = addr & !1;
-        self.charge(addr, 2);
-        self.read16_inner(addr)
+        match addr >> 24 {
+            0x02 => { self.account(addr, 3, false); read_u16_at(&*self.ewram, (addr as usize) & 0x3_FFFE) }
+            0x03 => { self.account(addr, 1, false); read_u16_at(&*self.iwram, (addr as usize) & 0x7FFE) }
+            0x05 => { self.account(addr, 1, false); read_u16_at(&*self.palette, (addr as usize) & 0x3FE) }
+            0x06 => { self.account(addr, 1, false); read_u16_at(&*self.vram, vram_offset(addr) & !1) }
+            0x07 => { self.account(addr, 1, false); read_u16_at(&*self.oam, (addr as usize) & 0x3FE) }
+            0x08..=0x0C if !(0x0800_00C4..=0x0800_00C8).contains(&addr) => {
+                let cost = self.rom_cost(addr, 2);
+                self.account(addr, cost, true);
+                let o = (addr as usize) & 0x01FF_FFFE;
+                if o + 2 <= self.rom.len() { read_u16_at(&self.rom, o) } else { 0xFFFF }
+            }
+            _ => { self.charge(addr, 2); self.read16_inner(addr) }
+        }
     }
 
     fn read16_inner(&mut self, addr: u32) -> u16 {
         // Caminho rápido direto nas fatias (task 09), sem 2x read8.
         match addr >> 24 {
-            0x02 => {
-                let o = (addr as usize) & 0x3_FFFE;
-                return u16::from_le_bytes([self.ewram[o], self.ewram[o + 1]]);
-            }
-            0x03 => {
-                let o = (addr as usize) & 0x7FFE;
-                return u16::from_le_bytes([self.iwram[o], self.iwram[o + 1]]);
-            }
-            0x05 => {
-                let o = (addr as usize) & 0x3FE;
-                return u16::from_le_bytes([self.palette[o], self.palette[o + 1]]);
-            }
-            0x06 => {
-                let o = vram_offset(addr) & !1;
-                return u16::from_le_bytes([self.vram[o], self.vram[o + 1]]);
-            }
-            0x07 => {
-                let o = (addr as usize) & 0x3FE;
-                return u16::from_le_bytes([self.oam[o], self.oam[o + 1]]);
-            }
+            0x02 => return read_u16_at(&*self.ewram, (addr as usize) & 0x3_FFFE),
+            0x03 => return read_u16_at(&*self.iwram, (addr as usize) & 0x7FFE),
+            0x05 => return read_u16_at(&*self.palette, (addr as usize) & 0x3FE),
+            0x06 => return read_u16_at(&*self.vram, vram_offset(addr) & !1),
+            0x07 => return read_u16_at(&*self.oam, (addr as usize) & 0x3FE),
             0x08..=0x0C => {
                 if (0x0800_00C4..=0x0800_00C8).contains(&addr) {
                     if let Some(v) = self.rtc.read_reg(addr) {
@@ -655,9 +890,10 @@ impl Bus {
                     }
                 }
                 let o = (addr as usize) & 0x01FF_FFFE;
-                return match (self.rom.get(o), self.rom.get(o + 1)) {
-                    (Some(&a), Some(&b)) => u16::from_le_bytes([a, b]),
-                    _ => 0xFFFF,
+                return if o + 2 <= self.rom.len() {
+                    read_u16_at(&self.rom, o)
+                } else {
+                    0xFFFF
                 };
             }
             _ => {}
@@ -675,34 +911,32 @@ impl Bus {
         u16::from_le_bytes([self.read8_inner(addr), self.read8_inner(addr + 1)])
     }
 
+    #[inline]
     pub fn read32(&mut self, addr: u32) -> u32 {
         let addr = addr & !3;
-        self.charge(addr, 4);
-        self.read32_inner(addr)
+        match addr >> 24 {
+            0x02 => { self.account(addr, 6, false); read_u32_at(&*self.ewram, (addr as usize) & 0x3_FFFC) }
+            0x03 => { self.account(addr, 1, false); read_u32_at(&*self.iwram, (addr as usize) & 0x7FFC) }
+            0x05 => { self.account(addr, 2, false); read_u32_at(&*self.palette, (addr as usize) & 0x3FC) }
+            0x06 => { self.account(addr, 2, false); read_u32_at(&*self.vram, vram_offset(addr) & !3) }
+            0x07 => { self.account(addr, 2, false); read_u32_at(&*self.oam, (addr as usize) & 0x3FC) }
+            0x08..=0x0C if addr != 0x0800_00C4 => {
+                let cost = self.rom_cost(addr, 4);
+                self.account(addr, cost, true);
+                let o = (addr as usize) & 0x01FF_FFFC;
+                if o + 4 <= self.rom.len() { read_u32_at(&self.rom, o) } else { 0xFFFF_FFFF }
+            }
+            _ => { self.charge(addr, 4); self.read32_inner(addr) }
+        }
     }
 
     fn read32_inner(&mut self, addr: u32) -> u32 {
         match addr >> 24 {
-            0x02 => {
-                let o = (addr as usize) & 0x3_FFFC;
-                return u32::from_le_bytes(self.ewram[o..o + 4].try_into().unwrap());
-            }
-            0x03 => {
-                let o = (addr as usize) & 0x7FFC;
-                return u32::from_le_bytes(self.iwram[o..o + 4].try_into().unwrap());
-            }
-            0x05 => {
-                let o = (addr as usize) & 0x3FC;
-                return u32::from_le_bytes(self.palette[o..o + 4].try_into().unwrap());
-            }
-            0x06 => {
-                let o = vram_offset(addr) & !3;
-                return u32::from_le_bytes(self.vram[o..o + 4].try_into().unwrap());
-            }
-            0x07 => {
-                let o = (addr as usize) & 0x3FC;
-                return u32::from_le_bytes(self.oam[o..o + 4].try_into().unwrap());
-            }
+            0x02 => return read_u32_at(&*self.ewram, (addr as usize) & 0x3_FFFC),
+            0x03 => return read_u32_at(&*self.iwram, (addr as usize) & 0x7FFC),
+            0x05 => return read_u32_at(&*self.palette, (addr as usize) & 0x3FC),
+            0x06 => return read_u32_at(&*self.vram, vram_offset(addr) & !3),
+            0x07 => return read_u32_at(&*self.oam, (addr as usize) & 0x3FC),
             0x08..=0x0D => {
                 if addr == 0x0800_00C4 {
                     if let Some(v) = self.rtc.read_reg(addr) {
@@ -715,7 +949,7 @@ impl Bus {
                 }
                 let o = (addr as usize) & 0x01FF_FFFC;
                 if o + 4 <= self.rom.len() {
-                    return u32::from_le_bytes(self.rom[o..o + 4].try_into().unwrap());
+                    return read_u32_at(&self.rom, o);
                 }
                 return 0xFFFF_FFFF;
             }
@@ -734,6 +968,7 @@ impl Bus {
     }
 
     fn read_io8(&mut self, off: usize) -> u8 {
+        if (0x100..0x110).contains(&off) { self.sync_timers(); }
         match off {
             0x130 => self.key_state as u8,
             0x131 => (self.key_state >> 8) as u8,
@@ -764,9 +999,28 @@ impl Bus {
         }
     }
 
+    #[inline]
     pub fn write8(&mut self, addr: u32, val: u8) {
-        self.charge(addr, 1);
-        self.write8_inner(addr, val);
+        match addr >> 24 {
+            0x02 => {
+                self.account(addr, 3, false);
+                let g = ((addr >> 14) & 0xF) as usize;
+                self.ewram_gen[g] = self.ewram_gen[g].wrapping_add(1);
+                self.ewram[(addr as usize) & 0x3_FFFF] = val;
+            }
+            0x03 => {
+                self.account(addr, 1, false);
+                let g = ((addr >> 11) & 0xF) as usize;
+                self.iwram_gen[g] = self.iwram_gen[g].wrapping_add(1);
+                self.iwram[(addr as usize) & 0x7FFF] = val;
+            }
+            0x08..=0x0C if !(0x0800_00C4..=0x0800_00C9).contains(&addr) => {
+                // Escrita em ROM comum é ignorada (GPIO/EEPROM caem no geral).
+                let cost = self.rom_cost(addr, 1);
+                self.account(addr, cost, true);
+            }
+            _ => { self.charge(addr, 1); self.note_write(addr); self.write8_inner(addr, val); }
+        }
     }
 
     fn write8_inner(&mut self, addr: u32, val: u8) {
@@ -803,9 +1057,43 @@ impl Bus {
         }
     }
 
+    #[inline]
     pub fn write16(&mut self, addr: u32, val: u16) {
-        self.charge(addr & !1, 2);
-        self.write16_inner(addr, val);
+        let a = addr & !1;
+        match a >> 24 {
+            0x02 => {
+                self.account(a, 3, false);
+                let g = ((addr >> 14) & 0xF) as usize;
+                self.ewram_gen[g] = self.ewram_gen[g].wrapping_add(1);
+                write_u16_at(&mut *self.ewram, (a as usize) & 0x3_FFFE, val);
+            }
+            0x03 => {
+                self.account(a, 1, false);
+                let g = ((addr >> 11) & 0xF) as usize;
+                self.iwram_gen[g] = self.iwram_gen[g].wrapping_add(1);
+                write_u16_at(&mut *self.iwram, (a as usize) & 0x7FFE, val);
+            }
+            0x05 => {
+                self.account(a, 1, false);
+                let off = (a as usize) & 0x3FE;
+                write_u16_at(&mut *self.palette, off, val);
+                self.refresh_palette_entry(off);
+            }
+            0x06 => {
+                self.account(a, 1, false);
+                write_u16_at(&mut *self.vram, vram_offset(a) & !1, val);
+            }
+            0x07 => {
+                self.account(a, 1, false);
+                self.obj_list_dirty = true;
+                write_u16_at(&mut *self.oam, (a as usize) & 0x3FE, val);
+            }
+            0x08..=0x0C if !(0x0800_00C4..=0x0800_00C8).contains(&a) => {
+                let cost = self.rom_cost(a, 2);
+                self.account(a, cost, true);
+            }
+            _ => { self.charge(a, 2); self.note_write(addr); self.write16_inner(addr, val); }
+        }
     }
 
     fn write16_inner(&mut self, addr: u32, val: u16) {
@@ -827,6 +1115,8 @@ impl Bus {
             return;
         }
         match addr >> 24 {
+            0x02 => write_u16_at(&mut *self.ewram, (addr as usize) & 0x3_FFFE, val),
+            0x03 => write_u16_at(&mut *self.iwram, (addr as usize) & 0x7FFE, val),
             0x04 => self.write_io16((addr as usize) & 0x3FE, val),
             0x05 => {
                 let off = (addr as usize) & 0x3FE;
@@ -849,14 +1139,42 @@ impl Bus {
         }
     }
 
+    #[inline]
     pub fn write32(&mut self, addr: u32, val: u32) {
+        // Caminho quente fundido (0.15.0) pra RAM/ROM.
+        let a = addr & !3;
+        match a >> 24 {
+            0x02 => {
+                self.account(a, 6, false);
+                let g = ((addr >> 14) & 0xF) as usize;
+                self.ewram_gen[g] = self.ewram_gen[g].wrapping_add(1);
+                write_u32_at(&mut *self.ewram, (a as usize) & 0x3_FFFC, val);
+                return;
+            }
+            0x03 => {
+                self.account(a, 1, false);
+                let g = ((addr >> 11) & 0xF) as usize;
+                self.iwram_gen[g] = self.iwram_gen[g].wrapping_add(1);
+                write_u32_at(&mut *self.iwram, (a as usize) & 0x7FFC, val);
+                return;
+            }
+            0x08..=0x0C if a != 0x0800_00C4 => {
+                let cost = self.rom_cost(a, 4);
+                self.account(a, cost, true);
+                return;
+            }
+            _ => {}
+        }
         self.charge(addr & !3, 4);
+        self.note_write(addr);
         if addr >> 24 == 0x0E || addr >> 24 == 0x0F {
             self.write_backup((addr as usize) & 0xFFFF, (val >> ((addr & 3) * 8)) as u8);
             return;
         }
         let addr = addr & !3;
         match addr >> 24 {
+            0x02 => write_u32_at(&mut *self.ewram, (addr as usize) & 0x3_FFFC, val),
+            0x03 => write_u32_at(&mut *self.iwram, (addr as usize) & 0x7FFC, val),
             0x04 => {
                 self.write_io16((addr as usize) & 0x3FE, val as u16);
                 self.write_io16(((addr as usize) & 0x3FE) + 2, (val >> 16) as u16);
@@ -935,6 +1253,170 @@ impl Bus {
         }
     }
 
+    /// Cópia em bloco pro CpuSet/CpuFastSet (task 49): mesmo resultado
+    /// e mesma cobrança de ciclos da sequência read/write, sem passar
+    /// pelo match de região a cada elemento. Só regiões sem efeito
+    /// colateral: fonte ROM/EWRAM/IWRAM, destino EWRAM/IWRAM/VRAM/
+    /// palette/OAM, sem wrap, sem overlap, sem cruzar espelho.
+    /// Fora disso retorna false e o chamador faz o laço clássico.
+    fn copy_block(&mut self, src: u32, dst: u32, count: u32, width: u32, fixed: bool) -> bool {
+        if count == 0 {
+            return true;
+        }
+        let bytes = count as usize * width as usize;
+        let src_region = src >> 24;
+        let dst_region = dst >> 24;
+        // Origem: (offset, limite) dentro da região física.
+        let (src_off, src_ok) = match src_region {
+            0x02 => ((src as usize) & 0x3_FFFF, ((src as usize) & 0x3_FFFF) + bytes <= 0x4_0000),
+            0x03 => ((src as usize) & 0x7FFF, ((src as usize) & 0x7FFF) + bytes <= 0x8000),
+            0x08..=0x0C => {
+                let off = (src as usize) & 0x01FF_FFFF;
+                (off, off + bytes <= self.rom.len()
+                    && !(0x0800_00C4..=0x0800_00C9).contains(&src))
+            }
+            _ => return false,
+        };
+        if !src_ok && !fixed {
+            return false;
+        }
+        if fixed && src_region >= 0x08 && src_off + width as usize > self.rom.len() {
+            return false;
+        }
+        let (dst_off, dst_ok) = match dst_region {
+            0x02 => ((dst as usize) & 0x3_FFFF, ((dst as usize) & 0x3_FFFF) + bytes <= 0x4_0000),
+            0x03 => ((dst as usize) & 0x7FFF, ((dst as usize) & 0x7FFF) + bytes <= 0x8000),
+            0x05 => ((dst as usize) & 0x3FF, ((dst as usize) & 0x3FF) + bytes <= 0x400),
+            0x06 => {
+                let raw = (dst as usize) & 0x1_FFFF;
+                (vram_offset(dst), raw + bytes <= 0x1_8000)
+            }
+            0x07 => ((dst as usize) & 0x3FF, ((dst as usize) & 0x3FF) + bytes <= 0x400),
+            _ => return false,
+        };
+        if !dst_ok {
+            return false;
+        }
+        // Overlap na mesma região física: laço clássico (semântica
+        // elemento a elemento difere de copy_from_slice).
+        if src_region == dst_region && !fixed {
+            let (a, b) = (src_off, dst_off);
+            if a < b + bytes && b < a + bytes {
+                return false;
+            }
+        }
+        // Cobrança idêntica à sequência read/write, simulando
+        // last_access/prefetch sem tocar memória.
+        let mut total_cost = 0u32;
+        let mut s = src;
+        let mut d = dst;
+        for _ in 0..count {
+            let rc = self.access_cost(s, width);
+            total_cost += rc;
+            self.last_access = s;
+            if (0x08..=0x0D).contains(&(s >> 24)) {
+                self.clear_prefetch();
+            } else if self.prefetch_halfwords > 0 && self.prefetch_on {
+                self.prefetch_halfwords =
+                    (self.prefetch_halfwords + ((rc + 1) / 2) as u8).min(8);
+            }
+            let wc = self.access_cost(d, width);
+            total_cost += wc;
+            self.last_access = d;
+            if self.prefetch_halfwords > 0 && self.prefetch_on {
+                self.prefetch_halfwords =
+                    (self.prefetch_halfwords + ((wc + 1) / 2) as u8).min(8);
+            }
+            if !fixed {
+                s = s.wrapping_add(width);
+            }
+            d = d.wrapping_add(width);
+        }
+        self.access_cycles += total_cost;
+        if self.profile.enabled {
+            self.profile.bus_accesses += count as u64 * 2;
+            self.profile.bus_cycles += total_cost as u64;
+        }
+        // Invalidação de icache/OAM nas sub-regiões tocadas (task 48).
+        match dst_region {
+            0x02 => {
+                for sub in (dst_off >> 14)..=((dst_off + bytes - 1) >> 14) {
+                    self.ewram_gen[sub & 0xF] = self.ewram_gen[sub & 0xF].wrapping_add(1);
+                }
+            }
+            0x03 => {
+                for sub in (dst_off >> 11)..=((dst_off + bytes - 1) >> 11) {
+                    self.iwram_gen[sub & 0xF] = self.iwram_gen[sub & 0xF].wrapping_add(1);
+                }
+            }
+            0x07 => self.obj_list_dirty = true,
+            _ => {}
+        }
+        // Cópia propriamente dita, campo a campo pra satisfazer o borrow.
+        macro_rules! do_copy {
+            ($src_mem:expr, $dst_mem:expr) => {{
+                if fixed {
+                    let w = width as usize;
+                    let mut pat = [0u8; 4];
+                    pat[..w].copy_from_slice(&$src_mem[src_off..src_off + w]);
+                    for chunk in $dst_mem[dst_off..dst_off + bytes].chunks_mut(w) {
+                        chunk.copy_from_slice(&pat[..chunk.len()]);
+                    }
+                } else {
+                    $dst_mem[dst_off..dst_off + bytes]
+                        .copy_from_slice(&$src_mem[src_off..src_off + bytes]);
+                }
+            }};
+        }
+        match (src_region, dst_region) {
+            (0x02, 0x02) => {
+                // sem overlap (checado acima): copy_within resolve
+                if fixed {
+                    let w = width as usize;
+                    let mut pat = [0u8; 4];
+                    pat[..w].copy_from_slice(&self.ewram[src_off..src_off + w]);
+                    for chunk in self.ewram[dst_off..dst_off + bytes].chunks_mut(w) {
+                        chunk.copy_from_slice(&pat[..chunk.len()]);
+                    }
+                } else {
+                    self.ewram.copy_within(src_off..src_off + bytes, dst_off);
+                }
+            }
+            (0x03, 0x03) => {
+                if fixed {
+                    let w = width as usize;
+                    let mut pat = [0u8; 4];
+                    pat[..w].copy_from_slice(&self.iwram[src_off..src_off + w]);
+                    for chunk in self.iwram[dst_off..dst_off + bytes].chunks_mut(w) {
+                        chunk.copy_from_slice(&pat[..chunk.len()]);
+                    }
+                } else {
+                    self.iwram.copy_within(src_off..src_off + bytes, dst_off);
+                }
+            }
+            (0x02, 0x03) => do_copy!(self.ewram, self.iwram),
+            (0x02, 0x05) => do_copy!(self.ewram, self.palette),
+            (0x02, 0x06) => do_copy!(self.ewram, self.vram),
+            (0x02, 0x07) => do_copy!(self.ewram, self.oam),
+            (0x03, 0x02) => do_copy!(self.iwram, self.ewram),
+            (0x03, 0x05) => do_copy!(self.iwram, self.palette),
+            (0x03, 0x06) => do_copy!(self.iwram, self.vram),
+            (0x03, 0x07) => do_copy!(self.iwram, self.oam),
+            (0x08..=0x0C, 0x02) => do_copy!(self.rom, self.ewram),
+            (0x08..=0x0C, 0x03) => do_copy!(self.rom, self.iwram),
+            (0x08..=0x0C, 0x05) => do_copy!(self.rom, self.palette),
+            (0x08..=0x0C, 0x06) => do_copy!(self.rom, self.vram),
+            (0x08..=0x0C, 0x07) => do_copy!(self.rom, self.oam),
+            _ => return false,
+        }
+        if dst_region == 0x05 {
+            for off in (dst_off..dst_off + bytes).step_by(2) {
+                self.refresh_palette_entry(off);
+            }
+        }
+        true
+    }
+
     fn eeprom_write_bit(&mut self, bit: u8) {
         self.eeprom_bits.push(bit);
         let n = self.eeprom_bits.len();
@@ -976,6 +1458,35 @@ impl Bus {
     }
 }
 
+/// Leitura direta de região fixa com máscara (task 49): o offset já
+/// vem mascarado pro tamanho da região, então dispensa bounds check e
+/// montagem byte a byte. `off + largura <= len` é garantido pela
+/// máscara de cada região (EWRAM 256K, IWRAM 32K, palette/OAM 1K,
+/// VRAM via vram_offset alinhado).
+#[inline]
+fn read_u16_at(mem: &[u8], off: usize) -> u16 {
+    debug_assert!(off + 2 <= mem.len());
+    unsafe { (mem.as_ptr().add(off) as *const u16).read_unaligned() }.to_le()
+}
+
+#[inline]
+fn read_u32_at(mem: &[u8], off: usize) -> u32 {
+    debug_assert!(off + 4 <= mem.len());
+    unsafe { (mem.as_ptr().add(off) as *const u32).read_unaligned() }.to_le()
+}
+
+#[inline]
+fn write_u16_at(mem: &mut [u8], off: usize, val: u16) {
+    debug_assert!(off + 2 <= mem.len());
+    unsafe { (mem.as_mut_ptr().add(off) as *mut u16).write_unaligned(val.to_le()) }
+}
+
+#[inline]
+fn write_u32_at(mem: &mut [u8], off: usize, val: u32) {
+    debug_assert!(off + 4 <= mem.len());
+    unsafe { (mem.as_mut_ptr().add(off) as *mut u32).write_unaligned(val.to_le()) }
+}
+
 fn vram_offset(addr: u32) -> usize {
     let off = (addr as usize) & 0x1_FFFF;
     if off >= 0x1_8000 {
@@ -987,6 +1498,7 @@ fn vram_offset(addr: u32) -> usize {
 
 impl Bus {
     fn write_io8(&mut self, off: usize, val: u8) {
+        if (0x100..0x110).contains(&off) { self.sync_timers(); }
         if off == 0x301 {
             // HALTCNT: bit7=0 halt, bit7=1 stop
             self.halted = true;
@@ -1064,6 +1576,7 @@ impl Bus {
             }
             // Timers
             0x100..=0x10E => {
+                self.sync_timers();
                 let t = (off - 0x100) / 4;
                 let reg = (off - 0x100) % 4;
                 if reg == 0 {
@@ -1078,12 +1591,24 @@ impl Bus {
                         self.timers[t].prescale_acc = 0;
                     }
                 }
+                self.schedule_timers();
             }
             0x130 | 0x132 => {} // KEYINPUT/KEYCNT: KEYCNT é gravável abaixo
+            0x200 | 0x208 => {
+                // IE / IME
+                self.set_io16(off, val);
+                self.refresh_irq_pending();
+            }
             0x202 => {
                 // IF: escrita limpa bits
                 let cur = self.io16(off);
                 self.set_io16(off, cur & !val);
+                self.refresh_irq_pending();
+            }
+            0x204 => {
+                // WAITCNT: decodifica uma vez (task 46)
+                self.set_io16(off, val);
+                self.refresh_waitcnt();
             }
             0x301 => {
                 // HALTCNT (byte alto de 0x300)
@@ -1123,6 +1648,7 @@ impl Bus {
     }
 
     fn run_dma(&mut self, ch: usize) {
+        let stamp = self.profile.begin();
         let cycles_before = self.access_cycles;
         let control = self.dma[ch].control;
         let dst_adj = (control >> 5) & 3;
@@ -1215,7 +1741,53 @@ impl Bus {
         let spent = self.access_cycles - cycles_before;
         self.access_cycles = cycles_before;
         self.dma_cycles += spent + 2;
+        self.profile.end(stamp, crate::DMA);
         self.clear_prefetch(); // DMA ocupa o barramento (task 38)
+    }
+
+    fn schedule_timers(&mut self) {
+        self.timer_deadline = u32::MAX;
+        for (i,t) in self.timers.iter().enumerate() {
+            if t.control & 0x80 == 0 || (i != 0 && t.control & 4 != 0) { continue; }
+            let shift = [0,6,8,10][(t.control & 3) as usize];
+            let until = ((65536 - t.counter as u32) << shift)
+                .saturating_sub(t.prescale_acc).max(1);
+            self.timer_deadline = self.timer_deadline.min(until);
+        }
+    }
+
+    /// Quantos ciclos dá pra pular num loop de espera sem mudar o
+    /// estado observável (task 45): teto de 128 ciclos e nunca além
+    /// do próximo overflow de timer — IRQ/DMA de FIFO continuam
+    /// disparando no ciclo certo; VBlank/HBlank são processados pelo
+    /// run_frame ao fim do passo, com atraso máximo do teto.
+    #[inline]
+    fn idle_skip(&self) -> u32 {
+        if self.timer_deadline == u32::MAX {
+            128
+        } else {
+            self.timer_deadline
+                .saturating_sub(self.timer_pending)
+                .clamp(1, 128)
+        }
+    }
+
+    #[inline]
+    fn advance_timers(&mut self, cycles: u32) {
+        if self.timer_deadline == u32::MAX { return; }
+        self.timer_pending += cycles;
+        if self.timer_pending >= self.timer_deadline { self.sync_timers(); }
+    }
+
+    // Sem consultar o relógio do host a cada instrução. O overflow continua
+    // visível após a mesma instrução, antes da próxima verificação de IRQ.
+    fn sync_timers(&mut self) {
+        let pending = std::mem::take(&mut self.timer_pending);
+        if pending == 0 { return; }
+        let stamp = self.profile.begin();
+        self.step_timers(pending);
+        self.schedule_timers();
+        self.profile.end(stamp, crate::TIMERS);
     }
 
     fn step_timers(&mut self, cycles: u32) {
@@ -1223,7 +1795,7 @@ impl Bus {
         if self.timers.iter().all(|t| t.control & 0x80 == 0) {
             return;
         }
-        let mut overflowed = [false; 4];
+        let mut overflowed = [0u32; 4];
         for t in 0..4 {
             let control = self.timers[t].control;
             if control & 0x80 == 0 {
@@ -1231,7 +1803,7 @@ impl Bus {
             }
             let cascade = control & 0x04 != 0 && t > 0;
             let ticks = if cascade {
-                if overflowed[t - 1] { 1 } else { 0 }
+                overflowed[t - 1]
             } else {
                 let shift = [0u32, 6, 8, 10][(control & 3) as usize];
                 self.timers[t].prescale_acc += cycles;
@@ -1244,18 +1816,18 @@ impl Bus {
             }
             let mut counter = self.timers[t].counter as u32 + ticks;
             let mut overflows = 0u32;
-            while counter >= 0x1_0000 {
-                overflows += 1;
-                counter = self.timers[t].reload as u32 + (counter - 0x1_0000);
-                if counter >= 0x1_0000 && self.timers[t].reload == 0xFFFF {
-                    break;
-                }
+            if counter >= 65536 {
+                let reload = self.timers[t].reload as u32;
+                let period = 65536 - reload;
+                let extra = counter - 65536;
+                overflows = 1 + extra / period;
+                counter = reload + extra % period;
             }
             self.timers[t].counter = counter as u16;
             let off = 0x100 + t * 4;
             self.set_io16(off, self.timers[t].counter);
             if overflows > 0 {
-                overflowed[t] = true;
+                overflowed[t] = overflows;
                 if control & 0x40 != 0 {
                     self.request_irq(0x0008 << t);
                 }
@@ -1373,6 +1945,7 @@ impl Cpu {
     fn flag(&self, bit: u32) -> bool {
         self.cpsr & (1 << bit) != 0
     }
+    #[inline]
     fn set_flag(&mut self, bit: u32, v: bool) {
         if v {
             self.cpsr |= 1 << bit;
@@ -1380,9 +1953,11 @@ impl Cpu {
             self.cpsr &= !(1 << bit);
         }
     }
+    #[inline]
     fn set_nz(&mut self, r: u32) {
-        self.set_flag(31, r & 0x8000_0000 != 0);
-        self.set_flag(30, r == 0);
+        self.cpsr = (self.cpsr & 0x3FFF_FFFF)
+            | (r & 0x8000_0000)
+            | if r == 0 { 0x4000_0000 } else { 0 };
     }
 
     fn switch_mode(&mut self, new_mode: u32) {
@@ -1449,8 +2024,11 @@ impl Cpu {
         }
     }
 
+    #[inline]
     fn condition(&self, cond: u32) -> bool {
-        let (n, z, c, v) = (self.flag(31), self.flag(30), self.flag(29), self.flag(28));
+        let f = self.cpsr;
+        let (n, z, c, v) = (f & 0x8000_0000 != 0, f & 0x4000_0000 != 0,
+                            f & 0x2000_0000 != 0, f & 0x1000_0000 != 0);
         match cond {
             0x0 => z,
             0x1 => !z,
@@ -1471,6 +2049,7 @@ impl Cpu {
         }
     }
 
+    #[inline]
     fn reg(&self, r: usize, pc: u32) -> u32 {
         if r == 15 {
             pc.wrapping_add(8)
@@ -1491,6 +2070,7 @@ impl Cpu {
         }
     }
 
+    #[inline]
     fn step(&mut self, bus: &mut Bus) -> u32 {
         bus.access_cycles = 0;
         let base = self.step_inner(bus);
@@ -1499,7 +2079,16 @@ impl Cpu {
         // barramento. Instrução em IWRAM sem acesso externo: base puro.
         let extra = bus.access_cycles.saturating_sub(1);
         let dma = std::mem::take(&mut bus.dma_cycles);
-        base + extra + dma
+        let total = base + extra + dma;
+        // Timers avançam por instrução (leitura de registrador no meio
+        // do bloco de execução precisa do contador atual); o sync só
+        // acontece no deadline, como antes.
+        bus.advance_timers(total);
+        if bus.profile.enabled {
+            bus.profile.total_cycles += total as u64;
+            bus.profile.instructions += 1;
+        }
+        total
     }
 
     fn step_inner(&mut self, bus: &mut Bus) -> u32 {
@@ -1508,7 +2097,8 @@ impl Cpu {
             if bus.irq_pending() || (bus.io16(0x200) & bus.io16(0x202)) != 0 {
                 bus.halted = false;
             } else {
-                return 8;
+                // HALT: nada muda até IRQ/timer — pula em blocos (task 45)
+                return bus.idle_skip();
             }
         }
         if self.cpsr & 0x80 == 0 && bus.irq_pending() {
@@ -1519,6 +2109,9 @@ impl Cpu {
                 }
                 self.prev_pc = 0x18;
                 self.prev_op = 0xEA00_0042;
+            }
+            if bus.profile.enabled {
+                bus.profile.irq_entries += 1;
             }
             self.check_irq(bus);
             return 3;
@@ -1621,61 +2214,65 @@ impl Cpu {
         } else if pc < 0x4000 && pc >= 0x128 {
             bus.last_bios_word = 0xE25E_F004;
         }
-        let op = bus.fetch32(pc);
+        let (op, kind) = bus.fetch32_decoded(pc);
         if self.trace_enabled { self.record_op(pc, op); }
         self.regs[15] = pc.wrapping_add(4);
-        let cond = op >> 28;
+        let cond = (kind >> 3) as u32;
         if cond == 0xF {
             // BLX imediato (ARMv5) — não existe no ARM7TDMI; trata como undefined
             self.undefined(pc, op);
             return 3;
         }
-        if !self.condition(cond) {
+        if cond != 0xE && !self.condition(cond) {
             return 1;
         }
-        // BX / BLX registrador
-        if op & 0x0FFF_FFF0 == 0x012F_FF10 || op & 0x0FFF_FFF0 == 0x012F_FF30 {
-            let rm = (op & 0xF) as usize;
-            let target = self.reg(rm, pc);
-            if op & 0x0FFF_FFF0 == 0x012F_FF30 {
-                self.regs[14] = pc.wrapping_add(4);
+        // Só os grupos 000 e 001 podem conter BX, PSR e multiplicação.
+        let group = (kind & 7) as u32;
+        if group <= 1 {
+            // BX / BLX registrador
+            if op & 0x0FFF_FFF0 == 0x012F_FF10 || op & 0x0FFF_FFF0 == 0x012F_FF30 {
+                let rm = (op & 0xF) as usize;
+                let target = self.reg(rm, pc);
+                if op & 0x0FFF_FFF0 == 0x012F_FF30 {
+                    self.regs[14] = pc.wrapping_add(4);
+                }
+                self.set_flag(5, target & 1 != 0);
+                self.regs[15] = target & !1;
+                if !self.thumb() {
+                    self.regs[15] &= !3;
+                }
+                return 3;
             }
-            self.set_flag(5, target & 1 != 0);
-            self.regs[15] = target & !1;
-            if !self.thumb() {
-                self.regs[15] &= !3;
+            // MRS / MSR
+            if op & 0x0FBF_0FFF == 0x010F_0000 {
+                let rd = ((op >> 12) & 0xF) as usize;
+                let v = if op & (1 << 22) != 0 {
+                    self.spsr[mode_index(self.mode())]
+                } else {
+                    self.cpsr
+                };
+                self.set_reg(rd, v);
+                return 1;
             }
-            return 3;
+            if op & 0x0FB0_FFF0 == 0x0120_F000 {
+                // MSR registrador
+                let rm = (op & 0xF) as usize;
+                let v = self.reg(rm, pc);
+                self.write_psr(op, v);
+                return 1;
+            }
+            if op & 0x0FB0_F000 == 0x0320_F000 {
+                // MSR imediato
+                let imm = (op & 0xFF).rotate_right(((op >> 8) & 0xF) * 2);
+                self.write_psr(op, imm);
+                return 1;
+            }
+            // Multiply / multiply long / swap / halfword transfer: bits 27-25=000 e bits 7,4 = 1
+            if op & 0x0E00_0090 == 0x0000_0090 {
+                return self.exec_arm_special(bus, op, pc);
+            }
         }
-        // MRS / MSR
-        if op & 0x0FBF_0FFF == 0x010F_0000 {
-            let rd = ((op >> 12) & 0xF) as usize;
-            let v = if op & (1 << 22) != 0 {
-                self.spsr[mode_index(self.mode())]
-            } else {
-                self.cpsr
-            };
-            self.set_reg(rd, v);
-            return 1;
-        }
-        if op & 0x0FB0_FFF0 == 0x0120_F000 {
-            // MSR registrador
-            let rm = (op & 0xF) as usize;
-            let v = self.reg(rm, pc);
-            self.write_psr(op, v);
-            return 1;
-        }
-        if op & 0x0FB0_F000 == 0x0320_F000 {
-            // MSR imediato
-            let imm = (op & 0xFF).rotate_right(((op >> 8) & 0xF) * 2);
-            self.write_psr(op, imm);
-            return 1;
-        }
-        // Multiply / multiply long / swap / halfword transfer: bits 27-25=000 e bits 7,4 = 1
-        if op & 0x0E00_0090 == 0x0000_0090 {
-            return self.exec_arm_special(bus, op, pc);
-        }
-        match (op >> 25) & 7 {
+        match group {
             0 | 1 => self.exec_arm_data_processing(bus, op, pc),
             2 | 3 => {
                 if op & 0x0200_0010 == 0x0200_0010 {
@@ -1688,7 +2285,12 @@ impl Cpu {
             }
             4 => self.exec_arm_block_transfer(bus, op, pc),
             5 => {
-                // B / BL
+                // B / BL. B pra si mesmo é loop de espera: registradores
+                // e flags não mudam, só IRQ/timer tiram daqui (task 45).
+                if op & 0x0FFF_FFFF == 0x0AFF_FFFE {
+                    self.regs[15] = pc;
+                    return bus.idle_skip();
+                }
                 let offset = ((op & 0x00FF_FFFF) as i32) << 8 >> 6;
                 if op & (1 << 24) != 0 {
                     self.regs[14] = pc.wrapping_add(4);
@@ -2118,10 +2720,48 @@ fn sub_with_flags(a: u32, b: u32) -> (u32, bool, bool) {
 impl Cpu {
     fn step_thumb(&mut self, bus: &mut Bus) -> u32 {
         let pc = self.regs[15];
-        let op = bus.fetch16(pc) as u32;
+        let (op16, hi) = bus.fetch16_decoded(pc);
+        let op = op16 as u32;
         if self.trace_enabled { self.record_op(pc, op); }
         self.regs[15] = pc.wrapping_add(2);
-        let hi = op >> 12;
+        // Desvios Thumb frequentes em loops: não passar pelo decoder da ALU.
+        let hi = hi as u32;
+        if hi == 0xD || hi == 0xE {
+            return match hi {
+                0xD => {
+                    let cond = (op >> 8) & 0xF;
+                    if cond == 0xF {
+                        // SWI
+                        self.handle_swi(bus, op & 0xFF, pc);
+                        3
+                    } else if cond == 0xE {
+                        self.undefined(pc, op as u32);
+                        3
+                    } else if self.condition(cond) {
+                        if op & 0xFF == 0xFE {
+                            self.regs[15] = pc;
+                            return bus.idle_skip();
+                        }
+                        let offset = ((op & 0xFF) as i32) << 24 >> 23;
+                        self.regs[15] = (pc as i32).wrapping_add(4).wrapping_add(offset) as u32;
+                        3
+                    } else {
+                        1
+                    }
+                }
+                0xE => {
+                    // B incondicional (E7FE = B pra si mesmo, task 45)
+                    if op & 0x7FF == 0x7FE {
+                        self.regs[15] = pc;
+                        return bus.idle_skip();
+                    }
+                    let offset = ((op & 0x7FF) as i32) << 21 >> 20;
+                    self.regs[15] = (pc as i32).wrapping_add(4).wrapping_add(offset) as u32;
+                    3
+                }
+                _ => unreachable!(),
+            };
+        }
         match hi {
             0x0 | 0x1 => {
                 if op & 0xF800 == 0x1800 {
@@ -2469,29 +3109,7 @@ impl Cpu {
                 }
                 2 + count
             }
-            0xD => {
-                let cond = (op >> 8) & 0xF;
-                if cond == 0xF {
-                    // SWI
-                    self.handle_swi(bus, op & 0xFF, pc);
-                    3
-                } else if cond == 0xE {
-                    self.undefined(pc, op as u32);
-                    3
-                } else if self.condition(cond) {
-                    let offset = ((op & 0xFF) as i32) << 24 >> 23;
-                    self.regs[15] = (pc as i32).wrapping_add(4).wrapping_add(offset) as u32;
-                    3
-                } else {
-                    1
-                }
-            }
-            0xE => {
-                // B incondicional
-                let offset = ((op & 0x7FF) as i32) << 21 >> 20;
-                self.regs[15] = (pc as i32).wrapping_add(4).wrapping_add(offset) as u32;
-                3
-            }
+            0xD | 0xE => unreachable!(),
             _ => {
                 // BL (duas metades)
                 if op & 0x0800 == 0 {
@@ -2543,6 +3161,7 @@ impl Cpu {
                 }
                 if flags & 0x10 != 0 {
                     bus.oam.fill(0);
+                    bus.obj_list_dirty = true;
                 }
                 if flags & 0x20 != 0 {
                     // SIO regs
@@ -2577,6 +3196,7 @@ impl Cpu {
                 }
                 // a BIOS garante IME=1 pra IRQ esperada poder disparar
                 bus.set_io16(0x208, 1);
+                bus.refresh_irq_pending();
                 let cur = u16::from_le_bytes([bus.iwram[0x7FF8], bus.iwram[0x7FF9]]);
                 if clear_existing {
                     let v = cur & !(mask as u16);
@@ -2639,7 +3259,8 @@ impl Cpu {
                 let count = ctrl & 0x1F_FFFF;
                 let fixed = ctrl & (1 << 24) != 0;
                 let word = ctrl & (1 << 26) != 0;
-                for _ in 0..count {
+                if !bus.copy_block(src, dst, count, if word { 4 } else { 2 }, fixed) {
+                    for _ in 0..count {
                     if word {
                         let v = bus.read32(src);
                         bus.write32(dst, v);
@@ -2655,6 +3276,7 @@ impl Cpu {
                             src = src.wrapping_add(2);
                         }
                     }
+                    }
                 }
             }
             0x0C => {
@@ -2662,12 +3284,14 @@ impl Cpu {
                 let (mut src, mut dst, ctrl) = (self.regs[0], self.regs[1], self.regs[2]);
                 let count = (ctrl & 0x1F_FFFF).div_ceil(8) * 8;
                 let fixed = ctrl & (1 << 24) != 0;
-                for _ in 0..count {
+                if !bus.copy_block(src, dst, count, 4, fixed) {
+                    for _ in 0..count {
                     let v = bus.read32(src);
                     bus.write32(dst, v);
                     dst = dst.wrapping_add(4);
                     if !fixed {
                         src = src.wrapping_add(4);
+                    }
                     }
                 }
             }
@@ -2984,9 +3608,11 @@ impl Pixel {
     fn in_front_of(self, other: Self) -> bool {
         // No empate: OBJ, BG0, BG1, BG2, BG3. IDs de camada também
         // indexam BLDCNT e as janelas, por isso mantemos os IDs originais.
-        self.priority < other.priority
-            || (self.priority == other.priority && self.layer != other.layer
-                && (self.layer == 4 || (other.layer != 4 && self.layer < other.layer)))
+        // Chave única: prioridade manda; no empate OBJ(0) < BG0..3(1..4)
+        // < backdrop(5). Comparar a chave é o mesmo que a regra antiga.
+        const RANK: [u8; 6] = [1, 2, 3, 4, 0, 5];
+        ((self.priority << 3) | RANK[self.layer as usize])
+            < ((other.priority << 3) | RANK[other.layer as usize])
     }
 }
 
@@ -2999,14 +3625,18 @@ fn render_scanline(bus: &mut Bus, y: usize, fb: &mut [u32]) {
         row.fill(0xFF_FFFF);
         return;
     }
-    // camadas por pixel: [topo, segundo] pra blending
     let backdrop = palette_color(bus, 0);
-    let mut layers: [[Pixel; 3]; WIDTH] = [[
-        Pixel { color: backdrop, priority: 4, layer: 5, semi_transparent: false },
-        Pixel { color: backdrop, priority: 5, layer: 5, semi_transparent: false },
-        Pixel { color: backdrop, priority: 6, layer: 5, semi_transparent: false },
-    ]; WIDTH];
-
+    let bldcnt = bus.io16(0x050);
+    // OBJ semitransparente ainda pode precisar do segundo alvo no modo 0.
+    if dispcnt & 0xe000 == 0 && bldcnt & 0x3fc0 == 0 {
+        let mut layers = [[Pixel { color: backdrop, priority: 4, layer: 5, semi_transparent: false }]; WIDTH];
+        compose_layers(bus, y, dispcnt, mode, &mut layers, &mut [false; WIDTH]);
+        for (out, pixel) in row.iter_mut().zip(layers.iter()) { *out = pixel[0].color; }
+        return;
+    }
+    let mut layers = [[Pixel { color: backdrop, priority: 4, layer: 5, semi_transparent: false }; 3]; WIDTH];
+    let mut obj_window_mask = [false; WIDTH];
+    compose_layers(bus, y, dispcnt, mode, &mut layers, &mut obj_window_mask);
     let win0 = dispcnt & 0x2000 != 0;
     let win1 = dispcnt & 0x4000 != 0;
     let winobj = dispcnt & 0x8000 != 0;
@@ -3026,65 +3656,6 @@ fn render_scanline(bus: &mut Bus, y: usize, fb: &mut [u32]) {
         let in_y = if y1 <= y2 { y >= y1 && y < y2 } else { y >= y1 || y < y2 };
         in_x && in_y
     };
-    // máscara OBJ window (sprites com modo window) calculada junto dos sprites
-    let mut obj_window_mask = [false; WIDTH];
-
-    let mosaic = bus.io16(0x04C);
-    let bg_mosaic_h = (mosaic & 0xF) as usize + 1;
-    let bg_mosaic_v = ((mosaic >> 4) & 0xF) as usize + 1;
-    let obj_mosaic_h = ((mosaic >> 8) & 0xF) as usize + 1;
-    let obj_mosaic_v = ((mosaic >> 12) & 0xF) as usize + 1;
-
-    let mut put_pixel = |layers: &mut [[Pixel; 3]; WIDTH], x: usize, p: Pixel| {
-        if p.in_front_of(layers[x][0]) {
-            layers[x][2] = layers[x][1];
-            layers[x][1] = layers[x][0];
-            layers[x][0] = p;
-        } else if p.in_front_of(layers[x][1]) {
-            layers[x][2] = layers[x][1];
-            layers[x][1] = p;
-        } else if p.in_front_of(layers[x][2]) {
-            layers[x][2] = p;
-        }
-    };
-
-    // BGs
-    for bg in 0..4usize {
-        if dispcnt & (0x0100 << bg) == 0 {
-            continue;
-        }
-        let active = match mode {
-            0 => true,
-            1 => bg < 3,
-            2 => bg >= 2,
-            3 | 4 | 5 => bg == 2,
-            _ => false,
-        };
-        if !active {
-            continue;
-        }
-        render_bg_scanline(
-            bus, bg, mode, dispcnt, y, bg_mosaic_h, bg_mosaic_v,
-            &mut layers, &mut put_pixel,
-        );
-    }
-
-    // OBJ
-    if dispcnt & 0x1000 != 0 {
-        render_obj_scanline(
-            bus,
-            y,
-            dispcnt,
-            obj_mosaic_h,
-            obj_mosaic_v,
-            &mut layers,
-            &mut obj_window_mask,
-            &mut put_pixel,
-        );
-    }
-
-    // Windows + blending
-    let bldcnt = bus.io16(0x050);
     let bldalpha = bus.io16(0x052);
     let bldy = bus.io16(0x054) & 0x1F;
     let blend_mode = (bldcnt >> 6) & 3;
@@ -3092,15 +3663,6 @@ fn render_scanline(bus: &mut Bus, y: usize, fb: &mut [u32]) {
     let evb = ((bldalpha >> 8) & 0x1F).min(16) as u32;
     let evy = bldy.min(16) as u32;
 
-    // Caminho rápido (R36S): sem janelas e sem blending aplicável
-    // (modo 0 e nenhum alvo de 2ª camada p/ semi-transparente), o
-    // topo é a cor final — pula filtro de visibilidade por pixel.
-    if !any_window && blend_mode == 0 && bldcnt & 0x3F00 == 0 {
-        for x in 0..WIDTH {
-            row[x] = layers[x][0].color;
-        }
-        return;
-    }
     for x in 0..WIDTH {
         // controle de janela pro pixel
         let ctrl_bits: u8 = if !any_window {
@@ -3156,11 +3718,73 @@ fn render_scanline(bus: &mut Bus, y: usize, fb: &mut [u32]) {
     }
 }
 
+// N=1 evita inicializar/copiar as camadas ocultas. N=3 preserva o compositor
+// de janelas e transparência. Os dois usam a mesma regra de prioridade.
+fn compose_layers<const N: usize>(bus: &mut Bus, y: usize, dispcnt: u16, mode: u16,
+    layers: &mut [[Pixel; N]; WIDTH], obj_window_mask: &mut [bool; WIDTH]) {
+    let mosaic = bus.io16(0x04C);
+    let bg_mosaic_h = (mosaic & 0xF) as usize + 1;
+    let bg_mosaic_v = ((mosaic >> 4) & 0xF) as usize + 1;
+    let obj_mosaic_h = ((mosaic >> 8) & 0xF) as usize + 1;
+    let obj_mosaic_v = ((mosaic >> 12) & 0xF) as usize + 1;
+
+    let mut put_pixel = |layers: &mut [[Pixel; N]; WIDTH], x: usize, p: Pixel| {
+        if N == 1 {
+            if p.in_front_of(layers[x][0]) { layers[x][0] = p; }
+        } else if p.in_front_of(layers[x][0]) {
+            layers[x][2] = layers[x][1];
+            layers[x][1] = layers[x][0];
+            layers[x][0] = p;
+        } else if p.in_front_of(layers[x][1]) {
+            layers[x][2] = layers[x][1];
+            layers[x][1] = p;
+        } else if p.in_front_of(layers[x][2]) {
+            layers[x][2] = p;
+        }
+    };
+
+    // BGs
+    for bg in 0..4usize {
+        if dispcnt & (0x0100 << bg) == 0 {
+            continue;
+        }
+        let active = match mode {
+            0 => true,
+            1 => bg < 3,
+            2 => bg >= 2,
+            3 | 4 | 5 => bg == 2,
+            _ => false,
+        };
+        if !active {
+            continue;
+        }
+        render_bg_scanline(
+            bus, bg, mode, dispcnt, y, bg_mosaic_h, bg_mosaic_v,
+            layers, &mut put_pixel,
+        );
+    }
+
+    // OBJ
+    if dispcnt & 0x1000 != 0 {
+        render_obj_scanline(
+            bus,
+            y,
+            dispcnt,
+            obj_mosaic_h,
+            obj_mosaic_v,
+            layers,
+            obj_window_mask,
+            &mut put_pixel,
+        );
+    }
+
+}
+
 /// Renderiza um BG na scanline com parâmetros lidos uma vez e cache
 /// de tile (antes: bg_pixel relia DISPCNT/ctrl/scroll e fazia
 /// divisões/módulos por pixel — caro no Cortex-A35).
 #[allow(clippy::too_many_arguments)]
-fn render_bg_scanline(
+fn render_bg_scanline<const N: usize>(
     bus: &mut Bus,
     bg: usize,
     mode: u16,
@@ -3168,14 +3792,14 @@ fn render_bg_scanline(
     y: usize,
     mosaic_h: usize,
     mosaic_v: usize,
-    layers: &mut [[Pixel; 3]; WIDTH],
-    put_pixel: &mut dyn FnMut(&mut [[Pixel; 3]; WIDTH], usize, Pixel),
+    layers: &mut [[Pixel; N]; WIDTH],
+    put_pixel: &mut impl FnMut(&mut [[Pixel; N]; WIDTH], usize, Pixel),
 ) {
     let ctrl = bus.io16(0x008 + bg * 2);
     let priority = (ctrl & 3) as u8;
     let use_mosaic = ctrl & 0x40 != 0;
     let sample_y = if use_mosaic { y - (y % mosaic_v) } else { y };
-    let mut put = |layers: &mut [[Pixel; 3]; WIDTH], x: usize, color: u32| {
+    let mut put = |layers: &mut [[Pixel; N]; WIDTH], x: usize, color: u32| {
         put_pixel(
             layers,
             x,
@@ -3241,15 +3865,15 @@ fn rgb555(v: u32) -> u32 {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn render_text_scanline(
+fn render_text_scanline<const N: usize>(
     bus: &Bus,
     bg: usize,
     ctrl: u16,
     sample_y: usize,
     use_mosaic: bool,
     mosaic_h: usize,
-    put: &mut dyn FnMut(&mut [[Pixel; 3]; WIDTH], usize, u32),
-    layers: &mut [[Pixel; 3]; WIDTH],
+    put: &mut impl FnMut(&mut [[Pixel; N]; WIDTH], usize, u32),
+    layers: &mut [[Pixel; N]; WIDTH],
 ) {
     let char_base = ((ctrl >> 2) & 3) as usize * 0x4000;
     let color256 = ctrl & 0x80 != 0;
@@ -3271,14 +3895,21 @@ fn render_text_scanline(
     let mut tile_row_off = 0usize;
     let mut flip_x = false;
     let mut palette = 0usize;
+    // px avança incrementalmente (task 50), sem somar scroll por pixel.
+    let mut px = scroll_x & (w - 1);
     for x in 0..WIDTH {
-        let sample_x = if use_mosaic { x - (x % mosaic_h) } else { x };
-        let px = (sample_x + scroll_x) & (w - 1);
+        let sample_px = if use_mosaic {
+            ((x - (x % mosaic_h)) + scroll_x) & (w - 1)
+        } else {
+            px
+        };
+        px = (px + 1) & (w - 1);
+        let px = sample_px;
         let col = px >> 3;
         if col != cached_col {
             cached_col = col;
             let entry_off = screen_row + ((px & 0xFF) >> 3) * 2 + (px >> 8) * 0x800;
-            let entry = u16::from_le_bytes([bus.vram[entry_off], bus.vram[entry_off + 1]]);
+            let entry = read_u16_at(&*bus.vram, entry_off);
             let tile = (entry & 0x3FF) as usize;
             flip_x = entry & 0x0400 != 0;
             let flip_y = entry & 0x0800 != 0;
@@ -3311,15 +3942,15 @@ fn render_text_scanline(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn render_affine_scanline(
+fn render_affine_scanline<const N: usize>(
     bus: &Bus,
     bg: usize,
     ctrl: u16,
     y: usize,
     use_mosaic: bool,
     mosaic_h: usize,
-    put: &mut dyn FnMut(&mut [[Pixel; 3]; WIDTH], usize, u32),
-    layers: &mut [[Pixel; 3]; WIDTH],
+    put: &mut impl FnMut(&mut [[Pixel; N]; WIDTH], usize, u32),
+    layers: &mut [[Pixel; N]; WIDTH],
 ) {
     let _ = y;
     let char_base = ((ctrl >> 2) & 3) as usize * 0x4000;
@@ -3385,162 +4016,220 @@ fn obj_size(shape: u16, size: u16) -> (usize, usize) {
     }
 }
 
-fn render_obj_scanline(
+/// Reparseia os 128 OBJ uma vez por mudança de OAM (task 50).
+/// Desabilitados e modo proibido ficam fora; a ordem de OAM (que
+/// decide orçamento e empate) é preservada.
+fn rebuild_obj_list(bus: &mut Bus) {
+    bus.obj_list.clear();
+    for i in 0..128usize {
+        let off = i * 8;
+        let attr0 = read_u16_at(&*bus.oam, off);
+        let attr1 = read_u16_at(&*bus.oam, off + 2);
+        let attr2 = read_u16_at(&*bus.oam, off + 4);
+        let affine = attr0 & 0x0100 != 0;
+        let double_size = attr0 & 0x0200 != 0;
+        if !affine && double_size {
+            continue;
+        }
+        let mode = (attr0 >> 10) & 3;
+        if mode == 3 {
+            continue;
+        }
+        let (w, h) = obj_size((attr0 >> 14) & 3, (attr1 >> 14) & 3);
+        let (bw, bh) = if affine && double_size { (w * 2, h * 2) } else { (w, h) };
+        let mut y = (attr0 & 0xFF) as i32;
+        if y >= 160 { y -= 256; }
+        let mut x = (attr1 & 0x1FF) as i32;
+        if x >= 240 { x -= 512; }
+        bus.obj_list.push(ObjEntry {
+            x,
+            y,
+            w,
+            h,
+            bw,
+            bh,
+            affine,
+            mosaic: attr0 & 0x1000 != 0,
+            color256: attr0 & 0x2000 != 0,
+            mode,
+            priority: ((attr2 >> 10) & 3) as u8,
+            palette: (attr2 >> 12) as usize,
+            tile_base: (attr2 & 0x3FF) as usize,
+            flip_x: attr1 & 0x1000 != 0,
+            flip_y: attr1 & 0x2000 != 0,
+            group: ((attr1 >> 9) & 0x1F) as usize,
+        });
+    }
+    bus.obj_list_dirty = false;
+}
+
+fn render_obj_scanline<const N: usize>(
     bus: &mut Bus,
     y: usize,
     dispcnt: u16,
     mosaic_h: usize,
     mosaic_v: usize,
-    layers: &mut [[Pixel; 3]; WIDTH],
+    layers: &mut [[Pixel; N]; WIDTH],
     obj_window_mask: &mut [bool; WIDTH],
-    put_pixel: &mut dyn FnMut(&mut [[Pixel; 3]; WIDTH], usize, Pixel),
+    put_pixel: &mut impl FnMut(&mut [[Pixel; N]; WIDTH], usize, Pixel),
 ) {
+    if bus.obj_list_dirty {
+        rebuild_obj_list(bus);
+    }
     let one_dim = dispcnt & 0x0040 != 0;
     let mode = dispcnt & 7;
     let obj_base = if mode >= 3 { 0x1_4000 } else { 0x1_0000 };
-    // Limite de OBJ por scanline (task 19): o hardware tem ~1210 ciclos
-    // de avaliação por linha (menos no HBlank forçado, bit 5 do DISPCNT);
-    // cada coluna de sprite custa 1 ciclo, afim custa 2. Estourou o
-    // orçamento, os sprites seguintes somem naquela linha.
+    // Limite de OBJ por scanline (task 19): ~1210 ciclos de avaliação
+    // por linha (954 no HBlank forçado); coluna custa 1, afim custa 2.
     let mut obj_budget: i32 = if dispcnt & 0x0020 != 0 { 954 } else { 1210 };
-    for i in 0..128usize {
-        let off = i * 8;
-        let attr0 = u16::from_le_bytes([bus.oam[off], bus.oam[off + 1]]);
-        let attr1 = u16::from_le_bytes([bus.oam[off + 2], bus.oam[off + 3]]);
-        let attr2 = u16::from_le_bytes([bus.oam[off + 4], bus.oam[off + 5]]);
-        let affine = attr0 & 0x0100 != 0;
-        let double_size = attr0 & 0x0200 != 0;
-        if !affine && double_size {
-            continue; // desabilitado
-        }
-        let obj_mode = (attr0 >> 10) & 3; // 0 normal,1 semi,2 window,3 proibido
-        if obj_mode == 3 {
+    // Copia a lista (Copy, tipicamente dezenas) pra não segurar o
+    // empréstimo do bus enquanto compõe.
+    let mut entries = [ObjEntry {
+        x: 0, y: 0, w: 0, h: 0, bw: 0, bh: 0, affine: false, mosaic: false,
+        color256: false, mode: 0, priority: 0, palette: 0, tile_base: 0,
+        flip_x: false, flip_y: false, group: 0,
+    }; 128];
+    let count = bus.obj_list.len();
+    entries[..count].copy_from_slice(&bus.obj_list);
+    for e in &entries[..count] {
+        let sample_y = if e.mosaic { y - (y % mosaic_v) } else { y } as i32;
+        if sample_y < e.y || sample_y >= e.y + e.bh as i32 {
             continue;
         }
-        let mosaic = attr0 & 0x1000 != 0;
-        let color256 = attr0 & 0x2000 != 0;
-        let shape = (attr0 >> 14) & 3;
-        let size = (attr1 >> 14) & 3;
-        let (w, h) = obj_size(shape, size);
-        let (bw, bh) = if affine && double_size {
-            (w * 2, h * 2)
-        } else {
-            (w, h)
-        };
-        let mut obj_y = (attr0 & 0xFF) as i32;
-        if obj_y >= 160 {
-            obj_y -= 256;
-        }
-        let mut obj_x = (attr1 & 0x1FF) as i32;
-        if obj_x >= 240 {
-            obj_x -= 512;
-        }
-        let sample_y = if mosaic {
-            y - (y % mosaic_v)
-        } else {
-            y
-        } as i32;
-        if sample_y < obj_y || sample_y >= obj_y + bh as i32 {
-            continue;
-        }
-        obj_budget -= bw as i32 * if affine { 2 } else { 1 };
+        obj_budget -= e.bw as i32 * if e.affine { 2 } else { 1 };
         if obj_budget < 0 {
             break;
         }
-        let priority = ((attr2 >> 10) & 3) as u8;
-        let palette = (attr2 >> 12) as usize;
-        let tile_base = (attr2 & 0x3FF) as usize;
-        // matriz afim
-        let (pa, pb, pc, pd) = if affine {
-            let group = ((attr1 >> 9) & 0x1F) as usize;
-            let get = |bus: &Bus, idx: usize| -> i32 {
-                let o = group * 32 + idx * 8 + 6;
-                u16::from_le_bytes([bus.oam[o], bus.oam[o + 1]]) as i16 as i32
-            };
-            (get(bus, 0), get(bus, 1), get(bus, 2), get(bus, 3))
-        } else {
-            (256, 0, 0, 256)
-        };
-        for sx in 0..bw {
-            let screen_x = obj_x + sx as i32;
-            if screen_x < 0 || screen_x >= WIDTH as i32 {
-                continue;
+        // Recorte horizontal uma vez, não por pixel.
+        let sx_start = (-e.x).max(0) as usize;
+        let sx_end = e.bw.min((WIDTH as i32 - e.x).max(0) as usize);
+        if sx_start >= sx_end {
+            continue;
+        }
+        if !e.affine {
+            // Caminho comum (task 50): linha de tile fixa, sem divisão
+            // por pixel; offset do tile só muda a cada 8 colunas.
+            let mut ty = (sample_y - e.y) as usize;
+            if e.flip_y {
+                ty = e.h - 1 - ty;
             }
-            let sample_sx = if mosaic {
-                sx - (sx % mosaic_h)
-            } else {
-                sx
-            };
-            // coordenadas na textura
-            let (tx, ty) = if affine {
-                let cx = sample_sx as i32 - (bw / 2) as i32;
-                let cy = sample_y - obj_y - (bh / 2) as i32;
-                let tx = ((pa * cx + pb * cy) >> 8) + (w / 2) as i32;
-                let ty = ((pc * cx + pd * cy) >> 8) + (h / 2) as i32;
-                if tx < 0 || ty < 0 || tx >= w as i32 || ty >= h as i32 {
+            let tile_y = ty >> 3;
+            let row_in_tile = ty & 7;
+            let mut cached_tile_x = usize::MAX;
+            let mut tile_off = 0usize;
+            for sx in sx_start..sx_end {
+                let sample_sx = if e.mosaic { sx - (sx % mosaic_h) } else { sx };
+                let tx = if e.flip_x { e.w - 1 - sample_sx } else { sample_sx };
+                let tile_x = tx >> 3;
+                if tile_x != cached_tile_x {
+                    cached_tile_x = tile_x;
+                    let tile = if one_dim {
+                        if e.color256 {
+                            e.tile_base + (tile_y * (e.w >> 3) + tile_x) * 2
+                        } else {
+                            e.tile_base + tile_y * (e.w >> 3) + tile_x
+                        }
+                    } else if e.color256 {
+                        (e.tile_base & !1) + tile_y * 32 + tile_x * 2
+                    } else {
+                        e.tile_base + tile_y * 32 + tile_x
+                    };
+                    tile_off = obj_base + tile * 32;
+                }
+                let idx = if e.color256 {
+                    let off = tile_off + row_in_tile * 8 + (tx & 7);
+                    if off >= bus.vram.len() {
+                        continue;
+                    }
+                    let v = bus.vram[off] as usize;
+                    if v == 0 { continue; }
+                    256 + v
+                } else {
+                    let off = tile_off + row_in_tile * 4 + ((tx & 7) >> 1);
+                    if off >= bus.vram.len() {
+                        continue;
+                    }
+                    let byte = bus.vram[off];
+                    let nib = if tx & 1 == 0 { byte & 0xF } else { byte >> 4 };
+                    if nib == 0 {
+                        continue;
+                    }
+                    256 + e.palette * 16 + nib as usize
+                };
+                let screen_x = (e.x + sx as i32) as usize;
+                if e.mode == 2 {
+                    obj_window_mask[screen_x] = true;
                     continue;
                 }
-                (tx as usize, ty as usize)
-            } else {
-                let mut tx = sample_sx;
-                let mut ty = (sample_y - obj_y) as usize;
-                if attr1 & 0x1000 != 0 {
-                    tx = w - 1 - tx;
-                }
-                if attr1 & 0x2000 != 0 {
-                    ty = h - 1 - ty;
-                }
-                (tx, ty)
-            };
-            let tile_x = tx / 8;
-            let tile_y = ty / 8;
+                put_pixel(layers, screen_x, Pixel {
+                    color: palette_color(bus, idx),
+                    priority: e.priority,
+                    layer: 4,
+                    semi_transparent: e.mode == 1,
+                });
+            }
+            continue;
+        }
+        // Afim: matriz lida ao vivo da OAM (pode mudar sem mudar attr).
+        let get = |bus: &Bus, idx: usize| -> i32 {
+            let o = e.group * 32 + idx * 8 + 6;
+            read_u16_at(&*bus.oam, o) as i16 as i32
+        };
+        let (pa, pb, pc, pd) = (get(bus, 0), get(bus, 1), get(bus, 2), get(bus, 3));
+        let cy = sample_y - e.y - (e.bh / 2) as i32;
+        for sx in sx_start..sx_end {
+            let sample_sx = if e.mosaic { sx - (sx % mosaic_h) } else { sx };
+            let cx = sample_sx as i32 - (e.bw / 2) as i32;
+            let tx = ((pa * cx + pb * cy) >> 8) + (e.w / 2) as i32;
+            let ty = ((pc * cx + pd * cy) >> 8) + (e.h / 2) as i32;
+            if tx < 0 || ty < 0 || tx >= e.w as i32 || ty >= e.h as i32 {
+                continue;
+            }
+            let (tx, ty) = (tx as usize, ty as usize);
+            let tile_x = tx >> 3;
+            let tile_y = ty >> 3;
             let tile = if one_dim {
-                if color256 {
-                    tile_base + (tile_y * (w / 8) + tile_x) * 2
+                if e.color256 {
+                    e.tile_base + (tile_y * (e.w >> 3) + tile_x) * 2
                 } else {
-                    tile_base + tile_y * (w / 8) + tile_x
+                    e.tile_base + tile_y * (e.w >> 3) + tile_x
                 }
-            } else if color256 {
-                (tile_base & !1) + tile_y * 32 + tile_x * 2
+            } else if e.color256 {
+                (e.tile_base & !1) + tile_y * 32 + tile_x * 2
             } else {
-                tile_base + tile_y * 32 + tile_x
+                e.tile_base + tile_y * 32 + tile_x
             };
-            let idx = if color256 {
-                let off = obj_base + tile * 32 + (ty % 8) * 8 + (tx % 8);
+            let idx = if e.color256 {
+                let off = obj_base + tile * 32 + (ty & 7) * 8 + (tx & 7);
                 if off >= bus.vram.len() {
                     continue;
                 }
-                bus.vram[off] as usize
+                let v = bus.vram[off] as usize;
+                if v == 0 { continue; }
+                256 + v
             } else {
-                let off = obj_base + tile * 32 + (ty % 8) * 4 + (tx % 8) / 2;
+                let off = obj_base + tile * 32 + (ty & 7) * 4 + ((tx & 7) >> 1);
                 if off >= bus.vram.len() {
                     continue;
                 }
                 let byte = bus.vram[off];
-                let nib = if tx % 2 == 0 { byte & 0xF } else { byte >> 4 };
+                let nib = if tx & 1 == 0 { byte & 0xF } else { byte >> 4 };
                 if nib == 0 {
                     continue;
                 }
-                256 + palette * 16 + nib as usize
+                256 + e.palette * 16 + nib as usize
             };
-            if idx == 0 {
+            let screen_x = (e.x + sx as i32) as usize;
+            if e.mode == 2 {
+                obj_window_mask[screen_x] = true;
                 continue;
             }
-            let idx = if color256 { 256 + idx } else { idx };
-            if obj_mode == 2 {
-                obj_window_mask[screen_x as usize] = true;
-                continue;
-            }
-            put_pixel(
-                layers,
-                screen_x as usize,
-                Pixel {
-                    color: palette_color(bus, idx),
-                    priority,
-                    layer: 4,
-                    semi_transparent: obj_mode == 1,
-                },
-            );
+            put_pixel(layers, screen_x, Pixel {
+                color: palette_color(bus, idx),
+                priority: e.priority,
+                layer: 4,
+                semi_transparent: e.mode == 1,
+            });
         }
     }
 }
@@ -4269,6 +4958,7 @@ pub struct Gba {
     cheats: Vec<CheatWrite>,
     title: String,
     input: Input,
+    skip_render: bool,
 }
 
 impl Gba {
@@ -4285,7 +4975,15 @@ impl Gba {
             cheats: Vec::new(),
             title,
             input: Input::default(),
+            skip_render: false,
         }
+    }
+
+    fn tick_audio_rtc(&mut self, cycles: u32) {
+        let stamp = self.bus.profile.begin();
+        if self.bus.rtc.tick(cycles) { self.bus.request_irq(0x2000); }
+        self.bus.sound.tick(cycles, &self.bus.io, &mut self.audio);
+        self.bus.profile.end(stamp, crate::SOUND);
     }
 
     pub fn title(&self) -> &str {
@@ -4375,6 +5073,9 @@ impl Gba {
 }
 
 impl System for Gba {
+    fn profile(&mut self) -> Option<&mut crate::CoreProfile> { Some(&mut self.bus.profile) }
+
+
     fn accepts_save_size(&self, size: usize) -> bool {
         if self.bus.save_kind == SaveKind::Eeprom { matches!(size, 512 | 8192) }
         else { size == self.bus.save.len() }
@@ -4400,6 +5101,12 @@ impl System for Gba {
         }
         self.cheats = writes;
         true
+    }
+
+    fn run_frame_skip_render(&mut self, skip_render: bool) {
+        self.skip_render = skip_render;
+        self.run_frame();
+        self.skip_render = false;
     }
 
     fn run_frame(&mut self) {
@@ -4446,19 +5153,34 @@ impl System for Gba {
         let mut hblank_done = false;
         self.bus.set_io16(0x006, 0);
         while cycles < CYCLES_PER_FRAME {
-            let step = self.cpu.step(&mut self.bus).max(1) as u32;
+            // Execução em bloco (task 48): roda instruções seguidas até
+            // a próxima fronteira de evento (HBlank, fim de linha,
+            // overflow de timer ou bloco de áudio de 512 ciclos), sem
+            // voltar ao laço do quadro a cada instrução. IRQ continua
+            // sendo testada antes de cada instrução dentro do bloco, e
+            // timers só sincronizam no deadline — mesmo ponto de antes.
+            let mut budget = if hblank_done {
+                CYCLES_PER_LINE.saturating_sub(line_cycles)
+            } else {
+                HBLANK_START.saturating_sub(line_cycles)
+            };
+            budget = budget.min(512 - pending_tick);
+            if self.bus.timer_deadline != u32::MAX {
+                budget = budget.min(
+                    self.bus.timer_deadline.saturating_sub(self.bus.timer_pending).max(1),
+                );
+            }
+            budget = budget.max(1);
+            let mut step = 0u32;
+            while step < budget {
+                step += self.cpu.step(&mut self.bus).max(1);
+            }
             cycles += step;
             line_cycles += step;
-            self.bus.step_timers(step);
             pending_tick += step;
             if pending_tick >= 512 {
                 let chunk = std::mem::take(&mut pending_tick);
-                if self.bus.rtc.tick(chunk) {
-                    self.bus.request_irq(0x2000); // IRQ do cartucho (alarme RTC)
-                }
-                let mut audio = std::mem::take(&mut self.audio);
-                self.bus.sound.tick(chunk, &self.bus.io, &mut audio);
-                self.audio = audio;
+                self.tick_audio_rtc(chunk);
             }
             if !hblank_done && line_cycles >= HBLANK_START {
                 hblank_done = true;
@@ -4466,9 +5188,11 @@ impl System for Gba {
                 stat |= 0x0002;
                 self.bus.set_io16(0x004, stat);
                 if line < HEIGHT as u32 {
-                    let mut fb = std::mem::take(&mut self.fb);
-                    render_scanline(&mut self.bus, line as usize, &mut fb);
-                    self.fb = fb;
+                    if !self.skip_render {
+                        let stamp = self.bus.profile.begin();
+                        render_scanline(&mut self.bus, line as usize, &mut self.fb);
+                        self.bus.profile.end(stamp, crate::PPU);
+                    }
                     // avança referência afim pra próxima linha
                     for bg in 0..2 {
                         let base = if bg == 0 { 0x020 } else { 0x030 };
@@ -4514,14 +5238,8 @@ impl System for Gba {
                 }
             }
         }
-        if pending_tick > 0 {
-            if self.bus.rtc.tick(pending_tick) {
-                self.bus.request_irq(0x2000);
-            }
-            let mut audio = std::mem::take(&mut self.audio);
-            self.bus.sound.tick(pending_tick, &self.bus.io, &mut audio);
-            self.audio = audio;
-        }
+        self.bus.sync_timers();
+        if pending_tick > 0 { self.tick_audio_rtc(pending_tick); }
     }
 
     fn framebuffer(&self) -> &[u32] {
@@ -5102,32 +5820,32 @@ mod tests {
         let mut b = Bus::new(vec![0; 0x1000]);
         // Sem prefetch: fetch sequencial paga S+S = 4 (WAITCNT zerado)
         b.access_cycles = 0;
-        b.fetch32(0x0800_0000);
-        b.fetch32(0x0800_0004);
+        b.fetch32_decoded(0x0800_0000);
+        b.fetch32_decoded(0x0800_0004);
         assert_eq!(b.access_cycles, 6 + 4);
         // Com prefetch (bit 14): primeiro paga cheio, sequencial custa 1
-        b.set_io16(0x204, 1 << 14);
+        b.write_io16(0x204, 1 << 14);
         b.clear_prefetch();
         b.access_cycles = 0;
-        b.fetch32(0x0800_0000);
-        b.fetch32(0x0800_0004);
-        b.fetch32(0x0800_0008);
+        b.fetch32_decoded(0x0800_0000);
+        b.fetch32_decoded(0x0800_0004);
+        b.fetch32_decoded(0x0800_0008);
         assert_eq!(b.access_cycles, 6 + 1 + 1);
         // Branch pra fora da sequência perde o buffer
         b.access_cycles = 0;
-        b.fetch32(0x0800_0100);
+        b.fetch32_decoded(0x0800_0100);
         assert_eq!(b.access_cycles, 6);
         // Dado em ROM invalida o buffer
-        b.fetch32(0x0800_0104);
+        b.fetch32_decoded(0x0800_0104);
         b.read32(0x0800_0200);
         b.access_cycles = 0;
-        b.fetch32(0x0800_0108);
+        b.fetch32_decoded(0x0800_0108);
         assert_eq!(b.access_cycles, 6, "dado em ROM invalida prefetch");
         // Thumb sequencial também
         b.clear_prefetch();
         b.access_cycles = 0;
-        b.fetch16(0x0800_0000);
-        b.fetch16(0x0800_0002);
+        b.fetch16_decoded(0x0800_0000);
+        b.fetch16_decoded(0x0800_0002);
         assert_eq!(b.access_cycles, 4 + 1);
     }
 
@@ -5135,14 +5853,14 @@ mod tests {
     fn prefetch_buffer_encha_e_dma_invalida() {
         // Task 38: buffer de até 8 halfwords enche em ciclos livres.
         let mut b = Bus::new(vec![0; 0x1000]);
-        b.set_io16(0x204, 1 << 14);
-        b.fetch32(0x0800_0000);
+        b.write_io16(0x204, 1 << 14);
+        b.fetch32_decoded(0x0800_0000);
         assert_eq!(b.prefetch_halfwords, 1);
         for _ in 0..20 { b.read32(0x0200_0000); } // EWRAM: ciclos livres
         assert_eq!(b.prefetch_halfwords, 8, "teto de 8 halfwords");
         // Salto dentro do buffer ainda custa 1
         b.access_cycles = 0;
-        b.fetch32(0x0800_0008);
+        b.fetch32_decoded(0x0800_0008);
         assert_eq!(b.access_cycles, 1);
         b.clear_prefetch();
         assert_eq!(b.prefetch_halfwords, 0);
@@ -5182,13 +5900,13 @@ mod tests {
         b.last_access = 0x0800_0000;
         assert_eq!(b.access_cost(0x0800_0004, 4), 4, "sequencial paga S+S");
         // WAITCNT WS0 first=2 (bits 2-3 = 2), second=1 (bit 4)
-        b.set_io16(0x204, 0b1_10_00);
+        b.write_io16(0x204, 0b1_10_00);
         b.last_access = 0;
         assert_eq!(b.access_cost(0x0800_0000, 2), 2);
         b.last_access = 0x0800_0000;
         assert_eq!(b.access_cost(0x0800_0002, 2), 1);
         // SRAM bits 0-1 = 3 -> 8
-        b.set_io16(0x204, 3);
+        b.write_io16(0x204, 3);
         assert_eq!(b.access_cost(0x0E00_0000, 1), 8);
     }
 
@@ -5273,6 +5991,125 @@ mod tests {
         assert!(green > 60 && green < 200, "blending com backdrop: {px:06x}");
     }
 
+
+    #[test]
+    fn icache_invalida_quando_ram_muda() {
+        // Tasks 44/48: código em IWRAM cacheado não pode executar a
+        // versão velha depois de escrita na mesma sub-região; escrita
+        // em outra sub-região (pilha) não derruba o cache.
+        let mut g = Gba::new(rom_with(&[0xEAFF_FFFE]));
+        // MOV R0,#1 ; B .  em IWRAM 0x03000000
+        g.bus.write32(0x0300_0000, 0xE3A0_0001);
+        g.bus.write32(0x0300_0004, 0xEAFF_FFFE);
+        g.cpu.regs[15] = 0x0300_0000;
+        g.cpu.step(&mut g.bus);
+        assert_eq!(g.cpu.regs[0], 1);
+        // Pilha no topo da IWRAM: não invalida a sub-região do código.
+        let gen_before = g.bus.iwram_gen[0];
+        g.bus.write32(0x0300_7F00, 0xDEAD_BEEF);
+        assert_eq!(g.bus.iwram_gen[0], gen_before);
+        // Reescreve a instrução: MOV R0,#2 — tem que valer na hora.
+        g.bus.write32(0x0300_0000, 0xE3A0_0002);
+        g.cpu.regs[15] = 0x0300_0000;
+        g.cpu.step(&mut g.bus);
+        assert_eq!(g.cpu.regs[0], 2);
+    }
+
+    #[test]
+    fn idle_loop_pula_ciclos_e_acorda_com_timer() {
+        // Task 45: B . consome o bloco de espera de uma vez, mas o
+        // overflow de timer continua disparando IRQ no prazo.
+        let mut g = Gba::new(rom_with(&[0xEAFF_FFFE]));
+        let cycles = g.cpu.step(&mut g.bus);
+        assert!(cycles >= 100, "idle skip curto demais: {cycles}");
+        assert_eq!(g.cpu.regs[15], 0x0800_0000);
+        // Timer 0 com overflow em 16 ciclos + IRQ habilitada.
+        g.bus.write_io16(0x100, 0xFFF0);
+        g.bus.write_io16(0x102, 0x00C0);
+        g.bus.write_io16(0x200, 0x0008);
+        g.bus.write_io16(0x208, 1);
+        let mut steps = 0;
+        while g.cpu.regs[15] == 0x0800_0000 && steps < 10 {
+            g.cpu.step(&mut g.bus);
+            steps += 1;
+        }
+        assert!(steps < 10, "IRQ de timer não acordou o idle loop");
+        assert_eq!(g.cpu.mode(), MODE_IRQ);
+    }
+
+    #[test]
+    fn waitcnt_cache_atualiza_na_escrita() {
+        // Task 46: custo muda imediatamente após escrever WAITCNT.
+        let mut b = Bus::new(vec![0u8; 0x8000]);
+        b.last_access = 0;
+        let slow = b.access_cost(0x0800_0000, 2);
+        b.write_io16(0x204, 0b1_10_00); // WS0 first=2, seq=1
+        b.last_access = 0;
+        assert!(b.access_cost(0x0800_0000, 2) < slow);
+        assert!(!b.prefetch_on);
+        b.write_io16(0x204, 1 << 14);
+        assert!(b.prefetch_on);
+    }
+
+    #[test]
+    fn copy_block_equivale_ao_laco() {
+        // Task 49: bloco ROM->VRAM e fill fixo produzem o mesmo que
+        // read/write elemento a elemento, inclusive cobrança.
+        let mut rom = vec![0u8; 0x8000];
+        for i in 0..256 {
+            rom[0x100 + i] = i as u8;
+        }
+        let mut fast = Bus::new(rom.clone());
+        let mut slow = Bus::new(rom);
+        assert!(fast.copy_block(0x0800_0100, 0x0600_0000, 64, 4, false));
+        for i in 0..64u32 {
+            let v = slow.read32(0x0800_0100 + i * 4);
+            slow.write32(0x0600_0000 + i * 4, v);
+        }
+        assert_eq!(&fast.vram[..256], &slow.vram[..256]);
+        assert_eq!(fast.access_cycles, slow.access_cycles);
+        assert_eq!(fast.last_access, slow.last_access);
+        // Fill fixo em IWRAM.
+        fast.write32(0x0300_0000, 0xAABB_CCDD);
+        assert!(fast.copy_block(0x0300_0000, 0x0300_1000, 16, 4, true));
+        assert!(fast.iwram[0x1000..0x1040].chunks_exact(4)
+            .all(|c| c == [0xDD, 0xCC, 0xBB, 0xAA]));
+        // Overlap e destino IO caem pro laço clássico.
+        assert!(!fast.copy_block(0x0300_1000, 0x0300_1004, 16, 4, false));
+        assert!(!fast.copy_block(0x0800_0100, 0x0400_0000, 4, 4, false));
+    }
+
+    #[test]
+    fn obj_list_reparseia_so_quando_oam_muda() {
+        // Task 50: lista cacheada, dirty só com escrita em OAM.
+        let mut g = Gba::new(rom_with(&[0xEAFF_FFFE]));
+        g.bus.set_io16(0x000, 0x1000); // OBJ ligado, modo 0
+        let mut fb = vec![0u32; WIDTH * HEIGHT];
+        render_scanline(&mut g.bus, 0, &mut fb);
+        assert!(!g.bus.obj_list_dirty);
+        let n = g.bus.obj_list.len();
+        render_scanline(&mut g.bus, 1, &mut fb);
+        assert_eq!(g.bus.obj_list.len(), n);
+        g.bus.write16(0x0700_0000, 0x0000);
+        assert!(g.bus.obj_list_dirty);
+    }
+
+    #[test]
+    fn profiler_contadores_cpu_bus_irq() {
+        // Tasks 51/52: desligado não conta; ligado separa ciclos de
+        // barramento e entradas de IRQ.
+        let mut g = Gba::new(rom_with(&[0xE280_0001, 0xEAFF_FFFD]));
+        g.run_frame();
+        assert_eq!(g.bus.profile.total_cycles, 0);
+        g.bus.profile.enabled = true;
+        g.bus.profile.reset();
+        g.run_frame();
+        assert!(g.bus.profile.total_cycles > 0);
+        assert!(g.bus.profile.bus_cycles > 0);
+        assert!(g.bus.profile.bus_accesses > 0);
+        assert!(g.bus.profile.instructions > 0);
+    }
+
     #[test]
     fn trace_does_not_change_execution() {
         for thumb in [false, true] {
@@ -5287,7 +6124,7 @@ mod tests {
                 traced.set_trace(true);
                 for g in [&mut normal, &mut traced] {
                     g.cpu.set_flag(5, thumb);
-                    g.bus.set_io16(0x204, wait);
+                    g.bus.write_io16(0x204, wait);
                     g.run_frame();
                 }
                 assert_eq!(traced.cpu.trace.len(), 256);
@@ -5298,3 +6135,6 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+mod perf_tests;

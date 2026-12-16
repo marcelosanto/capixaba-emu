@@ -1,5 +1,26 @@
 # Novidades do Capixaba Emu
 
+## 0.15.0 — 2026-12-16
+
+- Desempenho: acessos de dados à ROM e à RAM fundidos num caminho só, sem mudar a cobrança de ciclos.
+- Novo frameskip opcional (menu ou --frameskip auto|0|1|2): pula só a renderização quando atrasado, mantendo velocidade e som; desligado por padrão.
+- Agora abre jogos em .zip e .7z: a ROM é extraída temporariamente e os saves ficam ao lado do arquivo compactado.
+
+## 0.14.0 — 2026-12-16
+
+- Desempenho no R36S: cache de instruções pré-decodificadas e execução em blocos, com invalidação segura quando o jogo escreve código na RAM.
+- Loops de espera (HALT e desvio pra si mesmo) agora pulam ciclos sem atrasar interrupções nem timers.
+- Acessos à memória especializados por região e cópia em bloco no CpuSet/CpuFastSet, com a mesma cobrança de ciclos.
+- Sprites parseados uma vez por mudança de OAM e caminho rápido pra sprite comum.
+- Relatório de desempenho separa CPU, barramento e interrupções; sem --perf-log o profiler não custa nada.
+
+## 0.13.0 — 2026-12-15
+
+- O relatório de desempenho do R36S detalha o custo de emulação, vídeo, timers, DMA, som e apresentação da imagem, com FPS reais por bloco.
+- Otimizamos os timers do GBA, a execução de instruções ARM e Thumb e o acesso à memória.
+- Cenas sem janelas ou transparências agora compõem apenas a camada visível.
+- Adicionamos um perfil de compilação para o Cortex-A35 do R36S.
+
 ## 0.12.0 — 2026-12-16
 
 - Desempenho no R36S: a imagem do jogo agora é escalada pela GPU (textura em tamanho nativo), sem escala por software a cada quadro.

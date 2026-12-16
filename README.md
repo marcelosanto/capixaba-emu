@@ -41,7 +41,15 @@ interpretador Rust bem feito roda isso com folga enorme num Cortex-A35
   savestate próprio. Test ROMs do jsmolka/gba-tests: **arm ✅, thumb ✅,
   memory ✅, bios ✅, save sram/flash64/flash128 ✅, ppu hello ✅**
   (todas "All tests passed"). Timing de waitstate ainda aproximado.
-- CLI: `play|info|run|bench`; play aceita `--menu --frames N --screenshot arq.ppm` (teste)
+- CLI: `play|info|run|bench|diag`; play aceita `--menu --frames N
+  --screenshot arq.ppm --perf-log arq.csv --frameskip auto|0|1|2`
+  (frameskip desligado por padrão; auto pula só a renderização
+  quando atrasado, mantendo timing e áudio; também no menu).
+- ROM dentro de `.zip`/`.7z` abre direto: extrai a primeira
+  `.gb/.gbc/.gba` pra pasta temporária e apaga ao sair. Saves,
+  estados e cheats ficam ao lado do compactado com o nome dele
+  (`Jogo.gba.zip` -> `Jogo.gba.sav`). ZIP é lido sem dependência;
+  7z precisa do comando `7z` instalado.
 - Testes automatizados com `cargo test --release`. Para medir a capacidade
   de cada core use `cargo build --release && scripts/diagnostico.sh`.
   O teste sintético não mede o desempenho de jogos no R36S.
@@ -108,3 +116,21 @@ cargo build --release
 Para repetir o teste de SRAM e de retomada com Ária da Tristeza BR-USA T2.4,
 use `CAPIXABA_ARIA_ROM="/caminho/jogo.gba" cargo test --release aria_real_sram_and_slot_restart -- --ignored`.
 O teste lê somente a ROM e cria os saves em um diretório temporário isolado.
+
+## R36S com Arch-R • 0.13.0
+
+Compile com `scripts/build-r36s.sh`. O perfil herda as otimizações de release e o script seleciona Cortex-A35. Em PC Linux, instale o alvo Rust `aarch64-unknown-linux-gnu` e o linker `aarch64-linux-gnu-gcc`. Se a SDL2 ARM64 estiver fora do caminho do linker, defina `SDL2_STUB_DIR` como o diretório absoluto com `libSDL2-2.0.so.0` ARM64. O aparelho precisa da SDL2 real. O executável fica em `target/aarch64-unknown-linux-gnu/r36s/capixaba-emu`.
+
+No portátil, use uma cópia da ROM em uma pasta separada para manter saves, configurações e estados de teste isolados. Compare a mesma fase em 1x, com som ligado.
+
+```sh
+SDL_VIDEODRIVER=kmsdrm ./capixaba-emu play "teste.gba" --fullscreen --frames 3600 --perf-log desempenho-013.csv
+```
+
+O CSV agrupa 60 iterações por linha. A primeira coluna se chama `bloco` (antes `segundo`). Use `tempo_s` para localizar a cena e `fps_real` para a cadência observada. Filtre `quadros_jogo=60` para excluir blocos com menu. Uma fração final de bloco fica fora do CSV. A meta de 59,73 fps exige cerca de 16,74 ms por quadro, incluindo apresentação e espera.
+
+- `frame_ms_medio` cobre trabalho antes da apresentação. `fps_capacidade` é seu inverso em quadros por segundo.
+- `core_ms` inclui entrada e emulação. No GBA, `ppu_ms`, `timers_ms`, `dma_ms` e `som_rtc_ms` medem regiões instrumentadas. `cpu_bus_outros_ms` é o restante, incluindo o custo do próprio diagnóstico. Em GB e GBC todo o núcleo aparece nesse restante.
+- `audio_sdl_ms`, `overlay_ms` e `apresentacao_ms` são médias por iteração. A apresentação inclui eventual bloqueio do driver. `audio_underruns` conta observações de fila vazia por bloco após o aquecimento.
+
+Para jogar sem o custo de instrumentação, omita `--perf-log`.

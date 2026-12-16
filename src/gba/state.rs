@@ -84,6 +84,8 @@ impl Gba {
         if r.remaining() != 0 {
             return None;
         }
+        b.schedule_timers();
+        b.profile = self.bus.profile;
         b.refresh_palette_cache();
         std::mem::swap(&mut b.rom, &mut self.bus.rom);
         std::mem::swap(&mut b.bios, &mut self.bus.bios);
