@@ -24,3 +24,4 @@ debug/
 target/debug/
 target/release/
 target
+AGENTS.md
