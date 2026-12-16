@@ -36,6 +36,11 @@ pub trait System {
     fn set_input(&mut self, input: Input);
     /// RAM de save do cartucho (.sav), se houver.
     fn save_ram(&self) -> &[u8];
+    fn accepts_save_size(&self, size: usize) -> bool {
+        size == self.save_ram().len()
+    }
+    fn configure_cheats(&mut self, codes: &[&str]) -> bool;
+
     fn load_save_ram(&mut self, data: &[u8]);
     /// Savestate completo (formato próprio, versionado por magic).
     fn save_state(&self) -> Vec<u8>;
@@ -101,7 +106,7 @@ impl<'a> Reader<'a> {
         Self { data, cur: 0 }
     }
     pub fn take(&mut self, n: usize) -> Option<&'a [u8]> {
-        let s = self.data.get(self.cur..self.cur + n)?;
+        let s = self.data.get(self.cur..self.cur.checked_add(n)?)?;
         self.cur += n;
         Some(s)
     }
@@ -120,4 +125,26 @@ pub fn make_system(rom: Vec<u8>, kind: Kind) -> Box<dyn System> {
         Kind::Gba => Box::new(gba::Gba::new(rom)),
         _ => Box::new(gb::Gb::new(rom)),
     }
+}
+
+// FNV-1a detecta corrupção acidental e evita misturar traduções da mesma ROM.
+fn fingerprint(bytes: &[u8]) -> u64 {
+    bytes.iter().fold(0xcbf29ce484222325, |h, &b| {
+        (h ^ u64::from(b)).wrapping_mul(0x100000001b3)
+    })
+}
+
+fn seal_state(out: &mut Vec<u8>, rom: &[u8]) {
+    out.extend_from_slice(&fingerprint(rom).to_le_bytes());
+    out.extend_from_slice(&fingerprint(out).to_le_bytes());
+}
+
+fn verify_state<'a>(data: &'a [u8], rom: &[u8], magic: &[u8; 8]) -> Option<&'a [u8]> {
+    if !data.starts_with(magic) { return Some(data); } // formatos legados
+    let n = data.len().checked_sub(16)?;
+    if data[n+8..] != fingerprint(&data[..n+8]).to_le_bytes()
+        || data[n..n+8] != fingerprint(rom).to_le_bytes() {
+        return None;
+    }
+    Some(&data[..n])
 }

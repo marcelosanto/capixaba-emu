@@ -13,6 +13,8 @@
 //! - No menu: cima/baixo navega, A/Enter confirma, B/Esc volta,
 //!   esquerda/direita ajusta slot/velocidade/tela/paleta
 
+mod storage;
+use storage::{Battery, write_atomic};
 use crate::font;
 use crate::gb::Gb;
 use crate::gba::Gba;
@@ -108,6 +110,48 @@ fn sdl_error() -> String {
     }
 }
 
+/// RSS do processo em KiB via /proc (Linux/R36S); 0 se indisponível.
+fn rss_kb() -> u64 {
+    let Ok(status) = std::fs::read_to_string("/proc/self/status") else {
+        return 0;
+    };
+    for line in status.lines() {
+        if let Some(rest) = line.strip_prefix("VmRSS:") {
+            return rest.trim().trim_end_matches(" kB").trim().parse().unwrap_or(0);
+        }
+    }
+    0
+}
+
+/// Correção de deriva áudio/vídeo (task 20): mira ~50 ms de fila.
+/// Fila longa (>100 ms): descarta 1 de cada 4 pares (acelera ~33% neste
+/// chunk, sem mudar pitch de forma audível em correção curta).
+/// Fila curta (<25 ms): duplica 1 de cada 8 pares (segura ~12%).
+/// Na faixa ideal, devolve as amostras intactas.
+fn ajustar_audio(samples: &[i16], fila_ms: f64) -> Vec<i16> {
+    let pares = samples.len() / 2;
+    if fila_ms > 100.0 {
+        let mut out = Vec::with_capacity(samples.len());
+        for i in 0..pares {
+            if i % 4 != 3 {
+                out.extend_from_slice(&samples[i * 2..i * 2 + 2]);
+            }
+        }
+        out
+    } else if fila_ms < 25.0 && pares > 0 {
+        let mut out = Vec::with_capacity(samples.len() + pares / 4);
+        for i in 0..pares {
+            out.extend_from_slice(&samples[i * 2..i * 2 + 2]);
+            if i % 8 == 7 {
+                out.extend_from_slice(&samples[i * 2..i * 2 + 2]);
+            }
+        }
+        out
+    } else {
+        samples.to_vec()
+    }
+}
+
 struct Sdl {
     window: *mut c_void,
     renderer: *mut c_void,
@@ -186,20 +230,27 @@ impl Sdl {
         }
     }
 
-    fn queue_audio(&self, samples: &[i16]) {
+    /// Enfileira com correção de deriva; devolve (fila_ms antes, underrun).
+    fn queue_audio(&self, samples: &[i16]) -> (f64, bool) {
         if self.audio_device == 0 || samples.is_empty() {
-            return;
+            return (0.0, false);
         }
         unsafe {
-            // Não deixa a fila crescer sem limite (latência)
-            if SDL_GetQueuedAudioSize(self.audio_device) > 44_100 * 4 / 2 {
+            let queued = SDL_GetQueuedAudioSize(self.audio_device);
+            // 44,1 kHz estéreo i16 = 176.400 bytes/s
+            let fila_ms = queued as f64 * 1000.0 / 176_400.0;
+            let underrun = queued == 0;
+            if fila_ms > 250.0 {
+                // Latência absurda (ex.: voltou de suspensão): limpa tudo.
                 SDL_ClearQueuedAudio(self.audio_device);
             }
+            let ajustado = ajustar_audio(samples, fila_ms);
             SDL_QueueAudio(
                 self.audio_device,
-                samples.as_ptr() as *const c_void,
-                (samples.len() * 2) as u32,
+                ajustado.as_ptr() as *const c_void,
+                (ajustado.len() * 2) as u32,
             );
+            (fila_ms, underrun)
         }
     }
 
@@ -322,11 +373,15 @@ impl Default for PlayOptions {
     }
 }
 
-const ITEMS: usize = 11;
+const ITEMS: usize = 13;
 // 0 Continuar, 1 Salvar estado, 2 Carregar estado, 3 Slot,
-// 4 Velocidade, 5 Tela, 6 Paleta GB, 7 Som, 8 Foto, 9 Reiniciar, 10 Sair
+// 4 Velocidade, 5 Tela, 6 Paleta GB, 7 Som, 8 Foto, 9 Reiniciar, 10 Cheats, 11 Backup, 12 Sair
 
 struct App {
+    battery: Battery,
+    confirm_restore: bool,
+    cheats: Vec<(String, bool)>,
+    cheat_index: usize,
     sys: Box<dyn System>,
     rom: Vec<u8>,
     kind: Kind,
@@ -361,14 +416,8 @@ fn make_system(rom: Vec<u8>, kind: Kind) -> Box<dyn System> {
     }
 }
 
-fn write_atomic(path: &Path, data: &[u8]) -> std::io::Result<()> {
-    let tmp = path.with_extension("tmp");
-    std::fs::write(&tmp, data)?;
-    std::fs::rename(&tmp, path)
-}
-
 impl App {
-    fn new(rom: Vec<u8>, kind: Kind, rom_path: PathBuf, opts: &PlayOptions) -> Self {
+    fn new(rom: Vec<u8>, kind: Kind, rom_path: PathBuf, opts: &PlayOptions) -> std::io::Result<Self> {
         let game_title = {
             let t = title_of(&rom, kind);
             if t.is_empty() {
@@ -379,11 +428,29 @@ impl App {
             }
         };
         let mut sys = make_system(rom.clone(), kind);
-        let sav = rom_path.with_extension("sav");
-        if let Ok(data) = std::fs::read(&sav) {
-            sys.load_save_ram(&data);
+        let (battery, notice) = Battery::open(&rom_path, sys.as_mut())?;
+        let mut cheats = Vec::new();
+        match std::fs::read_to_string(rom_path.with_extension("cheats")) {
+            Ok(file) => {
+                for (i,line) in file.lines().enumerate() {
+                    let code = line.split('#').next().unwrap().trim();
+                    if code.is_empty() { continue; }
+                    if sys.configure_cheats(&[code]) {
+                        cheats.push((code.to_owned(),false));
+                    } else {
+                        eprintln!("Cheat inválido na linha {}", i+1);
+                    }
+                }
+                sys.configure_cheats(&[]);
+            }
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => eprintln!("Cheats: {e}"),
+            _ => {}
         }
-        Self {
+        Ok(Self {
+            battery,
+            confirm_restore: false,
+            cheats,
+            cheat_index: 0,
             sys,
             rom,
             kind,
@@ -396,8 +463,8 @@ impl App {
             fit_screen: opts.fit_screen,
             palette_gray: false,
             sound_on: true,
-            message: String::new(),
-            message_frames: 0,
+            message: notice.to_owned(),
+            message_frames: 180,
             kb: Input::default(),
             pad: Input::default(),
             axis_x: 0,
@@ -409,7 +476,7 @@ impl App {
             fps_count: 0,
             fps_since: Instant::now(),
             frames: 0,
-        }
+        })
     }
 
     fn say(&mut self, msg: impl Into<String>) {
@@ -421,11 +488,38 @@ impl App {
         self.rom_path.with_extension(format!("state{}", self.slot))
     }
 
-    fn save_battery(&mut self) {
-        if !self.sys.save_ram().is_empty() {
-            let sav = self.rom_path.with_extension("sav");
-            let data = self.sys.save_ram().to_vec();
-            let _ = write_atomic(&sav, &data);
+    fn save_battery(&mut self) -> bool {
+        if let Err(e) = self.battery.flush(self.sys.as_ref()) {
+            eprintln!("Save: {e}");
+            self.say("ERRO AO GRAVAR SAVE");
+            return false;
+        }
+        true
+    }
+
+    fn apply_cheats(&mut self) {
+        let active: Vec<_> = self.cheats.iter().filter(|(_,on)| *on)
+            .map(|(code,_)| code.as_str()).collect();
+        self.sys.configure_cheats(&active);
+    }
+
+    fn restore_backup(&mut self) {
+        if !self.confirm_restore {
+            if !self.save_battery() { return; }
+            self.confirm_restore = true;
+            self.say("A CONFIRMA RESTAURAR E REINICIAR");
+            return;
+        }
+        self.confirm_restore = false;
+        match self.battery.restore(self.sys.as_ref()) {
+            Ok(bytes) => {
+                self.restart_with(&bytes);
+                self.say("BACKUP RESTAURADO");
+            }
+            Err(e) => {
+                eprintln!("Backup: {e}");
+                self.say("BACKUP INDISPONIVEL");
+            }
         }
     }
 
@@ -439,9 +533,13 @@ impl App {
     }
 
     fn load_state(&mut self) {
+        if !self.save_battery() { return; }
+        let battery = self.battery.has_current_save().then(|| self.sys.save_ram().to_vec());
         let path = self.state_path();
         match std::fs::read(&path) {
             Ok(data) if self.sys.load_state(&data) => {
+                // Restaurar CPU e periféricos sem reverter a bateria da sessão.
+                if let Some(bytes) = battery { self.sys.load_save_ram(&bytes); }
                 self.say(format!("ESTADO {} CARREGADO", self.slot));
                 self.menu_open = false;
             }
@@ -462,14 +560,17 @@ impl App {
         }
     }
 
-    fn reset(&mut self) {
-        self.save_battery();
+    fn restart_with(&mut self, battery: &[u8]) {
         self.sys = make_system(self.rom.clone(), self.kind);
-        let sav = self.rom_path.with_extension("sav");
-        if let Ok(data) = std::fs::read(&sav) {
-            self.sys.load_save_ram(&data);
-        }
+        self.sys.load_save_ram(battery);
+        self.apply_cheats();
         self.menu_open = false;
+    }
+
+    fn reset(&mut self) {
+        if !self.save_battery() { return; }
+        let bytes = self.sys.save_ram().to_vec();
+        self.restart_with(&bytes);
         self.say("JOGO REINICIADO");
     }
 
@@ -485,6 +586,11 @@ impl App {
             7 => format!("SOM: < {} >", if self.sound_on { "LIGADO" } else { "DESLIGADO" }),
             8 => "TIRAR FOTO".into(),
             9 => "REINICIAR JOGO".into(),
+            10 => match self.cheats.get(self.cheat_index) {
+                Some((_,on)) => format!("CHEAT < {}/{} > {}", self.cheat_index+1, self.cheats.len(), if *on {"ON"} else {"OFF"}),
+                None => "CHEATS: SEM CODIGOS".into(),
+            },
+            11 => "RESTAURAR BACKUP".into(),
             _ => "SAIR".into(),
         }
     }
@@ -502,6 +608,9 @@ impl App {
             5 => self.fit_screen = !self.fit_screen,
             6 => self.palette_gray = !self.palette_gray,
             7 => self.sound_on = !self.sound_on,
+            10 if !self.cheats.is_empty() => {
+                self.cheat_index = (self.cheat_index as i32 + dir).rem_euclid(self.cheats.len() as i32) as usize;
+            }
             _ => {}
         }
     }
@@ -514,6 +623,13 @@ impl App {
             3 | 4 | 5 | 6 | 7 => self.menu_adjust(1),
             8 => self.screenshot(canvas),
             9 => self.reset(),
+            10 => {
+                if let Some((_,on)) = self.cheats.get_mut(self.cheat_index) {
+                    *on = !*on;
+                    self.apply_cheats();
+                } else { self.say("USE UM ARQUIVO .CHEATS JUNTO DA ROM"); }
+            }
+            11 => self.restore_backup(),
             _ => self.quit = true,
         }
     }
@@ -570,22 +686,23 @@ impl App {
             let (x, y, w, h) = (60, 14, 520, 452);
             canvas.blend_rect(x, y, w, h, 0x14202A, 235);
             canvas.border(x, y, w, h, 4, 0x2EC4B6);
-            canvas.text_centered(y + 18, 4, 0xFFFFFF, "CAPIXABA EMU");
+            canvas.text_centered(y + 18, 4, 0xFFFFFF, concat!("CAPIXABA EMU ", env!("CARGO_PKG_VERSION")));
             let subtitle = format!("PAUSADO - {}", self.game_title.to_uppercase());
             let subtitle: String = subtitle.chars().take(38).collect();
             canvas.text_centered(y + 56, 2, 0x9AD1C8, &subtitle);
             for item in 0..ITEMS {
-                let iy = y + 82 + item as i32 * 29;
+                let iy = y + 80 + item as i32 * 26;
                 if item == self.selected {
-                    canvas.rect(x + 24, iy - 5, w - 48, 30, 0x1D4A44);
+                    canvas.rect(x + 24, iy - 5, w - 48, 26, 0x1D4A44);
                     canvas.text(x + 36, iy, 3, 0x2EC4B6, ">");
                 }
                 let color = if item == self.selected { 0xFFFFFF } else { 0xC8D6DA };
                 canvas.text(x + 72, iy, 3, color, &self.menu_label(item));
             }
-            canvas.text_centered(
-                y + h - 30, 2, 0x7FA8A0, "A CONFIRMA   B VOLTA   L3 MENU",
-            );
+            let help = if self.selected == 10 {
+                self.cheats.get(self.cheat_index).map(|(code,_)| code.as_str()).unwrap_or("ARQUIVO .CHEATS JUNTO DA ROM")
+            } else { "A CONFIRMA   B VOLTA   L3 MENU" };
+            canvas.text_centered(y + h - 30, 2, 0x7FA8A0, help);
         }
 
         if self.show_fps {
@@ -614,6 +731,10 @@ enum Action {
 impl App {
     fn handle_action(&mut self, action: Action, canvas: &Canvas) {
         if self.menu_open {
+            if self.confirm_restore && (!matches!(action,Action::Confirm) || self.message_frames == 0) {
+                self.confirm_restore = false;
+                self.message_frames = 0;
+            }
             match action {
                 Action::Up => self.selected = (self.selected + ITEMS - 1) % ITEMS,
                 Action::Down => self.selected = (self.selected + 1) % ITEMS,
@@ -726,7 +847,7 @@ impl App {
 
 pub fn play(rom: Vec<u8>, kind: Kind, rom_path: PathBuf, opts: PlayOptions) -> Result<(), String> {
     let mut sdl = Sdl::new(opts.fullscreen)?;
-    let mut app = App::new(rom, kind, rom_path, &opts);
+    let mut app = App::new(rom, kind, rom_path, &opts).map_err(|e| format!("Erro ao abrir save: {e}"))?;
     let mut canvas = Canvas::new();
     let frame_time = Duration::from_secs_f64(1.0 / 59.73);
     let mut next_frame = Instant::now();
@@ -736,12 +857,17 @@ pub fn play(rom: Vec<u8>, kind: Kind, rom_path: PathBuf, opts: PlayOptions) -> R
             let mut f = std::fs::File::create(path)
                 .map_err(|e| format!("perf-log: {e}"))?;
             use std::io::Write;
-            let _ = writeln!(f, "segundo,sistema,fps_capacidade,frame_ms_medio,frame_ms_p95,frame_ms_max,velocidade,menu_aberto");
+            let _ = writeln!(f, "segundo,sistema,fps_capacidade,frame_ms_medio,frame_ms_p95,frame_ms_max,velocidade,menu_aberto,frame_real_ms_medio,frame_real_ms_max,hitches,rss_kb,audio_fila_ms,audio_underruns");
             Some(f)
         }
         None => None,
     };
     let mut perf_samples: Vec<f64> = Vec::with_capacity(60);
+    let mut perf_real: Vec<f64> = Vec::with_capacity(60);
+    let mut perf_hitches = 0u32;
+    let mut perf_underruns = 0u32;
+    let mut perf_audio_ms = 0.0f64;
+    let mut last_frame_at: Option<Instant> = None;
     let mut perf_second = 0u64;
     let session_start = Instant::now();
 
@@ -787,7 +913,11 @@ pub fn play(rom: Vec<u8>, kind: Kind, rom_path: PathBuf, opts: PlayOptions) -> R
             let audio = app.sys.take_audio();
             // Em fast-forward/velocidade alta, descarta (sem pitch maluco)
             if app.sound_on && app.speed == 1 && !app.fast_forward {
-                sdl.queue_audio(&audio);
+                let (fila_ms, underrun) = sdl.queue_audio(&audio);
+                perf_audio_ms = fila_ms;
+                if underrun && app.frames > 60 {
+                    perf_underruns += 1;
+                }
             }
         } else {
             let _ = app.sys.take_audio();
@@ -806,6 +936,17 @@ pub fn play(rom: Vec<u8>, kind: Kind, rom_path: PathBuf, opts: PlayOptions) -> R
         }
         if perf_file.is_some() {
             perf_samples.push(work_ms);
+            let now_frame = Instant::now();
+            if let Some(prev) = last_frame_at {
+                let real_ms = prev.elapsed().as_secs_f64() * 1000.0;
+                perf_real.push(real_ms);
+                // Hitch: trabalho estourou o orçamento ou o intervalo
+                // real passou de 1,5 quadro (25 ms).
+                if work_ms > 16.74 || real_ms > 25.0 {
+                    perf_hitches += 1;
+                }
+            }
+            last_frame_at = Some(now_frame);
             if perf_samples.len() >= 60 {
                 use std::io::Write;
                 let mut sorted = perf_samples.clone();
@@ -813,11 +954,17 @@ pub fn play(rom: Vec<u8>, kind: Kind, rom_path: PathBuf, opts: PlayOptions) -> R
                 let avg = perf_samples.iter().sum::<f64>() / perf_samples.len() as f64;
                 let p95 = sorted[(sorted.len() as f64 * 0.95) as usize];
                 let max = sorted[sorted.len() - 1];
+                let real_avg = if perf_real.is_empty() {
+                    0.0
+                } else {
+                    perf_real.iter().sum::<f64>() / perf_real.len() as f64
+                };
+                let real_max = perf_real.iter().copied().fold(0.0f64, f64::max);
                 perf_second += 1;
                 if let Some(f) = &mut perf_file {
                     let _ = writeln!(
                         f,
-                        "{},{:?},{:.1},{:.3},{:.3},{:.3},{},{}",
+                        "{},{:?},{:.1},{:.3},{:.3},{:.3},{},{},{:.3},{:.3},{},{},{:.1},{}",
                         perf_second,
                         app.kind,
                         1000.0 / avg.max(0.001),
@@ -825,11 +972,20 @@ pub fn play(rom: Vec<u8>, kind: Kind, rom_path: PathBuf, opts: PlayOptions) -> R
                         p95,
                         max,
                         app.speed * if app.fast_forward { 4 } else { 1 },
-                        app.menu_open as u8
+                        app.menu_open as u8,
+                        real_avg,
+                        real_max,
+                        perf_hitches,
+                        rss_kb(),
+                        perf_audio_ms,
+                        perf_underruns
                     );
                     let _ = f.flush();
                 }
                 perf_samples.clear();
+                perf_real.clear();
+                perf_hitches = 0;
+                perf_underruns = 0;
             }
         }
         if app.message_frames > 0 {
@@ -861,7 +1017,7 @@ pub fn play(rom: Vec<u8>, kind: Kind, rom_path: PathBuf, opts: PlayOptions) -> R
         }
         std::fs::write(path, ppm).map_err(|e| format!("screenshot: {e}"))?;
     }
-    app.save_battery();
+    if !app.save_battery() { return Err("Falha ao gravar save".into()); }
     if perf_file.is_some() {
         eprintln!(
             "sessão: {} frames em {:.1}s (log de desempenho gravado)",
@@ -871,3 +1027,6 @@ pub fn play(rom: Vec<u8>, kind: Kind, rom_path: PathBuf, opts: PlayOptions) -> R
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests;

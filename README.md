@@ -9,7 +9,7 @@ GB/GBC: CPU SM83 a 4–8 MHz. GBA: um ARM7TDMI a 16,78 MHz. Um
 interpretador Rust bem feito roda isso com folga enorme num Cortex-A35
 — **não precisa de JIT**. O DS é que exigia recompilador.
 
-## Estado atual (v0.4.0, GB/GBC + GBA portado do Kotlin)
+## Estado atual — GB, GBC e GBA
 - **Frontend SDL2** (`capixaba-emu play <rom> [--fullscreen] [--fit]`):
   menu grande PT-BR em 640x480 (L3, Guide/FN, Select+X, Select+Start
   ou Esc), continuar, savestate em 4 slots, velocidade 1x/2x/4x,
@@ -46,15 +46,43 @@ interpretador Rust bem feito roda isso com folga enorme num Cortex-A35
   de cada core use `cargo build --release && scripts/diagnostico.sh`.
   O teste sintético não mede o desempenho de jogos no R36S.
 
-## Compatibilidade de estados
+## Saves e estados
 
-GB/GBC grava CAPGB003 com progresso do HDMA e fase dos relógios.
-GBA grava CAPGBA02 com timers, DMA, áudio, filas e estado do cartucho.
-O leitor aceita CAPGB001, CAPGB002 e CAPGBA01. Os formatos anteriores
-não contêm todos os dados necessários para uma retomada exata.
-Versões antigas do emulador não leem os novos formatos. Mantenha
-cópias dos slots e do .sav antes de testar uma restauração, pois o
-estado também contém a RAM de bateria e a gravação automática continua ativa.
+O menu e F8 preservam a RAM atual do cartucho ao retomar um slot.
+O jogo pode gravar novamente ao progredir. A cada alteração gravada no
+arquivo `Jogo.sav`, a versão anterior fica em `Jogo.sav.bak`. Para recuperá-la,
+abra o menu, selecione **Restaurar backup** e confirme duas vezes. Isso
+reinicia o jogo e troca o save atual pelo anterior. A recuperação automática
+na abertura verifica o tamanho, não o conteúdo interno do save. Um arquivo
+incompatível substituído durante a recuperação fica em `Jogo.sav.invalid`.
+
+Estados novos CAPGB004 e CAPGBA03 verificam a integridade e a ROM exata.
+Os leitores continuam aceitando CAPGB001–003 e CAPGBA01–02 com validação
+estrutural. Esses formatos antigos não incluem a identificação da ROM nem
+a verificação de integridade. Versões antigas não abrem os novos estados.
+
+## Cheats por jogo
+
+Para `Jogo.gba`, `Jogo.gb` ou `Jogo.gbc`, coloque `Jogo.cheats` na mesma
+pasta. Use uma linha por código hexadecimal. O texto após # é comentário.
+No menu, selecione CHEAT, navegue com esquerda/direita e use A ou Enter
+para ativar ou desativar o código exibido. Começam desligados a cada nova
+sessão. Desativar interrompe a escrita e não desfaz valores já alterados.
+Use apenas códigos da sua versão da ROM, de preferência com um backup.
+
+- GB/GBC aceita GameShark `01VVLLHH` em RAM de trabalho C000–DFFF.
+- GBA aceita escritas diretas `02AAAAAA VVVVVVVV` ou `03AAAAAA VVVVVVVV`
+  e CodeBreaker simples `3AAAAAAA 00VV` e `8AAAAAAA VVVV` nas regiões
+  físicas de EWRAM e IWRAM. Use endereços alinhados ao tamanho da escrita.
+- Não há decodificação de códigos criptografados, condicionais ou sequências
+  de várias linhas. Linhas rejeitadas são indicadas no terminal.
+
+## Versões
+
+Consulte [novidades.md](novidades.md). Para cada atualização execute
+`scripts/nova-versao.py "Primeira novidade" "Outra novidade"` uma vez.
+O script incrementa a versão minor, sincroniza os dois arquivos Cargo
+e acrescenta as notas no topo. Compilar não altera a versão.
 
 ## Roadmap
 1. **Testar no R36S**: compilar aarch64 (cross ou no aparelho via SSH),
@@ -74,3 +102,9 @@ cargo build --release
 # pro R36S (depois): rustup target add aarch64-unknown-linux-gnu
 # + linker cruzado, ou compilar no próprio aparelho via SSH
 ```
+
+### Teste opcional com ROM local
+
+Para repetir o teste de SRAM e de retomada com Ária da Tristeza BR-USA T2.4,
+use `CAPIXABA_ARIA_ROM="/caminho/jogo.gba" cargo test --release aria_real_sram_and_slot_restart -- --ignored`.
+O teste lê somente a ROM e cria os saves em um diretório temporário isolado.

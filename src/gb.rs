@@ -22,7 +22,9 @@ enum Mbc {
     Mbc5,
 }
 
+#[derive(Clone)]
 pub struct Gb {
+    cheats: Vec<(u16, u8)>,
     rom: Vec<u8>,
     mbc: Mbc,
     cgb: bool,
@@ -118,6 +120,7 @@ impl Gb {
             (0x01, 0xB0, 0x00, 0x13, 0x00, 0xD8, 0x01, 0x4D)
         };
         Self {
+            cheats: Vec::new(),
             rom,
             mbc,
             cgb,
@@ -379,8 +382,21 @@ impl Gb {
                 }
             }
             0x04 => {
+                // Zerar o DIV com o sinal do timer em 1 gera borda de
+                // descida: TIMA incrementa (glitch do hardware).
+                let before = self.timer_signal();
                 self.div_counter = 0;
                 self.io[0x04] = 0;
+                if before && !self.timer_signal() {
+                    self.increment_tima();
+                }
+            }
+            0x07 => {
+                let before = self.timer_signal();
+                self.io[0x07] = val;
+                if before && !self.timer_signal() {
+                    self.increment_tima();
+                }
             }
             0x41 => self.io[0x41] = (self.io[0x41] & 0x07) | (val & 0x78) | 0x80,
             0x44 => {} // LY é somente leitura
@@ -890,24 +906,42 @@ impl Gb {
 
 // ---------- PPU, timer e frame ----------
 impl Gb {
-    fn tick_timer(&mut self, cycles: u32) {
-        self.div_counter = self.div_counter.wrapping_add(cycles);
-        self.io[0x04] = (self.div_counter >> 8) as u8;
+    /// Sinal do timer: TAC ligado E bit selecionado do DIV em 1.
+    /// TIMA incrementa na borda de descida desse sinal (task 21) —
+    /// é isso que faz escrita em DIV/TAC gerar incremento espúrio,
+    /// como no hardware (e nos testes de timer do Blargg/mooneye).
+    fn timer_signal(&self) -> bool {
         let tac = self.io[0x07];
-        if tac & 0x04 != 0 {
-            let period = [1024u32, 16, 64, 256][(tac & 3) as usize];
-            self.tima_counter += cycles;
-            while self.tima_counter >= period {
-                self.tima_counter -= period;
-                let (v, overflow) = self.io[0x05].overflowing_add(1);
-                if overflow {
-                    self.io[0x05] = self.io[0x06]; // TMA
-                    self.io[0x0F] |= 0x04;
-                } else {
-                    self.io[0x05] = v;
-                }
+        if tac & 0x04 == 0 {
+            return false;
+        }
+        let bit = [9u32, 3, 5, 7][(tac & 3) as usize];
+        self.div_counter & (1 << bit) != 0
+    }
+
+    fn increment_tima(&mut self) {
+        let (v, overflow) = self.io[0x05].overflowing_add(1);
+        if overflow {
+            self.io[0x05] = self.io[0x06]; // TMA
+            self.io[0x0F] |= 0x04;
+        } else {
+            self.io[0x05] = v;
+        }
+    }
+
+    fn tick_timer(&mut self, cycles: u32) {
+        // Ciclo a ciclo: os chunks são pequenos (acessos de 4 ciclos)
+        // e a borda precisa ser exata.
+        for _ in 0..cycles {
+            let before = self.timer_signal();
+            self.div_counter = self.div_counter.wrapping_add(1);
+            if before && !self.timer_signal() {
+                self.increment_tima();
             }
         }
+        self.io[0x04] = (self.div_counter >> 8) as u8;
+        // tima_counter mantido só pra compatibilidade de estado salvo
+        self.tima_counter = self.div_counter % 1024;
     }
 
     fn ppu_mode(&self) -> u8 {
@@ -1096,7 +1130,27 @@ impl Gb {
 }
 
 impl System for Gb {
+    fn configure_cheats(&mut self, codes: &[&str]) -> bool {
+        let mut writes = Vec::new();
+        for code in codes {
+            // GameShark 01VVLLHH, somente RAM de trabalho.
+            if code.len() != 8 || !code.starts_with("01") || !code.bytes().all(|b| b.is_ascii_hexdigit()) {
+                return false;
+            }
+            let raw = u32::from_str_radix(code, 16).unwrap();
+            let addr = (raw as u16).swap_bytes();
+            if !(0xc000..=0xdfff).contains(&addr) { return false; }
+            writes.push((addr, (raw >> 16) as u8));
+        }
+        self.cheats = writes;
+        true
+    }
+
     fn run_frame(&mut self) {
+        for i in 0..self.cheats.len() {
+            let (addr, value) = self.cheats[i];
+            self.write(addr, value);
+        }
         while self.frame_dots < CYCLES_PER_FRAME {
             // STOP só muda a velocidade após os acessos da instrução.
             let shift = self.double_speed as u32;
@@ -1126,7 +1180,7 @@ impl System for Gb {
     }
     fn save_state(&self) -> Vec<u8> {
         let mut out = Vec::with_capacity(0x1_8000);
-        out.extend_from_slice(b"CAPGB003");
+        out.extend_from_slice(b"CAPGB004");
         out.extend_from_slice(&[self.a, self.f, self.b, self.c, self.d, self.e, self.h, self.l]);
         out.extend_from_slice(&self.sp.to_le_bytes());
         out.extend_from_slice(&self.pc.to_le_bytes());
@@ -1159,12 +1213,27 @@ impl System for Gb {
         out.extend_from_slice(&self.rtc_cycle_acc.to_le_bytes());
         out.push(self.rtc_latch_prev);
         out.extend_from_slice(&self.apu.sample_phase().to_le_bytes());
+        crate::seal_state(&mut out, &self.rom);
         out
     }
     fn load_state(&mut self, data: &[u8]) -> bool {
+        let Some(data) = crate::verify_state(data, &self.rom, b"CAPGB004") else { return false };
+        // O decodificador não lê a ROM. Evite duplicá-la no portátil.
+        let rom = std::mem::take(&mut self.rom);
+        let mut staged = self.clone();
+        self.rom = rom;
+        if !staged.decode_state(data) { return false; }
+        staged.rom = std::mem::take(&mut self.rom);
+        *self = staged;
+        true
+    }
+}
+
+impl Gb {
+    fn decode_state(&mut self, data: &[u8]) -> bool {
         let mut r = crate::Reader::new(data);
         let magic = r.take(8);
-        let v3 = magic == Some(b"CAPGB003".as_slice());
+        let v3 = matches!(magic, Some(b"CAPGB003" | b"CAPGB004"));
         if !v3 && magic != Some(b"CAPGB002".as_slice()) && magic != Some(b"CAPGB001".as_slice()) {
             return false;
         }
@@ -1183,15 +1252,19 @@ impl System for Gb {
         self.wram_bank = if fl[7] == 0 { 1 } else { (fl[7] & 7) as usize };
         self.ie = fl[8]; self.window_line = fl[9];
         let Some(v) = r.u32() else { return false };
-        self.rom_bank = (v as usize).max(1);
+        if v > 511 { return false; }
+        self.rom_bank = v as usize;
         let Some(v) = r.u32() else { return false };
+        if v > 255 { return false; }
         self.ram_bank = v as usize;
         let Some(v) = r.u32() else { return false };
         self.div_counter = v;
         let Some(v) = r.u32() else { return false };
+        if v >= 1024 { return false; }
         self.tima_counter = v;
         let Some(v) = r.u32() else { return false };
-        self.ppu_dot = v % 456;
+        if v >= 456 { return false; }
+        self.ppu_dot = v;
         let Some(v) = r.take(0x80) else { return false };
         self.io.copy_from_slice(v);
         let Some(v) = r.take(0x7F) else { return false };
@@ -1211,10 +1284,14 @@ impl System for Gb {
         let Some(v) = r.take(64) else { return false };
         self.obj_pal.copy_from_slice(v);
         let Some(len) = r.u32() else { return false };
+        if len as usize != self.cart_ram.len() { return false; }
         let Some(v) = r.take(len as usize) else { return false };
         self.load_save_ram(v);
         let apu_size = self.apu.to_bytes().len();
-        if r.remaining() > 0 || v3 {
+        let tail = r.remaining();
+        if v3 && tail != apu_size + 28 { return false; }
+        if magic == Some(b"CAPGB002".as_slice()) && tail != apu_size + 10 { return false; }
+        if tail > 0 || v3 {
             let Some(apu) = r.take(apu_size) else { return false };
             if !self.apu.from_bytes(apu) { return false; }
             if r.remaining() >= 10 {
@@ -1244,7 +1321,7 @@ impl System for Gb {
             self.apu.set_sample_phase(r.u32().unwrap());
         }
         self.audio_buf.clear();
-        true
+        r.remaining() == 0
     }
 
 }
@@ -1297,6 +1374,8 @@ mod tests {
         gb.run_frame();
         let state = gb.save_state();
         let mut gb2 = Gb::new(rom_with(&[0x18, 0xFE]));
+        assert!(!gb2.load_state(&state)); // outra ROM
+        let mut gb2 = Gb::new(rom_with(&prog));
         assert!(gb2.load_state(&state));
         assert_eq!(gb2.read(0xC000), 42);
         assert_eq!(gb2.a, 42);
@@ -1440,6 +1519,9 @@ mod tests {
         assert_eq!(restored.vram[0][0], 0x42);
         assert_eq!(restored.vram[0][16], 0x77);
         assert_eq!(restored.hdma_remaining, None);
+        state.truncate(state.len() - 16);
+        state[..8].copy_from_slice(b"CAPGB003");
+        assert!(restored.load_state(&state));
         state.truncate(state.len() - 18);
         for magic in [b"CAPGB002", b"CAPGB001"] {
             state[..8].copy_from_slice(magic);
@@ -1459,5 +1541,58 @@ mod tests {
             assert_eq!(gb.audio_buf.capacity(), capacity);
             assert!(gb.audio_buf.is_empty());
         }
+    }
+
+    #[test]
+    fn gameshark_work_ram() {
+        for mut g in [Gb::new(rom_with(&[0x18, 0xfe])), cgb(&[0x18, 0xfe])] {
+            assert!(!g.configure_cheats(&["012A00A0"]));
+            assert!(g.configure_cheats(&["012A00C0"]));
+            g.run_frame();
+            assert_eq!(g.peek(0xc000), 42);
+        }
+    }
+
+    #[test]
+    fn halt_bug_repete_proximo_byte() {
+        // IME=0 com interrupção pendente: HALT não para e o byte
+        // seguinte é lido duas vezes (bug do hardware).
+        // Programa: HALT; LD A,0x42; JR $
+        let prog = [0x76, 0x3E, 0x42, 0x18, 0xFE];
+        let mut gb = Gb::new(rom_with(&prog));
+        gb.ie = 0x01;
+        gb.io[0x0F] = 0x01;
+        gb.ime = false;
+        gb.step_cpu(); // HALT com bug
+        assert!(!gb.halted);
+        gb.step_cpu(); // LD A,0x3E (opcode repetido como imediato)
+        assert_eq!(gb.a, 0x3E, "byte após HALT repetido");
+    }
+
+    #[test]
+    fn timer_borda_de_descida_e_glitches() {
+        let mut gb = Gb::new(rom_with(&[0x18, 0xFE]));
+        gb.io[0x05] = 0; // TIMA
+        gb.io[0x06] = 0; // TMA
+        gb.write_io(0x07, 0x05); // TAC: ligado, bit 3 do DIV (16 ciclos)
+        gb.tick_timer(16);
+        assert_eq!(gb.io[0x05], 1, "uma borda de descida em 16 ciclos");
+        gb.tick_timer(16);
+        assert_eq!(gb.io[0x05], 2);
+        // Glitch DIV: sinal em 1 (div=40, bit3=1), zerar incrementa
+        gb.div_counter = 40;
+        gb.write_io(0x04, 0);
+        assert_eq!(gb.io[0x05], 3, "escrita em DIV com sinal alto");
+        // Glitch TAC: sinal em 1, desligar o timer incrementa
+        gb.div_counter = 40;
+        gb.write_io(0x07, 0x01);
+        assert_eq!(gb.io[0x05], 4, "escrita em TAC derrubando o sinal");
+        // Overflow recarrega TMA e pede interrupção
+        gb.io[0x05] = 0xFF;
+        gb.io[0x06] = 0x42;
+        gb.io[0x0F] = 0;
+        gb.increment_tima();
+        assert_eq!(gb.io[0x05], 0x42);
+        assert_eq!(gb.io[0x0F] & 0x04, 0x04);
     }
 }

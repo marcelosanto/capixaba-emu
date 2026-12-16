@@ -8,7 +8,7 @@ impl Gba {
         let mut r = Reader::new(data);
         let extended = match r.take(8)? {
             b"CAPGBA01" => false,
-            b"CAPGBA02" => true,
+            b"CAPGBA02" | b"CAPGBA03" => true,
             _ => return None,
         };
         // Decodificar fora da sessão ativa. ROM e BIOS nunca vêm do arquivo.
@@ -25,6 +25,7 @@ impl Gba {
         }
         let mut b = Bus::new(Vec::new());
         b.save_kind = self.bus.save_kind;
+        b.rtc.present = self.bus.rtc.present;
         for dest in [
             b.ewram.as_mut_slice(),
             b.iwram.as_mut_slice(),
@@ -36,7 +37,7 @@ impl Gba {
             dest.copy_from_slice(r.take(dest.len())?);
         }
         let size = r.u32()? as usize;
-        if size != self.bus.save.len() {
+        if !self.accepts_save_size(size) {
             return None;
         }
         b.save = r.take(size)?.to_vec();
@@ -83,6 +84,7 @@ impl Gba {
         if r.remaining() != 0 {
             return None;
         }
+        b.refresh_palette_cache();
         std::mem::swap(&mut b.rom, &mut self.bus.rom);
         std::mem::swap(&mut b.bios, &mut self.bus.bios);
         cpu.trace_enabled = self.cpu.trace_enabled;
@@ -157,6 +159,35 @@ impl Bus {
         );
         out.extend_from_slice(&s.wave_ram);
         out.extend(s.ds_current.map(|x| x as u8));
+        // Extensão PSG fiel (0.7.0): estado interno que o formato antigo
+        // não tinha. Estados antigos terminam antes daqui e continuam
+        // legíveis (a leitura só entra se sobrarem bytes).
+        out.extend_from_slice(b"PSG1");
+        words!(
+            s.ch3_freq,
+            s.ch3_pos,
+            s.frame_seq_timer,
+            s.frame_seq_step,
+            s.sweep_timer,
+            s.sweep_shadow,
+            s.sweep_enabled,
+            s.sweep_negate_used,
+            s.master_on,
+            s.pending_sweep,
+            s.pending_wave,
+            s.pending_noise
+        );
+        for i in 0..4 {
+            words!(s.dac_on[i], s.len_enable[i], s.env_timer[i], s.pending_env[i]);
+        }
+        words!(s.duty_pos[0], s.duty_pos[1]);
+        out.extend_from_slice(&s.wave_ram_b);
+        // Extensão RTC1 (0.8.0): GPIO/RTC S-3511A.
+        out.extend_from_slice(b"RTC1");
+        let r = &self.rtc;
+        words!(r.data, r.direction, r.control, r.status, r.cycle_acc);
+        out.extend_from_slice(&r.datetime);
+        out.extend_from_slice(&r.alarm);
     }
 
     fn read_devices(&mut self, r: &mut Reader<'_>) -> Option<()> {
@@ -233,6 +264,64 @@ impl Bus {
         s.sample_acc = word!(CPU_HZ as u32 - 1);
         s.wave_ram.copy_from_slice(r.take(16)?);
         s.ds_current = [r.take(1)?[0] as i8, r.take(1)?[0] as i8];
+        if r.remaining() > 0 {
+            // Extensão PSG1 (0.7.0+); estado antigo acaba aqui.
+            if r.take(4)? != b"PSG1" {
+                return None;
+            }
+            s.ch3_freq = word!(2047);
+            s.ch3_pos = word!(63);
+            s.frame_seq_timer = word!(32767);
+            s.frame_seq_step = word!(7);
+            s.sweep_timer = word!(7);
+            s.sweep_shadow = word!(4095);
+            s.sweep_enabled = word!(1) != 0;
+            s.sweep_negate_used = word!(1) != 0;
+            s.master_on = word!(1) != 0;
+            s.pending_sweep = r.u32()?.try_into().ok()?;
+            s.pending_wave = r.u32()?.try_into().ok()?;
+            s.pending_noise = r.u32()?.try_into().ok()?;
+            for i in 0..4 {
+                s.dac_on[i] = word!(1) != 0;
+                s.len_enable[i] = word!(1) != 0;
+                s.env_timer[i] = word!(7);
+                s.pending_env[i] = r.u32()?.try_into().ok()?;
+            }
+            s.duty_pos[0] = word!(7);
+            s.duty_pos[1] = word!(7);
+            s.wave_ram_b.copy_from_slice(r.take(16)?);
+            if r.remaining() > 0 {
+                // Extensão RTC1 (0.8.0+); estado 0.7.0 acaba aqui.
+                if r.take(4)? != b"RTC1" {
+                    return None;
+                }
+                self.rtc.data = word!(0xF) as u16;
+                self.rtc.direction = word!(0xF) as u16;
+                self.rtc.control = word!(1) as u16;
+                self.rtc.status = word!(0xFF) as u8;
+                self.rtc.cycle_acc = word!(CPU_HZ as u32 - 1);
+                self.rtc.datetime.copy_from_slice(r.take(7)?);
+                self.rtc.alarm.copy_from_slice(r.take(2)?);
+                if self.rtc.datetime.iter().any(|&v| v > 99) {
+                    return None;
+                }
+            }
+        } else {
+            // Estado antigo: reconstrói o mínimo dos registradores em io.
+            let io16 = |off: usize| u16::from_le_bytes([self.io[off], self.io[off + 1]]);
+            s.master_on = self.io[0x084] & 0x80 != 0;
+            s.dac_on = [
+                s.ch1_enabled || s.ch1_vol > 0,
+                s.ch2_enabled || s.ch2_vol > 0,
+                s.ch3_enabled,
+                s.ch4_enabled || s.ch4_vol > 0,
+            ];
+            s.pending_sweep = io16(0x060);
+            s.pending_env = [io16(0x062), io16(0x068), 0, io16(0x078)];
+            s.pending_wave = io16(0x070);
+            s.pending_noise = io16(0x07C);
+            s.ch3_freq = io16(0x074) as u32 & 0x7FF;
+        }
         Some(())
     }
 }

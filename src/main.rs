@@ -28,6 +28,10 @@ fn load(path: &str) -> (Vec<u8>, Kind) {
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
+    if matches!(args.get(1).map(String::as_str), Some("-V" | "--version")) {
+        println!("capixaba-emu {}", env!("CARGO_PKG_VERSION"));
+        return;
+    }
     let usage = "uso: capixaba-emu <play|info|run|bench|diag> <rom> [opções]\n  play: --fullscreen --menu --fit --frames N --screenshot arq.ppm --perf-log arq.csv";
     if args.len() < 3 {
         eprintln!("{usage}");

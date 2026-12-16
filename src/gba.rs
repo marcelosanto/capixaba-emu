@@ -59,6 +59,277 @@ struct Timer {
     prescale_acc: u32,
 }
 
+
+/// GPIO + RTC Seiko S-3511A (Pokémon Ruby/Sapphire/Emerald).
+/// Registradores em 0x080000C4 (dados), C6 (direção), C8 (controle).
+/// Pinos: bit0 SCK, bit1 SIO, bit2 CS. Protocolo serial LSB-first:
+/// comando 0110 + registrador(3 bits) + R/W, depois bytes em BCD.
+/// Só existe se a ROM traz a string "SIIRTC_V"; sem RTC, os endereços
+/// leem como ROM comum e escritas são ignoradas.
+#[derive(Clone)]
+struct Rtc {
+    present: bool,
+    data: u16,
+    direction: u16,
+    control: u16,
+    // relógio: ano(0-99), mês, dia, dia da semana, hora, min, seg
+    datetime: [u8; 7],
+    status: u8,
+    alarm: [u8; 2], // hora, minuto (BCD)
+    cycle_acc: u32,
+    // estado serial
+    cs: bool,
+    sck: bool,
+    bits: u32,
+    bit_count: u8,
+    command: Option<u8>,
+    out_bytes: Vec<u8>,
+    in_bytes: Vec<u8>,
+    sio_out: bool,
+}
+
+fn bcd(v: u8) -> u8 {
+    ((v / 10) << 4) | (v % 10)
+}
+fn unbcd(v: u8) -> u8 {
+    ((v >> 4) * 10) + (v & 0xF)
+}
+
+impl Rtc {
+    fn new(rom: &[u8]) -> Self {
+        let present = rom.windows(8).any(|w| w == b"SIIRTC_V");
+        // relógio inicial do sistema, UTC-3 (como o MBC3)
+        let secs = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs() as i64)
+            .unwrap_or(0)
+            - 3 * 3600;
+        let days = secs.div_euclid(86400);
+        let tod = secs.rem_euclid(86400);
+        // civil-from-days (Howard Hinnant)
+        let z = days + 719468;
+        let era = z.div_euclid(146097);
+        let doe = z.rem_euclid(146097);
+        let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+        let y = yoe + era * 400;
+        let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+        let mp = (5 * doy + 2) / 153;
+        let d = doy - (153 * mp + 2) / 5 + 1;
+        let m = if mp < 10 { mp + 3 } else { mp - 9 };
+        let year = if m <= 2 { y + 1 } else { y };
+        let dow = (days + 4).rem_euclid(7); // 1970-01-01 = quinta (4)
+        Self {
+            present,
+            data: 0,
+            direction: 0,
+            control: 0,
+            datetime: [
+                (year.rem_euclid(100)) as u8,
+                m as u8,
+                d as u8,
+                dow as u8,
+                (tod / 3600) as u8,
+                ((tod / 60) % 60) as u8,
+                (tod % 60) as u8,
+            ],
+            status: 0x02, // 24h
+            alarm: [0, 0],
+            cycle_acc: 0,
+            cs: false,
+            sck: false,
+            bits: 0,
+            bit_count: 0,
+            command: None,
+            out_bytes: Vec::new(),
+            in_bytes: Vec::new(),
+            sio_out: false,
+        }
+    }
+
+    fn tick(&mut self, cycles: u32) -> bool {
+        if !self.present {
+            return false;
+        }
+        self.cycle_acc += cycles;
+        let mut irq = false;
+        while self.cycle_acc >= CPU_HZ as u32 {
+            self.cycle_acc -= CPU_HZ as u32;
+            irq |= self.advance_second();
+        }
+        irq
+    }
+
+    fn advance_second(&mut self) -> bool {
+        let dt = &mut self.datetime;
+        dt[6] += 1;
+        if dt[6] >= 60 {
+            dt[6] = 0;
+            dt[5] += 1;
+            if dt[5] >= 60 {
+                dt[5] = 0;
+                dt[4] += 1;
+                if dt[4] >= 24 {
+                    dt[4] = 0;
+                    dt[3] = (dt[3] + 1) % 7;
+                    dt[2] += 1;
+                    let leap = dt[0] % 4 == 0;
+                    let dim = match dt[1] {
+                        2 => if leap { 29 } else { 28 },
+                        4 | 6 | 9 | 11 => 30,
+                        _ => 31,
+                    };
+                    if dt[2] > dim {
+                        dt[2] = 1;
+                        dt[1] += 1;
+                        if dt[1] > 12 {
+                            dt[1] = 1;
+                            dt[0] = (dt[0] + 1) % 100;
+                        }
+                    }
+                }
+            }
+        }
+        // alarme: status bit2 = IRQ enable; dispara no minuto certo, seg 0
+        self.status & 0x04 != 0
+            && self.datetime[6] == 0
+            && bcd(self.datetime[4]) == self.alarm[0]
+            && bcd(self.datetime[5]) == self.alarm[1]
+    }
+
+    fn read_reg(&self, addr: u32) -> Option<u16> {
+        if !self.present || self.control & 1 == 0 {
+            return None; // sem RTC ou leitura desabilitada: lê como ROM
+        }
+        Some(match addr & 0xFF {
+            0xC4 => {
+                let mut v = self.data & !0x2;
+                if self.sio_out {
+                    v |= 0x2;
+                }
+                v & 0xF
+            }
+            0xC6 => self.direction & 0xF,
+            0xC8 => self.control & 1,
+            _ => return None,
+        })
+    }
+
+    fn write_reg(&mut self, addr: u32, val: u16) {
+        if !self.present {
+            return;
+        }
+        match addr & 0xFF {
+            0xC4 => self.write_data(val & 0xF),
+            0xC6 => self.direction = val & 0xF,
+            0xC8 => self.control = val & 1,
+            _ => {}
+        }
+    }
+
+    fn write_data(&mut self, val: u16) {
+        let sck = val & 1 != 0;
+        let sio = val & 2 != 0;
+        let cs = val & 4 != 0;
+        self.data = val;
+        if cs && !self.cs {
+            // início de transferência
+            self.bits = 0;
+            self.bit_count = 0;
+            self.command = None;
+            self.out_bytes.clear();
+            self.in_bytes.clear();
+        }
+        if cs && sck && !self.sck {
+            // borda de subida do SCK com CS ativo: um bit
+            if self.command.is_none() {
+                if sio {
+                    self.bits |= 1 << self.bit_count;
+                }
+                self.bit_count += 1;
+                if self.bit_count == 8 {
+                    self.start_command(self.bits as u8);
+                }
+            } else if !self.out_bytes.is_empty() {
+                // leitura: apresenta o próximo bit no SIO
+                let total = self.bit_count as usize;
+                let byte = self.out_bytes[total / 8];
+                self.sio_out = (byte >> (total % 8)) & 1 != 0;
+                self.bit_count += 1;
+            } else {
+                // escrita: acumula bits LSB-first
+                if sio {
+                    self.bits |= 1 << (self.bit_count % 8);
+                }
+                self.bit_count += 1;
+                if self.bit_count % 8 == 0 {
+                    self.in_bytes.push(self.bits as u8);
+                    self.bits = 0;
+                    self.apply_write();
+                }
+            }
+        }
+        self.cs = cs;
+        self.sck = sck;
+    }
+
+    fn start_command(&mut self, cmd: u8) {
+        self.command = Some(cmd);
+        self.bits = 0;
+        self.bit_count = 0;
+        // comando: 0110 no nibble alto (LSB-first chega como 0x6x),
+        // registrador nos bits 3..1, bit0 = leitura
+        let reg = (cmd >> 1) & 7;
+        let read = cmd & 1 != 0;
+        if cmd & 0xF0 != 0x60 {
+            return;
+        }
+        match (reg, read) {
+            (0, _) => {
+                // reset: status volta a 24h, alarme limpo
+                self.status = 0x02;
+                self.alarm = [0, 0];
+            }
+            (1, true) => self.out_bytes = vec![self.status],
+            (2, true) => {
+                self.out_bytes = self.datetime.iter().map(|&v| bcd(v)).collect();
+            }
+            (3, true) => {
+                self.out_bytes = self.datetime[4..].iter().map(|&v| bcd(v)).collect();
+            }
+            (4, true) => self.out_bytes = self.alarm.to_vec(),
+            _ => {}
+        }
+    }
+
+    fn apply_write(&mut self) {
+        let Some(cmd) = self.command else { return };
+        if cmd & 0xF0 != 0x60 || cmd & 1 != 0 {
+            return;
+        }
+        let reg = (cmd >> 1) & 7;
+        match reg {
+            1 if !self.in_bytes.is_empty() => {
+                self.status = self.in_bytes[0] & 0x0E | 0x02; // força 24h
+            }
+            2 if self.in_bytes.len() >= 7 => {
+                for i in 0..7 {
+                    self.datetime[i] = unbcd(self.in_bytes[i]);
+                }
+                self.datetime[3] %= 7;
+            }
+            3 if self.in_bytes.len() >= 3 => {
+                for i in 0..3 {
+                    self.datetime[4 + i] = unbcd(self.in_bytes[i]);
+                }
+            }
+            4 if self.in_bytes.len() >= 2 => {
+                self.alarm = [self.in_bytes[0], self.in_bytes[1]];
+            }
+            _ => {}
+        }
+    }
+}
+
 pub struct Bus {
     rom: Vec<u8>,
     bios: Box<[u8; 0x4000]>,
@@ -83,6 +354,19 @@ pub struct Bus {
     key_state: u16,
     bg_ref: [[i32; 2]; 2],
     sound: Sound,
+    /// Ciclos de barramento (waitstates) acumulados no passo atual (task 18).
+    access_cycles: u32,
+    /// Ciclos gastos por DMA: a CPU fica parada (contenção básica).
+    dma_cycles: u32,
+    /// Último endereço acessado, pra distinguir acesso sequencial (S)
+    /// de não-sequencial (N) nos waitstates de ROM.
+    last_access: u32,
+    /// Prefetch do WAITCNT (bit 14): próximo endereço de opcode em ROM
+    /// que o buffer já buscou durante ciclos internos (0 = inválido).
+    prefetch_next: u32,
+    /// Cache de paleta já convertida pra RGB888 (task 09).
+    palette_cache: Box<[u32; 512]>,
+    rtc: Rtc,
 }
 
 impl Bus {
@@ -118,7 +402,14 @@ impl Bus {
             key_state: 0x03FF,
             bg_ref: [[0; 2]; 2],
             sound: Sound::new(),
+            access_cycles: 0,
+            dma_cycles: 0,
+            last_access: 0,
+            prefetch_next: 0,
+            palette_cache: Box::new([0; 512]),
+            rtc: Rtc::new(&[]),
         };
+        bus.rtc = Rtc::new(&bus.rom);
         bus.init_hle_bios();
         bus.reset_io();
         bus
@@ -181,7 +472,102 @@ impl Bus {
         self.io16(0x208) & 1 != 0 && (self.io16(0x200) & self.io16(0x202)) != 0
     }
 
+    /// Custo em ciclos de um acesso ao barramento (task 18).
+    /// Regiões internas: IWRAM/IO/OAM 1 ciclo; EWRAM 3 (16 bits) ou 6
+    /// (32 bits, barramento de 16); palette/VRAM 1, ou 2 em 32 bits.
+    /// ROM/SRAM seguem o WAITCNT (0x204): tabelas do GBATEK, com acesso
+    /// sequencial mais barato que o não-sequencial. O prefetch (bit 14)
+    /// é modelado em charge_fetch.
+    fn access_cost(&self, addr: u32, width: u32) -> u32 {
+        let waitcnt = self.io16(0x204) as u32;
+        let first = [4u32, 3, 2, 8];
+        match addr >> 24 {
+            0x02 => if width == 4 { 6 } else { 3 },
+            0x05 | 0x06 => if width == 4 { 2 } else { 1 },
+            0x08..=0x0D => {
+                let region = ((addr >> 24) - 0x08) / 2; // WS0/WS1/WS2
+                let (f_bits, s_bit, s_table): (u32, u32, [u32; 2]) = match region {
+                    0 => ((waitcnt >> 2) & 3, (waitcnt >> 4) & 1, [2, 1]),
+                    1 => ((waitcnt >> 5) & 3, (waitcnt >> 7) & 1, [4, 1]),
+                    _ => ((waitcnt >> 8) & 3, (waitcnt >> 10) & 1, [8, 1]),
+                };
+                let seq = addr == self.last_access.wrapping_add(width);
+                let half = if seq { s_table[s_bit as usize] } else { first[f_bits as usize] };
+                // ROM é barramento de 16 bits: 32 bits = dois acessos
+                if width == 4 { half + s_table[s_bit as usize] } else { half }
+            }
+            0x0E | 0x0F => first[(waitcnt & 3) as usize],
+            _ => 1,
+        }
+    }
+
+    #[inline]
+    fn charge(&mut self, addr: u32, width: u32) {
+        self.access_cycles += self.access_cost(addr, width);
+        self.last_access = addr;
+        // Acesso de dado em ROM ocupa o barramento e invalida o
+        // prefetch; acesso a outra região deixa o buffer encher.
+        if (0x08..=0x0D).contains(&(addr >> 24)) {
+            self.prefetch_next = 0;
+        }
+    }
+
+    /// Busca de opcode com prefetch do WAITCNT (bit 14). Modelo
+    /// pragmático: com prefetch ligado e executando de ROM, o buffer
+    /// busca o próximo opcode sequencial durante os ciclos internos
+    /// da instrução atual, então a busca sequencial seguinte custa
+    /// 1 ciclo. Branch (endereço fora da sequência) perde o buffer e
+    /// paga o custo normal; dado em ROM invalida (ver charge).
+    /// Com bit 14 = 0, comportamento idêntico ao anterior.
+    fn charge_fetch(&mut self, addr: u32, width: u32) {
+        let prefetch_on = self.io16(0x204) & (1 << 14) != 0;
+        if prefetch_on && (0x08..=0x0D).contains(&(addr >> 24)) {
+            if addr == self.prefetch_next && self.prefetch_next != 0 {
+                self.access_cycles += 1;
+            } else {
+                self.access_cycles += self.access_cost(addr, width);
+            }
+            self.prefetch_next = addr.wrapping_add(width);
+        } else {
+            self.access_cycles += self.access_cost(addr, width);
+            self.prefetch_next = 0;
+        }
+        self.last_access = addr;
+    }
+
+    pub fn fetch16(&mut self, addr: u32) -> u16 {
+        let addr = addr & !1;
+        self.charge_fetch(addr, 2);
+        self.read16_inner(addr)
+    }
+
+    pub fn fetch32(&mut self, addr: u32) -> u32 {
+        let addr = addr & !3;
+        self.charge_fetch(addr, 4);
+        self.read32_inner(addr)
+    }
+
+    fn refresh_palette_entry(&mut self, off: usize) {
+        let idx = (off & 0x3FE) / 2;
+        let v = u16::from_le_bytes([self.palette[idx * 2], self.palette[idx * 2 + 1]]) as u32;
+        let r = (v & 0x1F) * 255 / 31;
+        let g = ((v >> 5) & 0x1F) * 255 / 31;
+        let b = ((v >> 10) & 0x1F) * 255 / 31;
+        self.palette_cache[idx] = (r << 16) | (g << 8) | b;
+    }
+
+    pub(super) fn refresh_palette_cache(&mut self) {
+        for i in 0..512 {
+            self.refresh_palette_entry(i * 2);
+        }
+    }
+
     pub fn read8(&mut self, addr: u32) -> u8 {
+        self.charge(addr, 1);
+        self.read8_inner(addr)
+    }
+
+    fn read8_inner(&mut self, addr: u32) -> u8 {
         match addr >> 24 {
             0x00 => {
                 if addr < 0x4000 && self.current_pc < 0x4000 {
@@ -197,6 +583,11 @@ impl Bus {
             0x06 => self.vram[vram_offset(addr)],
             0x07 => self.oam[(addr as usize) & 0x3FF],
             0x08..=0x0D => {
+                if (0x0800_00C4..=0x0800_00C9).contains(&addr) {
+                    if let Some(v) = self.rtc.read_reg(addr & !1) {
+                        return (v >> ((addr & 1) * 8)) as u8;
+                    }
+                }
                 if self.save_kind == SaveKind::Eeprom && self.is_eeprom_addr(addr) {
                     self.eeprom_read.pop_front().unwrap_or(1)
                 } else {
@@ -211,6 +602,47 @@ impl Bus {
 
     pub fn read16(&mut self, addr: u32) -> u16 {
         let addr = addr & !1;
+        self.charge(addr, 2);
+        self.read16_inner(addr)
+    }
+
+    fn read16_inner(&mut self, addr: u32) -> u16 {
+        // Caminho rápido direto nas fatias (task 09), sem 2x read8.
+        match addr >> 24 {
+            0x02 => {
+                let o = (addr as usize) & 0x3_FFFE;
+                return u16::from_le_bytes([self.ewram[o], self.ewram[o + 1]]);
+            }
+            0x03 => {
+                let o = (addr as usize) & 0x7FFE;
+                return u16::from_le_bytes([self.iwram[o], self.iwram[o + 1]]);
+            }
+            0x05 => {
+                let o = (addr as usize) & 0x3FE;
+                return u16::from_le_bytes([self.palette[o], self.palette[o + 1]]);
+            }
+            0x06 => {
+                let o = vram_offset(addr) & !1;
+                return u16::from_le_bytes([self.vram[o], self.vram[o + 1]]);
+            }
+            0x07 => {
+                let o = (addr as usize) & 0x3FE;
+                return u16::from_le_bytes([self.oam[o], self.oam[o + 1]]);
+            }
+            0x08..=0x0C => {
+                if (0x0800_00C4..=0x0800_00C8).contains(&addr) {
+                    if let Some(v) = self.rtc.read_reg(addr) {
+                        return v;
+                    }
+                }
+                let o = (addr as usize) & 0x01FF_FFFE;
+                return match (self.rom.get(o), self.rom.get(o + 1)) {
+                    (Some(&a), Some(&b)) => u16::from_le_bytes([a, b]),
+                    _ => 0xFFFF,
+                };
+            }
+            _ => {}
+        }
         if (0x0D00_0000..0x0E00_0000).contains(&addr)
             && self.save_kind == SaveKind::Eeprom
             && self.is_eeprom_addr(addr)
@@ -218,25 +650,68 @@ impl Bus {
             return self.eeprom_read.pop_front().unwrap_or(1) as u16;
         }
         if addr >> 24 == 0x0E || addr >> 24 == 0x0F {
-            let b = self.read8(addr) as u16;
+            let b = self.read8_inner(addr) as u16;
             return b | (b << 8);
         }
-        u16::from_le_bytes([self.read8(addr), self.read8(addr + 1)])
+        u16::from_le_bytes([self.read8_inner(addr), self.read8_inner(addr + 1)])
     }
 
     pub fn read32(&mut self, addr: u32) -> u32 {
-        if addr >> 24 == 0x0E || addr >> 24 == 0x0F {
-            let b = self.read8(addr) as u32;
-            return b * 0x0101_0101;
-        }
         let addr = addr & !3;
-        let v = u32::from_le_bytes([
-            self.read8(addr),
-            self.read8(addr + 1),
-            self.read8(addr + 2),
-            self.read8(addr + 3),
-        ]);
-        v
+        self.charge(addr, 4);
+        self.read32_inner(addr)
+    }
+
+    fn read32_inner(&mut self, addr: u32) -> u32 {
+        match addr >> 24 {
+            0x02 => {
+                let o = (addr as usize) & 0x3_FFFC;
+                return u32::from_le_bytes(self.ewram[o..o + 4].try_into().unwrap());
+            }
+            0x03 => {
+                let o = (addr as usize) & 0x7FFC;
+                return u32::from_le_bytes(self.iwram[o..o + 4].try_into().unwrap());
+            }
+            0x05 => {
+                let o = (addr as usize) & 0x3FC;
+                return u32::from_le_bytes(self.palette[o..o + 4].try_into().unwrap());
+            }
+            0x06 => {
+                let o = vram_offset(addr) & !3;
+                return u32::from_le_bytes(self.vram[o..o + 4].try_into().unwrap());
+            }
+            0x07 => {
+                let o = (addr as usize) & 0x3FC;
+                return u32::from_le_bytes(self.oam[o..o + 4].try_into().unwrap());
+            }
+            0x08..=0x0D => {
+                if addr == 0x0800_00C4 {
+                    if let Some(v) = self.rtc.read_reg(addr) {
+                        let hi = self.rtc.read_reg(addr + 2).unwrap_or(0);
+                        return v as u32 | ((hi as u32) << 16);
+                    }
+                }
+                if self.save_kind == SaveKind::Eeprom && self.is_eeprom_addr(addr) {
+                    return self.eeprom_read.pop_front().unwrap_or(1) as u32;
+                }
+                let o = (addr as usize) & 0x01FF_FFFC;
+                if o + 4 <= self.rom.len() {
+                    return u32::from_le_bytes(self.rom[o..o + 4].try_into().unwrap());
+                }
+                return 0xFFFF_FFFF;
+            }
+            0x0E | 0x0F => {
+                let b = self.read8_inner(addr) as u32;
+                return b * 0x0101_0101;
+            }
+            _ => {}
+        }
+        u32::from_le_bytes([
+            self.read8_inner(addr),
+            self.read8_inner(addr + 1),
+            self.read8_inner(addr + 2),
+            self.read8_inner(addr + 3),
+        ])
     }
 
     fn read_io8(&mut self, off: usize) -> u8 {
@@ -249,8 +724,7 @@ impl Bus {
     }
 
     fn is_eeprom_addr(&self, addr: u32) -> bool {
-        let rom_end = 0x0800_0000 + self.rom.len() as u32;
-        addr >= rom_end.saturating_sub(0x100) || addr >= 0x0DFF_FF00
+        addr >> 24 == 0x0D && (self.rom.len() <= 0x0100_0000 || addr >= 0x0DFF_FF00)
     }
 
     fn read_backup(&mut self, off: usize) -> u8 {
@@ -272,6 +746,11 @@ impl Bus {
     }
 
     pub fn write8(&mut self, addr: u32, val: u8) {
+        self.charge(addr, 1);
+        self.write8_inner(addr, val);
+    }
+
+    fn write8_inner(&mut self, addr: u32, val: u8) {
         match addr >> 24 {
             0x02 => self.ewram[(addr as usize) & 0x3_FFFF] = val,
             0x03 => self.iwram[(addr as usize) & 0x7FFF] = val,
@@ -280,6 +759,7 @@ impl Bus {
                 let off = (addr as usize) & 0x3FE;
                 self.palette[off] = val;
                 self.palette[off + 1] = val;
+                self.refresh_palette_entry(off);
             }
             0x06 => {
                 let off = vram_offset(addr);
@@ -293,7 +773,9 @@ impl Bus {
             }
             0x07 => {}
             0x08..=0x0D => {
-                if self.save_kind == SaveKind::Eeprom && self.is_eeprom_addr(addr) {
+                if (0x0800_00C4..=0x0800_00C9).contains(&addr) && addr & 1 == 0 {
+                    self.rtc.write_reg(addr, val as u16);
+                } else if self.save_kind == SaveKind::Eeprom && self.is_eeprom_addr(addr) {
                     self.eeprom_write_bit(val & 1);
                 }
             }
@@ -303,6 +785,11 @@ impl Bus {
     }
 
     pub fn write16(&mut self, addr: u32, val: u16) {
+        self.charge(addr & !1, 2);
+        self.write16_inner(addr, val);
+    }
+
+    fn write16_inner(&mut self, addr: u32, val: u16) {
         if addr >> 24 == 0x0E || addr >> 24 == 0x0F {
             // SRAM/Flash: só um byte é escrito, o da posição do endereço
             self.write_backup((addr as usize) & 0xFFFF, (val >> ((addr & 1) * 8)) as u8);
@@ -316,11 +803,16 @@ impl Bus {
             self.eeprom_write_bit((val & 1) as u8);
             return;
         }
+        if (0x0800_00C4..=0x0800_00C8).contains(&addr) {
+            self.rtc.write_reg(addr, val);
+            return;
+        }
         match addr >> 24 {
             0x04 => self.write_io16((addr as usize) & 0x3FE, val),
             0x05 => {
                 let off = (addr as usize) & 0x3FE;
                 self.palette[off..off + 2].copy_from_slice(&val.to_le_bytes());
+                self.refresh_palette_entry(off);
             }
             0x06 => {
                 let off = vram_offset(addr) & !1;
@@ -332,13 +824,14 @@ impl Bus {
             }
             0x0E | 0x0F => self.write_backup((addr as usize) & 0xFFFF, (val >> ((addr & 1) * 8)) as u8),
             _ => {
-                self.write8(addr, val as u8);
-                self.write8(addr + 1, (val >> 8) as u8);
+                self.write8_inner(addr, val as u8);
+                self.write8_inner(addr + 1, (val >> 8) as u8);
             }
         }
     }
 
     pub fn write32(&mut self, addr: u32, val: u32) {
+        self.charge(addr & !3, 4);
         if addr >> 24 == 0x0E || addr >> 24 == 0x0F {
             self.write_backup((addr as usize) & 0xFFFF, (val >> ((addr & 3) * 8)) as u8);
             return;
@@ -351,12 +844,12 @@ impl Bus {
             }
             0x0E | 0x0F => self.write_backup((addr as usize) & 0xFFFF, (val >> ((addr & 3) * 8)) as u8),
             0x05 | 0x06 | 0x07 => {
-                self.write16(addr, val as u16);
-                self.write16(addr + 2, (val >> 16) as u16);
+                self.write16_inner(addr, val as u16);
+                self.write16_inner(addr + 2, (val >> 16) as u16);
             }
             _ => {
                 for (i, b) in val.to_le_bytes().iter().enumerate() {
-                    self.write8(addr + i as u32, *b);
+                    self.write8_inner(addr + i as u32, *b);
                 }
             }
         }
@@ -378,7 +871,7 @@ impl Bus {
                         0x90 => 3,
                         0x80 => 4,
                         0xA0 => 5,
-                        0xB0 => 6,
+                        0xB0 if self.save_kind == SaveKind::Flash128 => 6,
                         _ => 0,
                     };
                 }
@@ -430,44 +923,37 @@ impl Bus {
             return;
         }
         let cmd = (self.eeprom_bits[0] << 1) | self.eeprom_bits[1];
-        for addr_bits in [14usize, 6] {
-            if cmd == 0b11 && n == 2 + addr_bits + 1 {
-                let addr = self.eeprom_bits[2..2 + addr_bits]
-                    .iter()
-                    .fold(0usize, |a, &b| (a << 1) | b as usize);
-                self.eeprom_read.clear();
-                for _ in 0..4 {
-                    self.eeprom_read.push_back(0);
+        // O tamanho do DMA já distingue comandos curtos e longos.
+        // Nunca consumir os 9 primeiros bits de um comando de 17 bits.
+        let width = if self.save.len() == 512 { 6 } else { 14 };
+        self.finish_eeprom(cmd, n, width);
+    }
+
+    fn finish_eeprom(&mut self, cmd: u8, n: usize, width: usize) {
+        let expected = match cmd {
+            2 => width + 67,
+            3 => width + 3,
+            _ => { self.eeprom_bits.clear(); return; }
+        };
+        if n < expected { return; }
+        if n == expected && self.eeprom_bits[n - 1] == 0 {
+            let addr = self.eeprom_bits[2..2 + width].iter()
+                .fold(0usize, |a, &bit| (a << 1) | bit as usize);
+            let base = (addr * 8) % self.save.len();
+            let block = &mut self.save[base..base + 8];
+            self.eeprom_read.clear();
+            if cmd == 3 {
+                self.eeprom_read.extend([0; 4]);
+                for &byte in block.iter() {
+                    self.eeprom_read.extend((0..8).rev().map(|i| (byte >> i) & 1));
                 }
-                let base = (addr * 8) % self.save.len();
-                for i in 0..64 {
-                    let byte = self.save[base + i / 8];
-                    self.eeprom_read.push_back((byte >> (7 - (i % 8))) & 1);
+            } else {
+                for (byte,bits) in block.iter_mut().zip(self.eeprom_bits[2 + width..].chunks_exact(8)) {
+                    *byte = bits.iter().fold(0, |v, &bit| (v << 1) | bit);
                 }
-                self.eeprom_bits.clear();
-                return;
-            }
-            if cmd == 0b10 && n == 2 + addr_bits + 64 + 1 {
-                let addr = self.eeprom_bits[2..2 + addr_bits]
-                    .iter()
-                    .fold(0usize, |a, &b| (a << 1) | b as usize);
-                let base = (addr * 8) % self.save.len();
-                for i in 0..64 {
-                    let bit = self.eeprom_bits[2 + addr_bits + i];
-                    let byte = &mut self.save[base + i / 8];
-                    if bit == 1 {
-                        *byte |= 1 << (7 - (i % 8));
-                    } else {
-                        *byte &= !(1 << (7 - (i % 8)));
-                    }
-                }
-                self.eeprom_bits.clear();
-                return;
             }
         }
-        if n > 2 + 14 + 64 + 1 {
-            self.eeprom_bits.clear();
-        }
+        self.eeprom_bits.clear();
     }
 }
 
@@ -618,6 +1104,7 @@ impl Bus {
     }
 
     fn run_dma(&mut self, ch: usize) {
+        let cycles_before = self.access_cycles;
         let control = self.dma[ch].control;
         let dst_adj = (control >> 5) & 3;
         let src_adj = (control >> 7) & 3;
@@ -648,16 +1135,40 @@ impl Bus {
         };
         let mut src = self.dma[ch].internal_src;
         let mut dst = self.dma[ch].internal_dst;
+        // DMA3 transfere um bit por halfword. Só altere a capacidade
+        // após receber um comando válido, preservando saves antigos com padding.
+        let eeprom_dma = ch == 3 && !word && self.save_kind == SaveKind::Eeprom
+            && self.is_eeprom_addr(dst) && matches!(count, 9 | 17 | 73 | 81);
+        if eeprom_dma { self.eeprom_bits.clear(); }
         for _ in 0..count {
             if word || is_fifo {
                 let v = self.read32(src);
                 self.write32(dst, v);
             } else {
                 let v = self.read16(src);
-                self.write16(dst, v);
+                if eeprom_dma {
+                    self.eeprom_bits.push((v & 1) as u8);
+                } else {
+                    self.write16(dst, v);
+                }
             }
             src = src.wrapping_add(src_step as u32);
             dst = dst.wrapping_add(dst_step as u32);
+        }
+        if eeprom_dma {
+            let n = count as usize;
+            let cmd = self.eeprom_bits[0] * 2 + self.eeprom_bits[1];
+            let width = if matches!(count, 9 | 73) { 6 } else { 14 };
+            if self.eeprom_bits[n - 1] == 0 && matches!((cmd,count), (2,73|81) | (3,9|17)) {
+                if width == 14 {
+                    self.save.resize(8192, 0xff);
+                } else if self.save[512..].iter().all(|&byte| byte == 0xff) {
+                    self.save.truncate(512);
+                }
+                self.finish_eeprom(cmd, n, width);
+            } else {
+                self.eeprom_bits.clear();
+            }
         }
         self.dma[ch].internal_src = src;
         self.dma[ch].internal_dst = if dst_adj == 3 && !is_fifo {
@@ -680,9 +1191,18 @@ impl Bus {
                 self.dma[ch].count as u32
             };
         }
+        // Contenção: a CPU espera o DMA terminar (task 18). O custo sai
+        // dos acessos reais + 2 ciclos de setup por transferência.
+        let spent = self.access_cycles - cycles_before;
+        self.access_cycles = cycles_before;
+        self.dma_cycles += spent + 2;
     }
 
     fn step_timers(&mut self, cycles: u32) {
+        // Caminho rápido: nenhum timer ligado (task 09).
+        if self.timers.iter().all(|t| t.control & 0x80 == 0) {
+            return;
+        }
         let mut overflowed = [false; 4];
         for t in 0..4 {
             let control = self.timers[t].control;
@@ -952,6 +1472,17 @@ impl Cpu {
     }
 
     fn step(&mut self, bus: &mut Bus) -> u32 {
+        bus.access_cycles = 0;
+        let base = self.step_inner(bus);
+        // O custo base já inclui 1 ciclo de acesso típico; somamos só o
+        // excedente dos waitstates + o tempo em que o DMA ocupou o
+        // barramento. Instrução em IWRAM sem acesso externo: base puro.
+        let extra = bus.access_cycles.saturating_sub(1);
+        let dma = std::mem::take(&mut bus.dma_cycles);
+        base + extra + dma
+    }
+
+    fn step_inner(&mut self, bus: &mut Bus) -> u32 {
         bus.current_pc = self.regs[15];
         if bus.halted {
             if bus.irq_pending() || (bus.io16(0x200) & bus.io16(0x202)) != 0 {
@@ -1079,7 +1610,7 @@ impl Cpu {
         } else if pc < 0x4000 && pc >= 0x128 {
             bus.last_bios_word = 0xE25E_F004;
         }
-        let op = bus.read32(pc);
+        let op = bus.fetch32(pc);
         self.regs[15] = pc.wrapping_add(4);
         let cond = op >> 28;
         if cond == 0xF {
@@ -1575,7 +2106,7 @@ fn sub_with_flags(a: u32, b: u32) -> (u32, bool, bool) {
 impl Cpu {
     fn step_thumb(&mut self, bus: &mut Bus) -> u32 {
         let pc = self.regs[15];
-        let op = bus.read16(pc) as u32;
+        let op = bus.fetch16(pc) as u32;
         self.regs[15] = pc.wrapping_add(2);
         let hi = op >> 12;
         match hi {
@@ -2405,12 +2936,7 @@ fn huffman_decompress(bus: &mut Bus, src: u32) -> Vec<u8> {
 // ============================== PPU ==============================
 
 fn palette_color(bus: &Bus, index: usize) -> u32 {
-    let off = (index & 0x1FF) * 2;
-    let v = u16::from_le_bytes([bus.palette[off], bus.palette[off + 1]]) as u32;
-    let r = (v & 0x1F) * 255 / 31;
-    let g = ((v >> 5) & 0x1F) * 255 / 31;
-    let b = ((v >> 10) & 0x1F) * 255 / 31;
-    (r << 16) | (g << 8) | b
+    bus.palette_cache[index & 0x1FF]
 }
 
 fn blend_colors(a: u32, b: u32, eva: u32, evb: u32) -> u32 {
@@ -2462,9 +2988,10 @@ fn render_scanline(bus: &mut Bus, y: usize, fb: &mut [u32]) {
     }
     // camadas por pixel: [topo, segundo] pra blending
     let backdrop = palette_color(bus, 0);
-    let mut layers: [[Pixel; 2]; WIDTH] = [[
+    let mut layers: [[Pixel; 3]; WIDTH] = [[
         Pixel { color: backdrop, priority: 4, layer: 5, semi_transparent: false },
         Pixel { color: backdrop, priority: 5, layer: 5, semi_transparent: false },
+        Pixel { color: backdrop, priority: 6, layer: 5, semi_transparent: false },
     ]; WIDTH];
 
     let win0 = dispcnt & 0x2000 != 0;
@@ -2495,12 +3022,16 @@ fn render_scanline(bus: &mut Bus, y: usize, fb: &mut [u32]) {
     let obj_mosaic_h = ((mosaic >> 8) & 0xF) as usize + 1;
     let obj_mosaic_v = ((mosaic >> 12) & 0xF) as usize + 1;
 
-    let mut put_pixel = |layers: &mut [[Pixel; 2]; WIDTH], x: usize, p: Pixel| {
+    let mut put_pixel = |layers: &mut [[Pixel; 3]; WIDTH], x: usize, p: Pixel| {
         if p.in_front_of(layers[x][0]) {
+            layers[x][2] = layers[x][1];
             layers[x][1] = layers[x][0];
             layers[x][0] = p;
         } else if p.in_front_of(layers[x][1]) {
+            layers[x][2] = layers[x][1];
             layers[x][1] = p;
+        } else if p.in_front_of(layers[x][2]) {
+            layers[x][2] = p;
         }
     };
 
@@ -2586,18 +3117,16 @@ fn render_scanline(bus: &mut Bus, y: usize, fb: &mut [u32]) {
             }
             ctrl_bits & (1 << p.layer) != 0
         };
-        let top = if visible(&layers[x][0]) {
-            layers[x][0]
-        } else if visible(&layers[x][1]) {
-            layers[x][1]
-        } else {
-            Pixel { color: backdrop, priority: 4, layer: 5, semi_transparent: false }
-        };
-        let second = if visible(&layers[x][0]) && visible(&layers[x][1]) {
-            layers[x][1]
-        } else {
-            Pixel { color: backdrop, priority: 5, layer: 5, semi_transparent: false }
-        };
+        // Topo e segundo visíveis conforme a janela (task 19): com 3
+        // camadas guardadas, esconder o topo não perde o segundo pro
+        // blending (antes caía direto no backdrop).
+        let mut vis = layers[x].iter().filter(|p| visible(p));
+        let top = vis.next().copied().unwrap_or(Pixel {
+            color: backdrop, priority: 4, layer: 5, semi_transparent: false,
+        });
+        let second = vis.next().copied().unwrap_or(Pixel {
+            color: backdrop, priority: 5, layer: 5, semi_transparent: false,
+        });
         let blend_enabled = ctrl_bits & 0x20 != 0;
         let top_is_target1 = bldcnt & (1 << top.layer) != 0;
         let second_is_target2 = bldcnt & (0x100 << second.layer) != 0;
@@ -2778,13 +3307,18 @@ fn render_obj_scanline(
     dispcnt: u16,
     mosaic_h: usize,
     mosaic_v: usize,
-    layers: &mut [[Pixel; 2]; WIDTH],
+    layers: &mut [[Pixel; 3]; WIDTH],
     obj_window_mask: &mut [bool; WIDTH],
-    put_pixel: &mut dyn FnMut(&mut [[Pixel; 2]; WIDTH], usize, Pixel),
+    put_pixel: &mut dyn FnMut(&mut [[Pixel; 3]; WIDTH], usize, Pixel),
 ) {
     let one_dim = dispcnt & 0x0040 != 0;
     let mode = dispcnt & 7;
     let obj_base = if mode >= 3 { 0x1_4000 } else { 0x1_0000 };
+    // Limite de OBJ por scanline (task 19): o hardware tem ~1210 ciclos
+    // de avaliação por linha (menos no HBlank forçado, bit 5 do DISPCNT);
+    // cada coluna de sprite custa 1 ciclo, afim custa 2. Estourou o
+    // orçamento, os sprites seguintes somem naquela linha.
+    let mut obj_budget: i32 = if dispcnt & 0x0020 != 0 { 954 } else { 1210 };
     for i in 0..128usize {
         let off = i * 8;
         let attr0 = u16::from_le_bytes([bus.oam[off], bus.oam[off + 1]]);
@@ -2824,6 +3358,10 @@ fn render_obj_scanline(
         } as i32;
         if sample_y < obj_y || sample_y >= obj_y + bh as i32 {
             continue;
+        }
+        obj_budget -= bw as i32 * if affine { 2 } else { 1 };
+        if obj_budget < 0 {
+            break;
         }
         let priority = ((attr2 >> 10) & 3) as u8;
         let palette = (attr2 >> 12) as usize;
@@ -2924,9 +3462,30 @@ fn render_obj_scanline(
 }
 
 // ============================== ÁUDIO (PSG + DirectSound) ==============================
+//
+// PSG fiel (v0.7.0): comportamento portado do core Kotlin corrigido
+// (GbaAudioEngine.kt) e do APU GB deste projeto (src/apu.rs), mas
+// orientado a ciclos de CPU do GBA (16,777216 MHz = 4x o clock do GB,
+// então os períodos em ciclos são 4x os T-cycles do GB):
+// - frame sequencer de 512 Hz: length 256 Hz, sweep 128 Hz, envelope 64 Hz
+// - envelope (volume inicial, direção, período), length counters com
+//   quirk de extra clock em passo ímpar, sweep com shadow register,
+//   overflow e quirk do negate, duty 12,5/25/50/75%
+// - canal wave com DAC, volume 0/25/50/75(force)/100%, dois bancos de
+//   wave RAM (32 ou 64 amostras)
+// - ruído com LFSR 15/7 bits e clock real pelo divisor/shift
+// DirectSound FIFO/timer/DMA continua como estava.
+
+const PSG_DUTY: [[u8; 8]; 4] = [
+    [0, 0, 0, 0, 0, 0, 0, 1],
+    [1, 0, 0, 0, 0, 0, 0, 1],
+    [1, 0, 0, 0, 0, 1, 1, 1],
+    [0, 1, 1, 1, 1, 1, 1, 0],
+];
 
 struct Sound {
-    // PSG simplificado: 2 quadradas, wave, noise (mesma família do GB)
+    // Canal 1 (quadrada + sweep) e 2 (quadrada). Os campos ch*_vol são o
+    // volume corrente do envelope; ch*_phase é o timer de duty em ciclos.
     ch1_freq: u32,
     ch1_phase: u32,
     ch1_vol: i32,
@@ -2939,17 +3498,40 @@ struct Sound {
     ch2_duty: u32,
     ch2_len: u32,
     ch2_enabled: bool,
+    // Canal 3 (wave). ch3_phase é o timer de amostra em ciclos.
+    ch3_freq: u32,
     ch3_phase: u32,
     ch3_len: u32,
     ch3_enabled: bool,
+    ch3_pos: u32,
+    // Canal 4 (ruído). ch4_phase é o timer do LFSR em ciclos.
     ch4_lfsr: u16,
     ch4_phase: u32,
     ch4_vol: i32,
     ch4_len: u32,
     ch4_enabled: bool,
     wave_ram: [u8; 16],
+    wave_ram_b: [u8; 16],
     ds_current: [i8; 2],
     sample_acc: u32,
+    // Estado interno do PSG (extensão do savestate, ver state.rs)
+    dac_on: [bool; 4],
+    len_enable: [bool; 4],
+    env_timer: [u32; 4],
+    duty_pos: [u32; 2],
+    sweep_timer: u32,
+    sweep_shadow: u32,
+    sweep_enabled: bool,
+    sweep_negate_used: bool,
+    frame_seq_timer: u32,
+    frame_seq_step: u32,
+    master_on: bool,
+    // Registradores relidos no trigger/clock sem acesso a io:
+    // envelope H dos canais 1/2/4, sweep, SOUND3CNT_L e SOUND4CNT_H.
+    pending_env: [u16; 4],
+    pending_sweep: u16,
+    pending_wave: u16,
+    pending_noise: u16,
 }
 
 impl Sound {
@@ -2964,74 +3546,265 @@ impl Sound {
         Self {
             ch1_freq: 0, ch1_phase: 0, ch1_vol: 0, ch1_duty: 2, ch1_len: 0, ch1_enabled: false,
             ch2_freq: 0, ch2_phase: 0, ch2_vol: 0, ch2_duty: 2, ch2_len: 0, ch2_enabled: false,
-            ch3_phase: 0, ch3_len: 0, ch3_enabled: false,
+            ch3_freq: 0, ch3_phase: 0, ch3_len: 0, ch3_enabled: false, ch3_pos: 0,
             ch4_lfsr: 0x7FFF, ch4_phase: 0, ch4_vol: 0, ch4_len: 0, ch4_enabled: false,
             wave_ram: [0; 16],
+            wave_ram_b: [0; 16],
             ds_current: [0; 2],
             sample_acc: 0,
+            dac_on: [false; 4],
+            len_enable: [false; 4],
+            env_timer: [0; 4],
+            duty_pos: [0; 2],
+            sweep_timer: 0,
+            sweep_shadow: 0,
+            sweep_enabled: false,
+            sweep_negate_used: false,
+            frame_seq_timer: 0,
+            frame_seq_step: 0,
+            master_on: false,
+            pending_env: [0; 4],
+            pending_sweep: 0,
+            pending_wave: 0,
+            pending_noise: 0,
         }
     }
 
     fn read(&self, off: usize, io: &[u8; 0x400]) -> u8 {
-        match off {
-            0x090..=0x09F => self.wave_ram[(off - 0x090) & 0xF],
-            _ => io[off],
+        // Máscaras de leitura GBATEK: a maioria dos registradores PSG é
+        // write-only; SOUNDCNT_X devolve master + status dos canais.
+        let v = u16::from_le_bytes([io[off & !1], io[(off & !1) + 1]]);
+        let masked: u16 = match off & !1 {
+            0x060 => v & 0x007F,                    // sweep
+            0x062 | 0x068 => v & 0x00C0,            // só duty
+            0x064 | 0x06C | 0x074 => v & 0x4000,    // só length enable
+            0x070 => v & 0x00E0,                    // banco/modo/DAC wave
+            0x072 => v & 0xE000,                    // volume wave
+            0x078 => 0,
+            0x07C => v & 0x00FF,                    // divisor/shift/largura ruído
+            0x084 => {
+                (v & 0x0080)
+                    | self.ch1_enabled as u16
+                    | (self.ch2_enabled as u16) << 1
+                    | (self.ch3_enabled as u16) << 2
+                    | (self.ch4_enabled as u16) << 3
+            }
+            0x090..=0x09E => {
+                let i = (off - 0x090) & 0xF;
+                return self.cpu_wave_bank(io)[i];
+            }
+            _ => v,
+        };
+        if off & 1 == 0 {
+            masked as u8
+        } else {
+            (masked >> 8) as u8
         }
+    }
+
+    /// Banco da wave RAM acessível pela CPU: em modo dois bancos é o
+    /// banco que NÃO está tocando; em modo um banco, o selecionado.
+    fn cpu_wave_bank<'a>(&'a self, io: &[u8; 0x400]) -> &'a [u8; 16] {
+        let cnt_l = io[0x070];
+        let bank = (cnt_l >> 5) & 1;
+        let two_banks = cnt_l & 0x40 != 0;
+        let cpu_bank = if two_banks { bank ^ 1 } else { bank };
+        if cpu_bank == 0 {
+            &self.wave_ram
+        } else {
+            &self.wave_ram_b
+        }
+    }
+
+    fn cpu_wave_bank_mut(&mut self, bank: u8, two_banks: bool) -> &mut [u8; 16] {
+        let cpu_bank = if two_banks { bank ^ 1 } else { bank };
+        if cpu_bank == 0 {
+            &mut self.wave_ram
+        } else {
+            &mut self.wave_ram_b
+        }
+    }
+
+    /// Ligar o length num passo ímpar do frame sequencer (o próximo
+    /// passo não clocka length) clocka o length na hora — quirk do
+    /// hardware, igual ao APU GB (task 21).
+    fn set_len_enable(&mut self, ch: usize, enable: bool, trigger: bool) {
+        if enable && !self.len_enable[ch] && self.frame_seq_step % 2 == 1 {
+            let (len, enabled) = match ch {
+                0 => (&mut self.ch1_len, &mut self.ch1_enabled),
+                1 => (&mut self.ch2_len, &mut self.ch2_enabled),
+                2 => (&mut self.ch3_len, &mut self.ch3_enabled),
+                _ => (&mut self.ch4_len, &mut self.ch4_enabled),
+            };
+            if *len > 0 {
+                *len -= 1;
+                if *len == 0 && !trigger {
+                    *enabled = false;
+                }
+            }
+        }
+        self.len_enable[ch] = enable;
+    }
+
+    fn trigger_square(&mut self, ch: usize, env: u16) {
+        let (enabled, len, vol, phase, freq) = if ch == 0 {
+            (
+                &mut self.ch1_enabled, &mut self.ch1_len, &mut self.ch1_vol,
+                &mut self.ch1_phase, self.ch1_freq,
+            )
+        } else {
+            (
+                &mut self.ch2_enabled, &mut self.ch2_len, &mut self.ch2_vol,
+                &mut self.ch2_phase, self.ch2_freq,
+            )
+        };
+        *enabled = self.dac_on[ch];
+        if *len == 0 {
+            *len = if self.len_enable[ch] && self.frame_seq_step % 2 == 1 {
+                63
+            } else {
+                64
+            };
+        }
+        *phase = (2048 - freq) * 16;
+        *vol = (env >> 12) as i32 & 0xF;
+        self.env_timer[ch] = ((env >> 8) & 7).max(1) as u32;
+        if ch == 0 {
+            // Sweep: shadow = freq, timer = período, cálculo imediato se
+            // shift != 0 (pode desligar por overflow já no trigger).
+            // O registrador de sweep é lido de novo no clock; aqui só
+            // preparamos o estado com o valor guardado em sweep_shadow.
+            self.sweep_shadow = self.ch1_freq;
+            self.sweep_negate_used = false;
+        }
+    }
+
+    fn sweep_calc(&mut self, sweep: u16) -> u32 {
+        let shift = sweep & 7;
+        let delta = self.sweep_shadow >> shift;
+        let new_freq = if sweep & 0x0008 != 0 {
+            self.sweep_negate_used = true;
+            self.sweep_shadow.wrapping_sub(delta)
+        } else {
+            self.sweep_shadow.wrapping_add(delta)
+        };
+        if new_freq > 2047 {
+            self.ch1_enabled = false;
+        }
+        new_freq
     }
 
     fn write(&mut self, off: usize, val: u16, fifo: &mut [VecDeque<i8>; 2]) {
         match off {
+            0x060 => {
+                // SOUND1CNT_L: sweep. Limpar o negate depois de ele ter
+                // sido usado desliga o canal 1 (quirk do hardware).
+                if val & 0x0008 == 0 && self.sweep_negate_used {
+                    self.ch1_enabled = false;
+                }
+            }
             0x062 => {
-                // SOUND1CNT_H: duty/len/envelope
+                // SOUND1CNT_H: duty/length/envelope. DAC liga se volume
+                // inicial ou direção do envelope estiverem setados.
                 self.ch1_duty = (val >> 6) as u32 & 3;
                 self.ch1_len = 64 - (val & 0x3F) as u32;
-                self.ch1_vol = (val >> 12) as i32 & 0xF;
+                self.dac_on[0] = val & 0xF800 != 0;
+                if !self.dac_on[0] {
+                    self.ch1_enabled = false;
+                }
             }
             0x064 => {
+                // SOUND1CNT_X: frequência/trigger/length enable
                 self.ch1_freq = val as u32 & 0x7FF;
-                if val & 0x8000 != 0 {
-                    self.ch1_enabled = true;
-                    if self.ch1_len == 0 {
-                        self.ch1_len = 64;
+                let trigger = val & 0x8000 != 0;
+                self.set_len_enable(0, val & 0x4000 != 0, trigger);
+                if trigger {
+                    // envelope vem do registrador H, guardado pelo chamador
+                    // em io; aqui usamos o volume inicial via env_timer —
+                    // ver write_env abaixo.
+                    self.trigger_square(0, self.pending_env[0]);
+                    let sweep = self.pending_sweep;
+                    self.sweep_timer = ((sweep >> 4) & 7).max(1) as u32;
+                    self.sweep_enabled = (sweep >> 4) & 7 != 0 || sweep & 7 != 0;
+                    if sweep & 7 != 0 {
+                        self.sweep_calc(sweep);
                     }
                 }
             }
             0x068 => {
                 self.ch2_duty = (val >> 6) as u32 & 3;
                 self.ch2_len = 64 - (val & 0x3F) as u32;
-                self.ch2_vol = (val >> 12) as i32 & 0xF;
+                self.dac_on[1] = val & 0xF800 != 0;
+                if !self.dac_on[1] {
+                    self.ch2_enabled = false;
+                }
             }
             0x06C => {
                 self.ch2_freq = val as u32 & 0x7FF;
-                if val & 0x8000 != 0 {
-                    self.ch2_enabled = true;
-                    if self.ch2_len == 0 {
-                        self.ch2_len = 64;
-                    }
+                let trigger = val & 0x8000 != 0;
+                self.set_len_enable(1, val & 0x4000 != 0, trigger);
+                if trigger {
+                    self.trigger_square(1, self.pending_env[1]);
+                }
+            }
+            0x070 => {
+                // SOUND3CNT_L: DAC wave (bit7), modo dois bancos (bit6),
+                // banco (bit5) — banco/modo lidos de io na hora do uso.
+                self.dac_on[2] = val & 0x0080 != 0;
+                if !self.dac_on[2] {
+                    self.ch3_enabled = false;
                 }
             }
             0x072 => {
+                // SOUND3CNT_H: length (byte baixo) + volume (bits 13-15)
                 self.ch3_len = 256 - (val & 0xFF) as u32;
             }
             0x074 => {
-                if val & 0x8000 != 0 {
-                    self.ch3_enabled = true;
+                self.ch3_freq = val as u32 & 0x7FF;
+                let trigger = val & 0x8000 != 0;
+                self.set_len_enable(2, val & 0x4000 != 0, trigger);
+                if trigger {
+                    self.ch3_enabled = self.dac_on[2];
                     if self.ch3_len == 0 {
-                        self.ch3_len = 256;
+                        self.ch3_len = if self.len_enable[2]
+                            && self.frame_seq_step % 2 == 1
+                        {
+                            255
+                        } else {
+                            256
+                        };
                     }
+                    self.ch3_phase = (2048 - self.ch3_freq) * 8;
+                    self.ch3_pos = 0;
                 }
             }
             0x078 => {
+                // SOUND4CNT_L: length/envelope do ruído
                 self.ch4_len = 64 - (val & 0x3F) as u32;
-                self.ch4_vol = (val >> 12) as i32 & 0xF;
+                self.dac_on[3] = val & 0xF800 != 0;
+                if !self.dac_on[3] {
+                    self.ch4_enabled = false;
+                }
             }
             0x07C => {
-                if val & 0x8000 != 0 {
-                    self.ch4_enabled = true;
-                    self.ch4_lfsr = 0x7FFF;
+                // SOUND4CNT_H: divisor/shift/largura + trigger/length
+                let trigger = val & 0x8000 != 0;
+                self.set_len_enable(3, val & 0x4000 != 0, trigger);
+                if trigger {
+                    self.ch4_enabled = self.dac_on[3];
                     if self.ch4_len == 0 {
-                        self.ch4_len = 64;
+                        self.ch4_len = if self.len_enable[3]
+                            && self.frame_seq_step % 2 == 1
+                        {
+                            63
+                        } else {
+                            64
+                        };
                     }
+                    self.ch4_phase = Self::noise_period(val);
+                    self.ch4_lfsr = 0x7FFF;
+                    self.ch4_vol = (self.pending_env[3] >> 12) as i32 & 0xF;
+                    self.env_timer[3] = ((self.pending_env[3] >> 8) & 7).max(1) as u32;
                 }
             }
             0x082 => {
@@ -3043,61 +3816,240 @@ impl Sound {
                     fifo[1].clear();
                 }
             }
+            0x084 => {
+                // SOUNDCNT_X: master on/off. Desligar apaga os canais PSG
+                // e reseta o frame sequencer (DirectSound também para,
+                // pois sample() devolve silêncio sem master).
+                let on = val & 0x0080 != 0;
+                if on && !self.master_on {
+                    self.frame_seq_step = 0;
+                    self.frame_seq_timer = 0;
+                }
+                if !on {
+                    self.ch1_enabled = false;
+                    self.ch2_enabled = false;
+                    self.ch3_enabled = false;
+                    self.ch4_enabled = false;
+                }
+                self.master_on = on;
+            }
             0x090..=0x09E => {
+                // Wave RAM: banco acessível pela CPU depende de
+                // SOUND3CNT_L, que o chamador já gravou em io — mas aqui
+                // não temos io; o banco corrente vem de pending_wave.
                 let i = (off - 0x090) & 0xF;
-                self.wave_ram[i] = val as u8;
+                let bank = self.pending_wave;
+                let ram = self.cpu_wave_bank_mut(
+                    (bank >> 5) as u8 & 1,
+                    bank & 0x40 != 0,
+                );
+                ram[i] = val as u8;
                 if i + 1 < 16 {
-                    self.wave_ram[i + 1] = (val >> 8) as u8;
+                    ram[i + 1] = (val >> 8) as u8;
                 }
             }
-            0x0A0 => {
+            0x0A0 | 0x0A2 => {
                 for b in val.to_le_bytes() {
                     fifo[0].push_back(b as i8);
                 }
             }
-            0x0A2 => {
-                for b in val.to_le_bytes() {
-                    fifo[0].push_back(b as i8);
-                }
-            }
-            0x0A4 => {
-                for b in val.to_le_bytes() {
-                    fifo[1].push_back(b as i8);
-                }
-            }
-            0x0A6 => {
+            0x0A4 | 0x0A6 => {
                 for b in val.to_le_bytes() {
                     fifo[1].push_back(b as i8);
                 }
             }
             _ => {}
         }
+        // Guarda registradores que o trigger/clock precisam reler sem io.
+        match off {
+            0x060 => self.pending_sweep = val,
+            0x062 => self.pending_env[0] = val,
+            0x068 => self.pending_env[1] = val,
+            0x070 => self.pending_wave = val,
+            0x078 => self.pending_env[3] = val,
+            0x07C => self.pending_noise = val,
+            _ => {}
+        }
     }
 
-    fn tick_lengths(&mut self) {
-        // chamado a 256 Hz aprox (2x por frame)
-        if self.ch1_len > 0 {
-            self.ch1_len -= 1;
-            if self.ch1_len == 0 {
-                self.ch1_enabled = false;
+    fn noise_period(cnt: u16) -> u32 {
+        let divisor = [8u32, 16, 32, 48, 64, 80, 96, 112][(cnt & 7) as usize];
+        // GB: divisor << shift T-cycles; GBA roda a 4x esse clock.
+        (divisor << ((cnt >> 4) & 0xF)) * 4
+    }
+
+    fn clock_length(&mut self) {
+        macro_rules! len {
+            ($ch:expr, $len:ident, $enabled:ident) => {
+                if self.len_enable[$ch] && self.$len > 0 {
+                    self.$len -= 1;
+                    if self.$len == 0 {
+                        self.$enabled = false;
+                    }
+                }
+            };
+        }
+        len!(0, ch1_len, ch1_enabled);
+        len!(1, ch2_len, ch2_enabled);
+        len!(2, ch3_len, ch3_enabled);
+        len!(3, ch4_len, ch4_enabled);
+    }
+
+    fn clock_sweep(&mut self) {
+        if !self.sweep_enabled {
+            return;
+        }
+        if self.sweep_timer > 0 {
+            self.sweep_timer -= 1;
+        }
+        if self.sweep_timer == 0 {
+            let sweep = self.pending_sweep;
+            let period = (sweep >> 4) & 7;
+            self.sweep_timer = period.max(1) as u32;
+            if period != 0 && sweep & 7 != 0 {
+                let new_freq = self.sweep_calc(sweep);
+                if new_freq <= 2047 {
+                    self.sweep_shadow = new_freq;
+                    self.ch1_freq = new_freq;
+                    self.sweep_calc(sweep); // 2º cálculo só checa overflow
+                }
             }
         }
-        if self.ch2_len > 0 {
-            self.ch2_len -= 1;
-            if self.ch2_len == 0 {
-                self.ch2_enabled = false;
+    }
+
+    fn clock_envelope(&mut self) {
+        fn env(volume: &mut i32, timer: &mut u32, reg: u16) {
+            let period = (reg >> 8) & 7;
+            if period == 0 {
+                return;
+            }
+            if *timer > 0 {
+                *timer -= 1;
+            }
+            if *timer == 0 {
+                *timer = period as u32;
+                if reg & 0x0800 != 0 {
+                    if *volume < 15 {
+                        *volume += 1;
+                    }
+                } else if *volume > 0 {
+                    *volume -= 1;
+                }
             }
         }
-        if self.ch3_len > 0 {
-            self.ch3_len -= 1;
-            if self.ch3_len == 0 {
-                self.ch3_enabled = false;
+        let (e1, e2, e4) = (self.pending_env[0], self.pending_env[1], self.pending_env[3]);
+        env(&mut self.ch1_vol, &mut self.env_timer[0], e1);
+        env(&mut self.ch2_vol, &mut self.env_timer[1], e2);
+        env(&mut self.ch4_vol, &mut self.env_timer[3], e4);
+    }
+
+    /// Avança `cycles` ciclos de CPU gerando amostras estéreo em `out`.
+    /// Orientado a eventos: pula pro próximo vencimento (frame
+    /// sequencer, timer de canal ou próxima amostra), igual ao APU GB.
+    #[inline]
+    fn tick(&mut self, cycles: u32, io: &[u8; 0x400], out: &mut Vec<i16>) {
+        // Caminho rápido: sem master, só silêncio (contagem fracionária
+        // continua exata via samples_due).
+        if !self.master_on {
+            for _ in 0..self.samples_due(cycles) {
+                out.push(0);
+                out.push(0);
             }
+            return;
         }
-        if self.ch4_len > 0 {
-            self.ch4_len -= 1;
-            if self.ch4_len == 0 {
-                self.ch4_enabled = false;
+        // Master ligado mas nenhum canal PSG ativo: avança o frame
+        // sequencer em bloco e repete a amostra (DirectSound constante).
+        if !self.ch1_enabled && !self.ch2_enabled && !self.ch3_enabled && !self.ch4_enabled {
+            let total = self.frame_seq_timer + cycles;
+            let steps = total / 32768;
+            self.frame_seq_timer = total % 32768;
+            self.frame_seq_step = (self.frame_seq_step + steps) % 8;
+            let (l, r) = self.sample(io);
+            for _ in 0..self.samples_due(cycles) {
+                out.push(l);
+                out.push(r);
+            }
+            return;
+        }
+        let mut remaining = cycles;
+        while remaining > 0 {
+            let mut chunk = remaining;
+            if self.master_on {
+                chunk = chunk.min(32768 - self.frame_seq_timer);
+                for timer in [
+                    self.ch1_phase, self.ch2_phase,
+                    self.ch3_phase, self.ch4_phase,
+                ] {
+                    if timer > 0 {
+                        chunk = chunk.min(timer);
+                    }
+                }
+            }
+            let to_sample =
+                ((CPU_HZ as u32 - self.sample_acc) as u64).div_ceil(SAMPLE_RATE) as u32;
+            chunk = chunk.min(to_sample.max(1));
+            remaining -= chunk;
+
+            if self.master_on {
+                self.frame_seq_timer += chunk;
+                if self.frame_seq_timer >= 32768 {
+                    self.frame_seq_timer = 0;
+                    match self.frame_seq_step {
+                        0 | 4 => self.clock_length(),
+                        2 | 6 => {
+                            self.clock_length();
+                            self.clock_sweep();
+                        }
+                        7 => self.clock_envelope(),
+                        _ => {}
+                    }
+                    self.frame_seq_step = (self.frame_seq_step + 1) % 8;
+                }
+                // Quadradas: passo de duty a cada (2048-freq)*16 ciclos
+                // (freq = 131072/(2048-freq) Hz).
+                if self.ch1_phase > 0 {
+                    self.ch1_phase -= chunk.min(self.ch1_phase);
+                    if self.ch1_phase == 0 {
+                        self.ch1_phase = (2048 - self.ch1_freq) * 16;
+                        self.duty_pos[0] = (self.duty_pos[0] + 1) % 8;
+                    }
+                }
+                if self.ch2_phase > 0 {
+                    self.ch2_phase -= chunk.min(self.ch2_phase);
+                    if self.ch2_phase == 0 {
+                        self.ch2_phase = (2048 - self.ch2_freq) * 16;
+                        self.duty_pos[1] = (self.duty_pos[1] + 1) % 8;
+                    }
+                }
+                // Wave: amostra a cada (2048-freq)*8 ciclos.
+                if self.ch3_phase > 0 {
+                    self.ch3_phase -= chunk.min(self.ch3_phase);
+                    if self.ch3_phase == 0 {
+                        self.ch3_phase = (2048 - self.ch3_freq) * 8;
+                        let two_banks = self.pending_wave & 0x40 != 0;
+                        let total = if two_banks { 64 } else { 32 };
+                        self.ch3_pos = (self.ch3_pos + 1) % total;
+                    }
+                }
+                // Ruído: LFSR no clock do divisor/shift.
+                if self.ch4_phase > 0 {
+                    self.ch4_phase -= chunk.min(self.ch4_phase);
+                    if self.ch4_phase == 0 {
+                        self.ch4_phase = Self::noise_period(self.pending_noise);
+                        let bit = (self.ch4_lfsr & 1) ^ ((self.ch4_lfsr >> 1) & 1);
+                        self.ch4_lfsr = (self.ch4_lfsr >> 1) | (bit << 14);
+                        if self.pending_noise & 0x0008 != 0 {
+                            self.ch4_lfsr = (self.ch4_lfsr & !0x40) | (bit << 6);
+                        }
+                    }
+                }
+            }
+            self.sample_acc += chunk * SAMPLE_RATE as u32;
+            if self.sample_acc >= CPU_HZ as u32 {
+                self.sample_acc -= CPU_HZ as u32;
+                let (l, r) = self.sample(io);
+                out.push(l);
+                out.push(r);
             }
         }
     }
@@ -3105,27 +4057,14 @@ impl Sound {
     fn sample(&mut self, io: &[u8; 0x400]) -> (i16, i16) {
         let sndcnt_l = u16::from_le_bytes([io[0x080], io[0x081]]);
         let sndcnt_h = u16::from_le_bytes([io[0x082], io[0x083]]);
-        let sndcnt_x = u16::from_le_bytes([io[0x084], io[0x085]]);
-        if sndcnt_x & 0x0080 == 0 {
+        if !self.master_on {
             return (0, 0);
         }
-        let duty_table = [0b0000_0001u8, 0b1000_0001, 0b1000_0111, 0b0111_1110];
-        let mut psg = [0i32; 2]; // L, R
         let master_l = ((sndcnt_l >> 4) & 7) as i32 + 1;
         let master_r = (sndcnt_l & 7) as i32 + 1;
-        let pan = |psg: &mut [i32; 2], ch: usize, v: i32| {
-            if sndcnt_l & (0x1000 << ch) != 0 {
-                psg[1] += v; // direita (bits 8-11)
-            }
-            if sndcnt_l & (0x0100 << ch) != 0 {
-                psg[0] += v; // esquerda (bits 12-15) — nota: mapeamento abaixo corrige
-            }
-        };
         // SOUNDCNT_L: bits 8-11 = canais direita, 12-15 = esquerda.
-        // A closure acima usa 0x1000 pra direita; corrigimos trocando:
-        let mut psg2 = [0i32; 2];
-        let _ = &mut psg;
-        let add_ch = |psg: &mut [i32; 2], ch: usize, v: i32| {
+        let mut psg = [0i32; 2]; // L, R
+        let mut add_ch = |ch: usize, v: i32| {
             if sndcnt_l & (0x0100 << ch) != 0 {
                 psg[1] += v;
             }
@@ -3133,59 +4072,51 @@ impl Sound {
                 psg[0] += v;
             }
         };
-        let _ = pan;
-        // CH1
-        if self.ch1_enabled && self.ch1_vol > 0 {
-            let period = 2048 - self.ch1_freq;
-            if period > 0 {
-                self.ch1_phase += 1;
-                let step = (self.ch1_phase * 8 / (period * 4)) % 8;
-                let on = duty_table[self.ch1_duty as usize] & (1 << step) != 0;
-                add_ch(&mut psg2, 0, if on { self.ch1_vol } else { -self.ch1_vol });
-            }
+        if self.ch1_enabled && self.dac_on[0] {
+            let on = PSG_DUTY[self.ch1_duty as usize][self.duty_pos[0] as usize] != 0;
+            add_ch(0, if on { self.ch1_vol } else { -self.ch1_vol });
         }
-        if self.ch2_enabled && self.ch2_vol > 0 {
-            let period = 2048 - self.ch2_freq;
-            if period > 0 {
-                self.ch2_phase += 1;
-                let step = (self.ch2_phase * 8 / (period * 4)) % 8;
-                let on = duty_table[self.ch2_duty as usize] & (1 << step) != 0;
-                add_ch(&mut psg2, 1, if on { self.ch2_vol } else { -self.ch2_vol });
-            }
+        if self.ch2_enabled && self.dac_on[1] {
+            let on = PSG_DUTY[self.ch2_duty as usize][self.duty_pos[1] as usize] != 0;
+            add_ch(1, if on { self.ch2_vol } else { -self.ch2_vol });
         }
-        if self.ch3_enabled {
+        if self.ch3_enabled && self.dac_on[2] {
             let cnt_h = u16::from_le_bytes([io[0x072], io[0x073]]);
-            let freq = u16::from_le_bytes([io[0x074], io[0x075]]) as u32 & 0x7FF;
             let vol_code = (cnt_h >> 13) & 3;
-            let period = 2048 - freq;
-            if period > 0 && vol_code != 0 {
-                self.ch3_phase += 1;
-                let idx = ((self.ch3_phase / (period * 2)) % 32) as usize;
-                let byte = self.wave_ram[idx / 2];
+            let force_75 = cnt_h & 0x8000 != 0;
+            // escala em quartos: 0, 4 (100%), 2 (50%), 1 (25%), 3 (75%)
+            let scale = if force_75 {
+                3
+            } else {
+                [0, 4, 2, 1][vol_code as usize]
+            };
+            if scale != 0 {
+                let two_banks = self.pending_wave & 0x40 != 0;
+                let bank = (self.pending_wave >> 5) & 1;
+                let idx = self.ch3_pos as usize;
+                let ram = if two_banks {
+                    // 64 amostras: começa no banco selecionado e segue
+                    // pro outro.
+                    let first = if bank == 0 { &self.wave_ram } else { &self.wave_ram_b };
+                    let second = if bank == 0 { &self.wave_ram_b } else { &self.wave_ram };
+                    if idx < 32 { first } else { second }
+                } else if bank == 0 {
+                    &self.wave_ram
+                } else {
+                    &self.wave_ram_b
+                };
+                let byte = ram[(idx % 32) / 2];
                 let nib = if idx % 2 == 0 { byte >> 4 } else { byte & 0xF } as i32;
-                let v = (nib - 8) * [0, 2, 1, 1][vol_code as usize] / if vol_code == 3 { 2 } else { 1 };
-                add_ch(&mut psg2, 2, v);
+                add_ch(2, (nib - 8) * scale / 2);
             }
         }
-        if self.ch4_enabled && self.ch4_vol > 0 {
-            let cnt = u16::from_le_bytes([io[0x07C], io[0x07D]]);
-            let shift = (cnt >> 4) & 0xF;
-            let divisor = [8u32, 16, 32, 48, 64, 80, 96, 112][(cnt & 7) as usize];
-            let period = (divisor << shift) / 64;
-            self.ch4_phase += 1;
-            if period > 0 && self.ch4_phase % period.max(1) == 0 {
-                let bit = (self.ch4_lfsr & 1) ^ ((self.ch4_lfsr >> 1) & 1);
-                self.ch4_lfsr = (self.ch4_lfsr >> 1) | (bit << 14);
-                if cnt & 0x0008 != 0 {
-                    self.ch4_lfsr = (self.ch4_lfsr & !0x40) | (bit << 6);
-                }
-            }
+        if self.ch4_enabled && self.dac_on[3] {
             let on = self.ch4_lfsr & 1 == 0;
-            add_ch(&mut psg2, 3, if on { self.ch4_vol } else { -self.ch4_vol });
+            add_ch(3, if on { self.ch4_vol } else { -self.ch4_vol });
         }
         let psg_vol = [25, 50, 100][(sndcnt_h & 3) as usize];
-        let mut left = psg2[0] * master_l * psg_vol / 100 * 12;
-        let mut right = psg2[1] * master_r * psg_vol / 100 * 12;
+        let mut left = psg[0] * master_l * psg_vol / 100 * 12;
+        let mut right = psg[1] * master_r * psg_vol / 100 * 12;
         // DirectSound
         for fifo_idx in 0..2 {
             let (enable_r, enable_l, vol_full) = if fifo_idx == 0 {
@@ -3237,7 +4168,7 @@ pub fn compile_cheat(code: &str) -> Option<CheatWrite> {
         }
     } else if parts[1].len() == 4 {
         match word >> 28 {
-            3 => Some(CheatWrite::Write8(word & 0x0FFF_FFFF, value as u8)),
+            3 if value <= 0xff => Some(CheatWrite::Write8(word & 0x0FFF_FFFF, value as u8)),
             8 => Some(CheatWrite::Write16(word & 0x0FFF_FFFF, value as u16)),
             _ => None,
         }
@@ -3333,7 +4264,7 @@ impl Gba {
     }
 
     pub fn set_cheats(&mut self, codes: &[&str]) {
-        self.cheats = codes.iter().filter_map(|c| compile_cheat(c)).collect();
+        if !self.configure_cheats(codes) { self.cheats.clear(); }
     }
 
     pub fn save_data(&self) -> &[u8] {
@@ -3341,13 +4272,15 @@ impl Gba {
     }
 
     pub fn load_save(&mut self, data: &[u8]) {
+        if self.bus.save_kind == SaveKind::Eeprom && matches!(data.len(), 512 | 8192) {
+            self.bus.save.resize(data.len(), 0xff);
+        }
         let n = data.len().min(self.bus.save.len());
         self.bus.save[..n].copy_from_slice(&data[..n]);
     }
 
     fn apply_cheats(&mut self) {
-        let cheats = self.cheats.clone();
-        for cheat in cheats {
+        for &cheat in &self.cheats {
             match cheat {
                 CheatWrite::Write8(a, v) => self.bus.write8(a, v),
                 CheatWrite::Write16(a, v) => self.bus.write16(a, v),
@@ -3358,6 +4291,33 @@ impl Gba {
 }
 
 impl System for Gba {
+    fn accepts_save_size(&self, size: usize) -> bool {
+        if self.bus.save_kind == SaveKind::Eeprom { matches!(size, 512 | 8192) }
+        else { size == self.bus.save.len() }
+    }
+
+    fn configure_cheats(&mut self, codes: &[&str]) -> bool {
+        let mut writes = Vec::new();
+        for code in codes {
+            if code.split_whitespace().next().map(str::len) != Some(8)
+                || !code.bytes().all(|b| b.is_ascii_hexdigit() || b.is_ascii_whitespace()) {
+                return false;
+            }
+            let Some(write) = compile_cheat(code) else { return false };
+            let (addr, width) = match write {
+                CheatWrite::Write8(a, _) => (a, 1),
+                CheatWrite::Write16(a, _) => (a, 2),
+                CheatWrite::Write32(a, _) => (a, 4),
+            };
+            if addr % width != 0 || !matches!(addr, 0x02000000..=0x0203ffff | 0x03000000..=0x03007fff) {
+                return false;
+            }
+            writes.push(write);
+        }
+        self.cheats = writes;
+        true
+    }
+
     fn run_frame(&mut self) {
         let input = self.input;
         // KEYINPUT ativo baixo: A,B,Select,Start,Direita,Esquerda,Cima,Baixo,R,L
@@ -3397,15 +4357,16 @@ impl System for Gba {
         let mut hblank_done = false;
         self.bus.set_io16(0x006, 0);
         while cycles < CYCLES_PER_FRAME {
-            let step = self.cpu.step(&mut self.bus).max(1);
+            let step = self.cpu.step(&mut self.bus).max(1) as u32;
             cycles += step;
             line_cycles += step;
             self.bus.step_timers(step);
-            for _ in 0..self.bus.sound.samples_due(step) {
-                let (l, r) = self.bus.sound.sample(&self.bus.io);
-                self.audio.push(l);
-                self.audio.push(r);
+            if self.bus.rtc.tick(step) {
+                self.bus.request_irq(0x2000); // IRQ do cartucho (alarme RTC)
             }
+            let mut audio = std::mem::take(&mut self.audio);
+            self.bus.sound.tick(step, &self.bus.io, &mut audio);
+            self.audio = audio;
             if !hblank_done && line_cycles >= HBLANK_START {
                 hblank_done = true;
                 let mut stat = self.bus.io16(0x004);
@@ -3458,9 +4419,6 @@ impl System for Gba {
                     }
                     self.bus.dma_timing_trigger(1); // VBlank
                 }
-                if line % 114 == 0 {
-                    self.bus.sound.tick_lengths();
-                }
             }
         }
     }
@@ -3490,7 +4448,7 @@ impl System for Gba {
 
     fn save_state(&self) -> Vec<u8> {
         let mut out = Vec::new();
-        out.extend_from_slice(b"CAPGBA02");
+        out.extend_from_slice(b"CAPGBA03");
         for r in self.cpu.regs {
             out.extend_from_slice(&r.to_le_bytes());
         }
@@ -3512,10 +4470,12 @@ impl System for Gba {
         out.extend_from_slice(&(self.bus.save.len() as u32).to_le_bytes());
         out.extend_from_slice(&self.bus.save);
         self.bus.write_devices(&mut out);
+        crate::seal_state(&mut out, &self.bus.rom);
         out
     }
 
     fn load_state(&mut self, data: &[u8]) -> bool {
+        let Some(data) = crate::verify_state(data, &self.bus.rom, b"CAPGBA03") else { return false };
         self.restore_state(data).is_some()
     }
 }
@@ -3605,6 +4565,8 @@ mod tests {
         gba.run_frame();
         let state = gba.save_state();
         let mut gba2 = Gba::new(rom_with(&[0xEAFF_FFFE]));
+        assert!(!gba2.load_state(&state)); // outra ROM
+        let mut gba2 = Gba::new(gba.bus.rom.clone());
         assert!(gba2.load_state(&state));
         assert_eq!(gba2.cpu.regs[0], 42);
     }
@@ -3657,6 +4619,121 @@ mod tests {
     }
 
 
+
+    fn psg_on(g: &mut Gba) {
+        g.bus.write16(0x0400_0084, 0x0080); // SOUNDCNT_X master
+        g.bus.write16(0x0400_0080, 0xFF77); // SOUNDCNT_L: tudo L+R, vol máx
+        g.bus.write16(0x0400_0082, 0x0002); // SOUNDCNT_H: PSG 100%
+    }
+
+    #[test]
+    fn psg_envelope_decai_e_sobe() {
+        let mut g = Gba::new(rom_with(&[0xEAFF_FFFE]));
+        psg_on(&mut g);
+        // CH2: duty 50%, envelope vol 15 descendo período 1
+        g.bus.write16(0x0400_0068, 0xF180);
+        g.bus.write16(0x0400_006C, 0x8400); // trigger, freq 1024
+        assert_eq!(g.bus.sound.ch2_vol, 15);
+        // envelope clocka no passo 7 do frame sequencer (512 Hz):
+        // 8 passos = 262144 ciclos pra primeira queda
+        let mut out = Vec::new();
+        g.bus.sound.tick(262_144, &g.bus.io, &mut out);
+        assert_eq!(g.bus.sound.ch2_vol, 14, "envelope desceu 1");
+        g.bus.sound.tick(262_144 * 14, &g.bus.io, &mut out);
+        assert_eq!(g.bus.sound.ch2_vol, 0, "envelope chegou a zero");
+        // envelope subindo: vol inicial 0 + direção up (DAC ligado)
+        g.bus.write16(0x0400_0068, 0x0980);
+        g.bus.write16(0x0400_006C, 0x8400);
+        assert_eq!(g.bus.sound.ch2_vol, 0);
+        g.bus.sound.tick(262_144, &g.bus.io, &mut out);
+        assert_eq!(g.bus.sound.ch2_vol, 1, "envelope subiu 1");
+    }
+
+    #[test]
+    fn psg_length_expira_e_desliga() {
+        let mut g = Gba::new(rom_with(&[0xEAFF_FFFE]));
+        psg_on(&mut g);
+        // CH1: length load 62 => contador 2, envelope fixo vol 15
+        g.bus.write16(0x0400_0062, 0xF0BE);
+        g.bus.write16(0x0400_0064, 0xC400); // trigger + length enable
+        assert!(g.bus.sound.ch1_enabled);
+        assert_eq!(g.bus.sound.ch1_len, 2);
+        let mut out = Vec::new();
+        // length clocka a 256 Hz: 2 ticks = 131072 ciclos
+        g.bus.sound.tick(131_072, &g.bus.io, &mut out);
+        assert!(!g.bus.sound.ch1_enabled, "length expirou e desligou");
+        // status em SOUNDCNT_X reflete canais ligados
+        assert_eq!(g.bus.read8(0x0400_0084) & 0x0F, 0);
+    }
+
+    #[test]
+    fn psg_sweep_sobe_e_overflow_desliga() {
+        let mut g = Gba::new(rom_with(&[0xEAFF_FFFE]));
+        psg_on(&mut g);
+        // sweep período 1, shift 1, subindo; freq 1024
+        g.bus.write16(0x0400_0060, 0x0011);
+        g.bus.write16(0x0400_0062, 0xF080);
+        g.bus.write16(0x0400_0064, 0x8400);
+        let mut out = Vec::new();
+        // sweep clocka a 128 Hz nos passos 2/6: primeiro em 3 passos
+        g.bus.sound.tick(32768 * 3, &g.bus.io, &mut out);
+        assert_eq!(g.bus.sound.ch1_freq, 1024 + 512, "sweep somou freq>>1");
+        // próximo clock estoura (>2047) e desliga
+        g.bus.sound.tick(32768 * 4, &g.bus.io, &mut out);
+        assert!(!g.bus.sound.ch1_enabled, "overflow do sweep desligou");
+    }
+
+    #[test]
+    fn psg_wave_volume_banco_e_dac() {
+        let mut g = Gba::new(rom_with(&[0xEAFF_FFFE]));
+        psg_on(&mut g);
+        // wave RAM banco 0: amostras alternando F/0
+        for i in 0..8 {
+            g.bus.write16(0x0400_0090 + i * 2, 0xF0F0);
+        }
+        // DAC on, um banco (banco 0); volume 100%, length cheio
+        g.bus.write16(0x0400_0070, 0x0080);
+        g.bus.write16(0x0400_0072, 0x2000);
+        g.bus.write16(0x0400_0074, 0x8700); // trigger freq 1792
+        assert!(g.bus.sound.ch3_enabled);
+        let mut out = Vec::new();
+        g.bus.sound.tick(280_896, &g.bus.io, &mut out);
+        assert!(out.iter().any(|&s| s > 1000), "wave audível: {:?}", &out[..8]);
+        assert!(out.iter().any(|&s| s < -1000), "wave oscila");
+        // volume 0 = mudo
+        g.bus.write16(0x0400_0072, 0x0000);
+        out.clear();
+        g.bus.sound.tick(280_896, &g.bus.io, &mut out);
+        assert!(out.iter().all(|&s| s == 0), "volume 0 silencia a wave");
+        // DAC off desliga o canal
+        g.bus.write16(0x0400_0070, 0x0000);
+        assert!(!g.bus.sound.ch3_enabled);
+    }
+
+    #[test]
+    fn psg_noise_lfsr_clock_e_largura() {
+        let mut g = Gba::new(rom_with(&[0xEAFF_FFFE]));
+        psg_on(&mut g);
+        g.bus.write16(0x0400_0078, 0xF000); // envelope vol 15 fixo
+        // divisor 8, shift 0 => período 32 ciclos; trigger
+        g.bus.write16(0x0400_007C, 0x8000);
+        assert!(g.bus.sound.ch4_enabled);
+        assert_eq!(g.bus.sound.ch4_lfsr, 0x7FFF);
+        let mut out = Vec::new();
+        g.bus.sound.tick(32, &g.bus.io, &mut out);
+        // bit = 1^1 = 0; lfsr = 0x3FFF
+        assert_eq!(g.bus.sound.ch4_lfsr, 0x3FFF);
+        g.bus.sound.tick(32 * 14, &g.bus.io, &mut out);
+        assert_ne!(g.bus.sound.ch4_lfsr, 0x7FFF, "LFSR evoluiu");
+        // largura 7 bits: bit6 espelha o bit calculado
+        g.bus.write16(0x0400_007C, 0x8008);
+        g.bus.sound.tick(32, &g.bus.io, &mut out);
+        assert_eq!(g.bus.sound.ch4_lfsr & 0x40, 0, "7-bit: bit6 = xor(1,1)=0");
+        // DAC off (envelope zerado) desliga
+        g.bus.write16(0x0400_0078, 0x0000);
+        assert!(!g.bus.sound.ch4_enabled);
+    }
+
     #[test]
     fn fractional_sample_rate() {
         let mut s = Sound::new();
@@ -3700,6 +4777,90 @@ mod tests {
         assert!(g.framebuffer() == restored.framebuffer());
     }
 
+    fn rtc_bus() -> Bus {
+        let mut rom = rom_with(&[0xEAFF_FFFE]);
+        rom[0x100..0x108].copy_from_slice(b"SIIRTC_V");
+        let mut b = Bus::new(rom);
+        b.write16(0x0800_00C8, 1); // habilita leitura GPIO
+        b.write16(0x0800_00C6, 0x7); // SCK/SIO/CS como saída
+        b
+    }
+
+    fn rtc_send_byte(b: &mut Bus, byte: u8) {
+        for i in 0..8 {
+            let sio = (((byte >> i) & 1) << 1) as u16;
+            b.write16(0x0800_00C4, 0x4 | sio); // CS=1, SCK=0
+            b.write16(0x0800_00C4, 0x5 | sio); // SCK sobe: bit entra
+        }
+    }
+
+    fn rtc_recv_byte(b: &mut Bus) -> u8 {
+        let mut v = 0u8;
+        for i in 0..8 {
+            b.write16(0x0800_00C4, 0x4);
+            b.write16(0x0800_00C4, 0x5);
+            if b.read16(0x0800_00C4) & 2 != 0 {
+                v |= 1 << i;
+            }
+        }
+        v
+    }
+
+    fn rtc_cmd(b: &mut Bus, cmd: u8) {
+        b.write16(0x0800_00C4, 0); // CS baixo: reset da transferência
+        rtc_send_byte(b, cmd);
+    }
+
+    #[test]
+    fn rtc_status_datetime_roundtrip() {
+        let mut b = rtc_bus();
+        assert!(b.rtc.present);
+        // escreve datetime: 2026-12-15 ter(2) 20:40:30 em BCD
+        rtc_cmd(&mut b, 0x64);
+        for byte in [0x26, 0x12, 0x15, 0x02, 0x20, 0x40, 0x30] {
+            rtc_send_byte(&mut b, byte);
+        }
+        b.write16(0x0800_00C4, 0);
+        // lê de volta
+        rtc_cmd(&mut b, 0x65);
+        let got: Vec<u8> = (0..7).map(|_| rtc_recv_byte(&mut b)).collect();
+        assert_eq!(got, vec![0x26, 0x12, 0x15, 0x02, 0x20, 0x40, 0x30]);
+        b.write16(0x0800_00C4, 0);
+        // time: 3 bytes
+        rtc_cmd(&mut b, 0x67);
+        let t: Vec<u8> = (0..3).map(|_| rtc_recv_byte(&mut b)).collect();
+        assert_eq!(t, vec![0x20, 0x40, 0x30]);
+        b.write16(0x0800_00C4, 0);
+        // status: 24h ligado
+        rtc_cmd(&mut b, 0x63);
+        assert_eq!(rtc_recv_byte(&mut b) & 0x02, 0x02);
+        b.write16(0x0800_00C4, 0);
+        // avança 90 segundos: 20:42:00
+        b.rtc.tick(CPU_HZ as u32 * 90);
+        rtc_cmd(&mut b, 0x67);
+        let t: Vec<u8> = (0..3).map(|_| rtc_recv_byte(&mut b)).collect();
+        assert_eq!(t, vec![0x20, 0x42, 0x00]);
+    }
+
+    #[test]
+    fn rtc_reset_and_absent() {
+        let mut b = rtc_bus();
+        // liga IRQ no status e seta alarme, depois reset limpa
+        rtc_cmd(&mut b, 0x62);
+        rtc_send_byte(&mut b, 0x06);
+        b.write16(0x0800_00C4, 0);
+        rtc_cmd(&mut b, 0x60);
+        b.write16(0x0800_00C4, 0);
+        rtc_cmd(&mut b, 0x63);
+        assert_eq!(rtc_recv_byte(&mut b), 0x02);
+        // sem SIIRTC_V: GPIO lê como ROM e escrita não quebra
+        let mut plain = Bus::new(rom_with(&[0xEAFF_FFFE]));
+        assert!(!plain.rtc.present);
+        plain.write16(0x0800_00C8, 1);
+        plain.write16(0x0800_00C4, 0x7);
+        assert_eq!(plain.read16(0x0800_00C4), 0); // byte da ROM zerada
+    }
+
     #[test]
     fn legacy_state_and_truncated_extension() {
         let mut g = Gba::new(rom_with(&[0xEAFF_FFFE]));
@@ -3709,6 +4870,9 @@ mod tests {
         assert_eq!(g.cpu.regs[2], 42);
         let mut devices = Vec::new();
         g.bus.write_devices(&mut devices);
+        state.truncate(state.len() - 16);
+        state[..8].copy_from_slice(b"CAPGBA02");
+        assert!(g.load_state(&state));
         state.truncate(state.len() - devices.len());
         state[..8].copy_from_slice(b"CAPGBA01");
         assert!(!g.load_state(&state[..state.len() - 1]));
@@ -3760,6 +4924,213 @@ mod tests {
         render_scanline(&mut b, 0, &mut row);
         assert_eq!(row[0], palette_color(&b, 1));
     }
+
+    fn eeprom_transfer(b: &mut Bus, bits: &[u8]) {
+        for (i, &bit) in bits.iter().enumerate() {
+            b.write16(0x02000000 + 2 * i as u32, bit as u16);
+        }
+        b.write32(0x040000d4, 0x02000000);
+        b.write32(0x040000d8, 0x0d000000);
+        b.write16(0x040000dc, bits.len() as u16);
+        b.write16(0x040000de, 0x8040);
+    }
+
+    #[test]
+    fn dma3_eeprom_roundtrip_both_sizes() {
+        for (width, block, size) in [(6, 63, 512), (14, 789, 8192)] {
+            let mut g = Gba::new(b"EEPROM_V122".to_vec());
+            let address: Vec<_> = (0..width).rev().map(|i| ((block >> i) & 1) as u8).collect();
+            let mut bits = vec![1, 0];
+            bits.extend(&address);
+            let payload = 0x123456789abcdef0u64;
+            bits.extend((0..64).rev().map(|i| ((payload >> i) & 1) as u8));
+            bits.push(0);
+            eeprom_transfer(&mut g.bus, &bits);
+            assert_eq!(g.save_ram().len(), size);
+            assert_eq!(
+                &g.save_ram()[block * 8..block * 8 + 8],
+                &payload.to_be_bytes()
+            );
+            let mut other = Gba::new(b"EEPROM_V122".to_vec());
+            other.load_save_ram(g.save_ram());
+            let mut read = vec![1, 1];
+            read.extend(&address);
+            read.push(0);
+            eeprom_transfer(&mut other.bus, &read);
+            for _ in 0..4 {
+                assert_eq!(other.bus.read16(0x0d000000), 0);
+            }
+            let value = (0..64).fold(0u64, |v, _| v << 1 | other.bus.read16(0x0d000000) as u64);
+            assert_eq!(value, payload);
+            assert_eq!(other.bus.read16(0x0d000000), 1);
+            assert!(g.load_state(&other.save_state()));
+        }
+    }
+
+    #[test]
+    fn eeprom_does_not_shadow_rom_or_truncate_legacy_data() {
+        let mut b = Bus::new(b"EEPROM_V122".to_vec());
+        assert!(!b.is_eeprom_addr(0x09000000));
+        assert!(!b.is_eeprom_addr(0x0c000000));
+        assert_eq!(b.read8(0x0c000000), b'E');
+        b.save[777] = 33;
+        eeprom_transfer(&mut b, &[1, 1, 0, 0, 0, 0, 0, 0, 0]);
+        assert_eq!(b.save[777], 33);
+        b.rom.resize(0x1000001, 0);
+        assert!(!b.is_eeprom_addr(0x0d000000));
+        assert!(b.is_eeprom_addr(0x0dffff00));
+    }
+
+    #[test]
+    fn cheats_apply_to_work_ram_only() {
+        let mut g = Gba::new(rom_with(&[0xeafffffe]));
+        assert!(!g.configure_cheats(&["3E000000 0001"]));
+        assert!(g.configure_cheats(&["02000018 0000270F", "82000020 1234", "32000025 0033"]));
+        g.run_frame();
+        assert_eq!(g.bus.read32(0x02000018), 9999);
+        assert_eq!(g.bus.read16(0x02000020), 0x1234);
+        assert_eq!(g.bus.read8(0x02000025), 0x33);
+        assert!(g.configure_cheats(&[]));
+        g.bus.write32(0x02000018, 0);
+        g.run_frame();
+        assert_eq!(g.bus.read32(0x02000018), 0);
+    }
+
+    #[test]
+    fn prefetch_waitcnt_reduz_sequencial_e_branch_invalida() {
+        let mut b = Bus::new(vec![0; 0x1000]);
+        // Sem prefetch: fetch sequencial paga S+S = 4 (WAITCNT zerado)
+        b.access_cycles = 0;
+        b.fetch32(0x0800_0000);
+        b.fetch32(0x0800_0004);
+        assert_eq!(b.access_cycles, 6 + 4);
+        // Com prefetch (bit 14): primeiro paga cheio, sequencial custa 1
+        b.set_io16(0x204, 1 << 14);
+        b.prefetch_next = 0;
+        b.access_cycles = 0;
+        b.fetch32(0x0800_0000);
+        b.fetch32(0x0800_0004);
+        b.fetch32(0x0800_0008);
+        assert_eq!(b.access_cycles, 6 + 1 + 1);
+        // Branch pra fora da sequência perde o buffer
+        b.access_cycles = 0;
+        b.fetch32(0x0800_0100);
+        assert_eq!(b.access_cycles, 6);
+        // Dado em ROM invalida o buffer
+        b.fetch32(0x0800_0104);
+        b.read32(0x0800_0200);
+        b.access_cycles = 0;
+        b.fetch32(0x0800_0108);
+        assert_eq!(b.access_cycles, 6, "dado em ROM invalida prefetch");
+        // Thumb sequencial também
+        b.prefetch_next = 0;
+        b.access_cycles = 0;
+        b.fetch16(0x0800_0000);
+        b.fetch16(0x0800_0002);
+        assert_eq!(b.access_cycles, 4 + 1);
+    }
+
+    #[test]
+    fn waitcnt_e_custo_por_regiao() {
+        let mut b = Bus::new(vec![0; 0x1000]);
+        // EWRAM 32 bits = 6, IWRAM = 1, VRAM 32 bits = 2
+        assert_eq!(b.access_cost(0x0200_0000, 4), 6);
+        assert_eq!(b.access_cost(0x0300_0000, 4), 1);
+        assert_eq!(b.access_cost(0x0600_0000, 4), 2);
+        // WAITCNT zerado: WS0 first=4, second=2; 32 bits = 4+2
+        b.last_access = 0;
+        assert_eq!(b.access_cost(0x0800_0000, 4), 6);
+        b.last_access = 0x0800_0000;
+        assert_eq!(b.access_cost(0x0800_0004, 4), 4, "sequencial paga S+S");
+        // WAITCNT WS0 first=2 (bits 2-3 = 2), second=1 (bit 4)
+        b.set_io16(0x204, 0b1_10_00);
+        b.last_access = 0;
+        assert_eq!(b.access_cost(0x0800_0000, 2), 2);
+        b.last_access = 0x0800_0000;
+        assert_eq!(b.access_cost(0x0800_0002, 2), 1);
+        // SRAM bits 0-1 = 3 -> 8
+        b.set_io16(0x204, 3);
+        assert_eq!(b.access_cost(0x0E00_0000, 1), 8);
+    }
+
+    #[test]
+    fn dma_ocupa_o_barramento_e_atrasa_a_cpu() {
+        let mut g = Gba::new(rom_with(&[0xEAFF_FFFE]));
+        // DMA3 imediato: 16 halfwords IWRAM -> IWRAM
+        g.bus.write32(0x0400_00D4, 0x0300_0000);
+        g.bus.write32(0x0400_00D8, 0x0300_0100);
+        g.bus.write16(0x0400_00DC, 16);
+        g.bus.write16(0x0400_00DE, 0x8000);
+        assert!(g.bus.dma_cycles >= 16 * 2 + 2, "dma_cycles={}", g.bus.dma_cycles);
+        let cycles = g.cpu.step(&mut g.bus);
+        assert!(cycles > 30, "passo da CPU inclui a espera do DMA: {cycles}");
+        assert_eq!(g.bus.dma_cycles, 0);
+    }
+
+    #[test]
+    fn limite_de_obj_por_scanline() {
+        let mut g = Gba::new(rom_with(&[0xEAFF_FFFE]));
+        g.bus.set_io16(0x000, 0x1000); // OBJ ligado, modo 0
+        g.bus.write16(0x0500_0202, 0x001F); // paleta OBJ 1 = vermelho
+        g.bus.write16(0x0500_0222, 0x03E0); // paleta OBJ 2 = verde
+        // 128 sprites 64x64 na linha 0, prioridade 3 (atrás). O 19º
+        // (índice 18) tem prioridade 0 e paleta verde: com orçamento de
+        // 1210 ciclos e 64 por sprite cabem 18, então ele NÃO desenha.
+        for i in 0..128usize {
+            let off = i * 8;
+            g.bus.oam[off..off + 2].copy_from_slice(&0x0000u16.to_le_bytes()); // quadrado, y=0
+            g.bus.oam[off + 2..off + 4].copy_from_slice(&0xC000u16.to_le_bytes());
+            let attr2: u16 = if i == 18 { 0x2000 } else { 0x0C00 };
+            g.bus.oam[off + 4..off + 6].copy_from_slice(&attr2.to_le_bytes());
+        }
+        for i in 0..0x8000 {
+            g.bus.vram[0x1_0000 + i] = 0x11;
+        }
+        let mut fb = vec![0u32; WIDTH * HEIGHT];
+        render_scanline(&mut g.bus, 0, &mut fb);
+        assert_eq!(fb[0], 0xFF_0000, "vermelho dos primeiros; verde estourou o orçamento");
+        assert_eq!(fb[63], 0xFF_0000);
+    }
+
+    #[test]
+    fn janela_escondendo_topo_preserva_segundo_pro_blending() {
+        let mut g = Gba::new(rom_with(&[0xEAFF_FFFE]));
+        // Modo 0, BG0 + BG1 + WIN0; BG0 prioridade 0 (topo), BG1 prioridade 1
+        g.bus.set_io16(0x000, 0x2300);
+        g.bus.set_io16(0x008, 0x0200); // BG0 prio 0, char 0, screen 2
+        g.bus.set_io16(0x00A, 0x0301); // BG1 prio 1, screen base 3 (0x1800)
+        // WIN0 cobre tudo; dentro dela só BG1 + blending
+        g.bus.set_io16(0x040, 0x00F0);
+        g.bus.set_io16(0x044, 0x00A0);
+        g.bus.set_io16(0x048, 0x0022); // WIN0: BG1 + efeito
+        g.bus.set_io16(0x04A, 0x003F);
+        // Blending alpha: BG1 alvo1, backdrop alvo2
+        g.bus.set_io16(0x050, 0x2042);
+        g.bus.set_io16(0x052, 0x0808);
+        // Paletas: backdrop preto, BG0 vermelho, BG1 verde (índice 1)
+        g.bus.write16(0x0500_0000, 0x0000);
+        g.bus.write16(0x0500_0002, 0x001F);
+        // BG1 usa paleta 0 também; diferencia pelo tile: BG1 tile índice 2
+        g.bus.write16(0x0500_0004, 0x03E0);
+        // Tiles: tile0 todo índice1, tile1 todo índice2
+        for i in 0..32 {
+            g.bus.vram[i] = 0x11;
+            g.bus.vram[32 + i] = 0x22;
+        }
+        // Screen BG0 (0x1000): tile0; BG1 (0x1800): tile1
+        for i in 0..32 {
+            g.bus.vram[0x1000 + i * 2] = 0;
+            g.bus.vram[0x1000 + i * 2 + 1] = 0;
+            g.bus.vram[0x1800 + i * 2] = 1;
+            g.bus.vram[0x1800 + i * 2 + 1] = 0;
+        }
+        let mut fb = vec![0u32; WIDTH * HEIGHT];
+        render_scanline(&mut g.bus, 0, &mut fb);
+        // BG0 escondido pela janela; BG1 verde misturado 8/16 com backdrop
+        // preto = verde médio, não preto puro nem verde puro.
+        let px = fb[0];
+        assert_eq!(px >> 16, 0, "sem vermelho do BG0 escondido: {px:06x}");
+        let green = (px >> 8) & 0xFF;
+        assert!(green > 60 && green < 200, "blending com backdrop: {px:06x}");
+    }
 }
-
-

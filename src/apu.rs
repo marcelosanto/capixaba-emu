@@ -60,6 +60,7 @@ struct Noise {
     env_timer: u8,
 }
 
+#[derive(Clone)]
 pub struct Apu {
     regs: [u8; 0x17], // FF10..FF26
     wave_ram: [u8; 16],
@@ -175,6 +176,15 @@ impl Apu {
             }
             return;
         }
+        // Quirk: limpar o bit negate do sweep depois de ele ter sido
+        // usado desliga o canal 1 (dmg_sound).
+        if reg == 0x10
+            && self.regs[0] & 0x08 != 0
+            && val & 0x08 == 0
+            && self.ch1.sweep_negate_used
+        {
+            self.ch1.enabled = false;
+        }
         self.regs[(reg - 0x10) as usize] = val;
         match reg {
             0x11 | 0x16 | 0x1B | 0x20 => self.load_length(reg, val),
@@ -199,24 +209,51 @@ impl Apu {
             0x1D => self.ch3.freq = (self.ch3.freq & 0x700) | val as u16,
             0x14 => {
                 self.ch1.freq = (self.ch1.freq & 0xFF) | (((val & 7) as u16) << 8);
-                self.ch1.length_enabled = val & 0x40 != 0;
+                self.set_length_enabled(1, val);
                 if val & 0x80 != 0 { self.trigger_square(true); }
             }
             0x19 => {
                 self.ch2.freq = (self.ch2.freq & 0xFF) | (((val & 7) as u16) << 8);
-                self.ch2.length_enabled = val & 0x40 != 0;
+                self.set_length_enabled(2, val);
                 if val & 0x80 != 0 { self.trigger_square(false); }
             }
             0x1E => {
                 self.ch3.freq = (self.ch3.freq & 0xFF) | (((val & 7) as u16) << 8);
-                self.ch3.length_enabled = val & 0x40 != 0;
+                self.set_length_enabled(3, val);
                 if val & 0x80 != 0 { self.trigger_wave(); }
             }
             0x23 => {
-                self.ch4.length_enabled = val & 0x40 != 0;
+                self.set_length_enabled(4, val);
                 if val & 0x80 != 0 { self.trigger_noise(); }
             }
             _ => {}
+        }
+    }
+
+    /// Ligar o length num passo ímpar do frame sequencer (o próximo
+    /// passo não clocka length) clocka o length na hora — quirk do
+    /// hardware (dmg_sound 03). Sem trigger junto, pode desligar.
+    fn set_length_enabled(&mut self, ch: u8, val: u8) {
+        let enable = val & 0x40 != 0;
+        let trigger = val & 0x80 != 0;
+        macro_rules! apply {
+            ($c:expr) => {{
+                if enable && !$c.length_enabled && self.frame_seq_step % 2 == 1 {
+                    if $c.length > 0 {
+                        $c.length -= 1;
+                        if $c.length == 0 && !trigger {
+                            $c.enabled = false;
+                        }
+                    }
+                }
+                $c.length_enabled = enable;
+            }};
+        }
+        match ch {
+            1 => apply!(self.ch1),
+            2 => apply!(self.ch2),
+            3 => apply!(self.ch3),
+            _ => apply!(self.ch4),
         }
     }
 
@@ -236,7 +273,7 @@ impl Apu {
         let duty = self.regs[nr11] >> 6;
         let ch = if first { &mut self.ch1 } else { &mut self.ch2 };
         ch.enabled = ch.dac;
-        if ch.length == 0 { ch.length = 64; }
+        if ch.length == 0 { ch.length = if ch.length_enabled && self.frame_seq_step % 2 == 1 { 63 } else { 64 }; }
         ch.timer = (2048 - ch.freq as u32) * 4;
         ch.duty_pos = 0;
         let _ = duty;
@@ -256,7 +293,7 @@ impl Apu {
 
     fn trigger_wave(&mut self) {
         self.ch3.enabled = self.ch3.dac;
-        if self.ch3.length == 0 { self.ch3.length = 256; }
+        if self.ch3.length == 0 { self.ch3.length = if self.ch3.length_enabled && self.frame_seq_step % 2 == 1 { 255 } else { 256 }; }
         self.ch3.timer = (2048 - self.ch3.freq as u32) * 2;
         self.ch3.pos = 0;
     }
@@ -264,7 +301,7 @@ impl Apu {
     fn trigger_noise(&mut self) {
         let env = self.regs[0x11];
         self.ch4.enabled = self.ch4.dac;
-        if self.ch4.length == 0 { self.ch4.length = 64; }
+        if self.ch4.length == 0 { self.ch4.length = if self.ch4.length_enabled && self.frame_seq_step % 2 == 1 { 63 } else { 64 }; }
         self.ch4.timer = self.noise_period();
         self.ch4.lfsr = 0x7FFF;
         self.ch4.volume = env >> 4;
@@ -590,5 +627,47 @@ impl Apu {
         let Some(v) = r.take(2) else { return false };
         self.ch4.length = u16::from_le_bytes([v[0], v[1]]);
         true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn apu_on() -> Apu {
+        let mut a = Apu::new();
+        a.write(0x26, 0x80, false);
+        a
+    }
+
+    #[test]
+    fn length_extra_clock_em_passo_impar() {
+        let mut a = apu_on();
+        a.write(0x16, 0x80, false); // duty
+        a.write(0x17, 0xF0, false); // DAC + volume
+        a.write(0x19, 0x80, false); // trigger sem length
+        assert!(a.ch2.enabled);
+        a.ch2.length = 2;
+        a.frame_seq_step = 1; // ímpar: próximo passo não clocka length
+        a.write(0x19, 0x40, false); // liga length -> clock extra
+        assert_eq!(a.ch2.length, 1);
+        a.write(0x19, 0x00, false);
+        a.write(0x19, 0x40, false);
+        assert_eq!(a.ch2.length, 0);
+        assert!(!a.ch2.enabled, "length zerou sem trigger: desliga");
+    }
+
+    #[test]
+    fn sweep_negate_limpo_desliga_canal1() {
+        let mut a = apu_on();
+        a.write(0x10, 0x19, false); // sweep period1, negate, shift1
+        a.write(0x11, 0x80, false);
+        a.write(0x12, 0xF0, false);
+        a.write(0x13, 0x00, false);
+        a.write(0x14, 0x84, false); // trigger freq alta
+        assert!(a.ch1.enabled);
+        assert!(a.ch1.sweep_negate_used);
+        a.write(0x10, 0x11, false); // limpa negate
+        assert!(!a.ch1.enabled);
     }
 }
