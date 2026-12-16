@@ -1,5 +1,25 @@
 # Novidades do Capixaba Emu
 
+## 0.18.2 — 2026-12-16
+
+- O EmulationStation do Arch-R agora oferece Treinamento PGO para GB, GBC e GBA. Escolha um jogo por vez e volte ao menu ao sair.
+- O treinamento usa cópias separadas dos jogos e grava um perfil por sessão, preservando os saves e estados da biblioteca.
+
+## 0.18.1 — 2026-12-16
+
+- O emulador compensa pequenos atrasos entre quadros e reinicia o ritmo ao retomar o jogo ou carregar um estado.
+- O frameskip automático considera o tempo de apresentação da imagem e adapta os saltos ao atraso acumulado.
+- O áudio acumula uma pequena reserva antes de começar ou retomar a reprodução.
+- O GBA desenha fundos por blocos de pixels e reutiliza a lista de sprites em cada linha.
+- Adicionado suporte experimental a compilações otimizadas por perfil de uso (PGO) no PC e no R36S.
+
+## 0.18.0 — 2026-12-16
+
+- O diagnóstico de GBA agora mostra acessos por região, buscas ARM e Thumb e acertos do cache de instruções.
+- Cópias em bloco da BIOS calculam os ciclos de memória sem percorrer os dados duas vezes.
+- Leituras em sequência na ROM e na RAM reutilizam a mesma verificação de endereço durante a busca de instruções.
+- Corrigida a execução de instruções antigas após a limpeza de RAM pela BIOS. A entrada de interrupções também evita verificações repetidas.
+
 ## 0.17.0 — 2026-12-16
 
 - Organização interna: cores GB/GBC e GBA divididos em módulos (CPU, barramento, PPU, áudio, DMA) para facilitar a manutenção, sem mudança de comportamento.

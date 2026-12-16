@@ -320,54 +320,32 @@ pub(super) fn render_text_scanline<const N: usize>(
     let py = (sample_y + scroll_y) & (h - 1);
     let screen_row = screen_base + ((py >> 8) * (w >> 8)) * 0x800 + ((py & 0xFF) >> 3) * 64;
     let ty = py & 7;
-    // Cache do tile corrente: entrada + linha de pixels já localizada
-    let mut cached_col = usize::MAX;
-    let mut tile_row_off = 0usize;
-    let mut flip_x = false;
-    let mut palette = 0usize;
-    // px avança incrementalmente (task 50), sem somar scroll por pixel.
-    let mut px = scroll_x & (w - 1);
-    for x in 0..WIDTH {
-        let sample_px = if use_mosaic {
-            ((x - (x % mosaic_h)) + scroll_x) & (w - 1)
-        } else {
-            px
-        };
-        px = (px + 1) & (w - 1);
-        let px = sample_px;
-        let col = px >> 3;
-        if col != cached_col {
-            cached_col = col;
-            let entry_off = screen_row + ((px & 0xFF) >> 3) * 2 + (px >> 8) * 0x800;
-            let entry = read_u16_at(&*bus.vram, entry_off);
-            let tile = (entry & 0x3FF) as usize;
-            flip_x = entry & 0x0400 != 0;
-            let flip_y = entry & 0x0800 != 0;
-            palette = (entry >> 12) as usize;
-            let tyy = if flip_y { 7 - ty } else { ty };
-            tile_row_off = if color256 {
-                char_base + tile * 64 + tyy * 8
+    // Uma entrada de mapa por trecho de tile. No mosaico, cada grupo
+    // horizontal repete a amostra inicial, mesmo atravessando outro tile.
+    let mut x = 0;
+    while x < WIDTH {
+        let px = (scroll_x + x) & (w - 1);
+        let len = if use_mosaic { mosaic_h } else { 8 - (px & 7) }.min(WIDTH - x);
+        let entry_off = screen_row + ((px & 0xff) >> 3) * 2 + (px >> 8) * 0x800;
+        let entry = read_u16_at(&*bus.vram, entry_off);
+        let tile = (entry & 0x3ff) as usize;
+        let row = if entry & 0x0800 != 0 { 7 - ty } else { ty };
+        let flip = if entry & 0x0400 != 0 { 7 } else { 0 };
+        let palette = (entry >> 12) as usize * 16;
+        let off = char_base + (tile * 8 + row) * if color256 { 8 } else { 4 };
+        for i in 0..len {
+            let tx = ((px & 7) + if use_mosaic { 0 } else { i }) ^ flip;
+            let idx = if color256 {
+                bus.vram[off + tx] as usize
             } else {
-                char_base + tile * 32 + tyy * 4
+                let byte = bus.vram[off + tx / 2];
+                let nib = (byte >> ((tx & 1) * 4)) & 15;
+                if nib == 0 { continue; }
+                palette + nib as usize
             };
+            if idx != 0 { put(layers, x + i, bus.palette_cache[idx]); }
         }
-        let mut tx = px & 7;
-        if flip_x {
-            tx = 7 - tx;
-        }
-        let idx = if color256 {
-            bus.vram[tile_row_off + tx] as usize
-        } else {
-            let byte = bus.vram[tile_row_off + tx / 2];
-            let nib = if tx % 2 == 0 { byte & 0xF } else { byte >> 4 };
-            if nib == 0 {
-                continue;
-            }
-            palette * 16 + nib as usize
-        };
-        if idx != 0 {
-            put(layers, x, bus.palette_cache[idx]);
-        }
+        x += len;
     }
 }
 
@@ -512,16 +490,8 @@ pub(super) fn render_obj_scanline<const N: usize>(
     // Limite de OBJ por scanline (task 19): ~1210 ciclos de avaliação
     // por linha (954 no HBlank forçado); coluna custa 1, afim custa 2.
     let mut obj_budget: i32 = if dispcnt & 0x0020 != 0 { 954 } else { 1210 };
-    // Copia a lista (Copy, tipicamente dezenas) pra não segurar o
-    // empréstimo do bus enquanto compõe.
-    let mut entries = [ObjEntry {
-        x: 0, y: 0, w: 0, h: 0, bw: 0, bh: 0, affine: false, mosaic: false,
-        color256: false, mode: 0, priority: 0, palette: 0, tile_base: 0,
-        flip_x: false, flip_y: false, group: 0,
-    }; 128];
-    let count = bus.obj_list.len();
-    entries[..count].copy_from_slice(&bus.obj_list);
-    for e in &entries[..count] {
+    // OAM já foi decodificada. A composição só consulta a lista.
+    for e in &bus.obj_list {
         let sample_y = if e.mosaic { y - (y % mosaic_v) } else { y } as i32;
         if sample_y < e.y || sample_y >= e.y + e.bh as i32 {
             continue;

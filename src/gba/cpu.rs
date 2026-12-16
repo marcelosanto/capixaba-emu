@@ -157,17 +157,6 @@ impl Cpu {
         self.regs[15] = vector;
     }
 
-    pub(super) fn check_irq(&mut self, bus: &Bus) -> bool {
-        if self.cpsr & 0x80 == 0 && bus.irq_pending() {
-            // O retorno SUBS PC, LR, #4 retoma o PC pendente também em Thumb.
-            let ret = self.regs[15].wrapping_add(4);
-            self.enter_exception(MODE_IRQ, 0x18, ret);
-            true
-        } else {
-            false
-        }
-    }
-
     #[inline]
     pub(super) fn condition(&self, cond: u32) -> bool {
         let f = self.cpsr;
@@ -237,15 +226,16 @@ impl Cpu {
 
     pub(super) fn step_inner(&mut self, bus: &mut Bus) -> u32 {
         bus.current_pc = self.regs[15];
+        let pending = bus.irq_pending();
         if bus.halted {
-            if bus.irq_pending() || (bus.io16(0x200) & bus.io16(0x202)) != 0 {
+            if pending || (bus.io16(0x200) & bus.io16(0x202)) != 0 {
                 bus.halted = false;
             } else {
                 // HALT: nada muda até IRQ/timer — pula em blocos (task 45)
                 return bus.idle_skip();
             }
         }
-        if self.cpsr & 0x80 == 0 && bus.irq_pending() {
+        if pending && self.cpsr & 0x80 == 0 {
             if self.trace_enabled && self.prev_pc != 0 {
                 self.branches.push_back((self.prev_pc, 0x18, self.prev_op));
                 if self.branches.len() > 128 {
@@ -257,7 +247,8 @@ impl Cpu {
             if bus.profile.enabled {
                 bus.profile.irq_entries += 1;
             }
-            self.check_irq(bus);
+            // SUBS PC, LR, #4 deve retomar o PC pendente inclusive em Thumb.
+            self.enter_exception(MODE_IRQ, 0x18, self.regs[15].wrapping_add(4));
             return 3;
         }
         if self.thumb() {
@@ -1290,9 +1281,11 @@ impl Cpu {
                 // RegisterRamReset: limpa áreas conforme flags em R0
                 let flags = self.regs[0];
                 if flags & 0x01 != 0 {
+                    for gen in &mut bus.ewram_gen { *gen = gen.wrapping_add(1); }
                     bus.ewram.fill(0);
                 }
                 if flags & 0x02 != 0 {
+                    for gen in &mut bus.iwram_gen { *gen = gen.wrapping_add(1); }
                     for b in &mut bus.iwram[..0x7E00] {
                         *b = 0;
                     }
@@ -1344,10 +1337,10 @@ impl Cpu {
                 let cur = u16::from_le_bytes([bus.iwram[0x7FF8], bus.iwram[0x7FF9]]);
                 if clear_existing {
                     let v = cur & !(mask as u16);
-                    bus.iwram[0x7FF8..0x7FFA].copy_from_slice(&v.to_le_bytes());
+                    bus.set_irq_mirror(v);
                 } else if cur & (mask as u16) != 0 {
                     let v = cur & !(mask as u16);
-                    bus.iwram[0x7FF8..0x7FFA].copy_from_slice(&v.to_le_bytes());
+                    bus.set_irq_mirror(v);
                     return;
                 }
                 // entra no trampolim HLE em modo SVC

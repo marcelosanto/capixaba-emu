@@ -1,6 +1,6 @@
 [package]
 name = "capixaba-emu"
-version = "0.17.0"
+version = "0.18.2"
 edition = "2021"
 description = "Emulador GB/GBC/GBA em Rust, standalone, pensado pro R36S (Arch-R) — sem RetroArch"
 license = "MIT"

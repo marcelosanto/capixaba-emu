@@ -8,10 +8,11 @@
 # .zip/.7z na lista de extensões de gb/gbc/gba, senão ROM compactada
 # nem aparece na lista de jogos.
 #
-# Registra duas opções de lançamento:
+# Registra até três opções de lançamento:
 #   capixaba-emu                    -> normal
 #   capixaba-emu (frameskip auto)   -> pra cena pesada, sem precisar SSH
 #
+#   capixaba-emu (Treinamento PGO) -> uma sessão isolada, se instalado
 # Sempre faz backup antes de alterar. Se o seu es_systems.cfg fica em
 # outro lugar: CAPIXABA_ES_CFG=/caminho/es_systems.cfg sh instalar-archr.sh
 set -eu
@@ -19,6 +20,23 @@ set -eu
 DIR="$(cd "$(dirname "$0")" && pwd)"
 BIN="$DIR/capixaba-emu"
 [ -x "$BIN" ] || { echo "binário não encontrado/executável: $BIN"; exit 1; }
+
+PGO=""
+if [ -f "$DIR/treino" ]; then
+  [ -x "$DIR/treino" ] && [ -r "$DIR/treinar-archr.py" ] || {
+    echo "Confira treinar-archr.py e execute chmod +x treino"; exit 1;
+  }
+  version=$("$BIN" --version)
+  tmp=$(mktemp -d)
+  trap 'rm -f "$tmp/validacao.profraw"; rmdir "$tmp"' EXIT
+  training=$(LLVM_PROFILE_FILE="$tmp/validacao.profraw" "$DIR/treino" --version)
+  [ -s "$tmp/validacao.profraw" ] || { echo "Treino não gerou perfil de validação."; exit 1; }
+  [ "$version" = "$training" ] && [ -n "$version" ] || {
+    echo "Versões diferentes: $version / $training"; exit 1;
+  }
+  echo "${version##* }" > "$DIR/versao-pgo.txt"
+  PGO="$DIR/treinar-archr.py"
+fi
 
 CFG="${CAPIXABA_ES_CFG:-}"
 if [ -z "$CFG" ]; then
@@ -38,7 +56,7 @@ if [ -z "$CFG" ] || [ ! -f "$CFG" ]; then
   echo "E rode de novo apontando pra ele:"
   echo "  CAPIXABA_ES_CFG=/caminho/es_systems.cfg sh instalar-archr.sh"
   echo "Nada foi alterado."
-  exit 0
+  exit 1
 fi
 
 echo "systems.cfg: $CFG"
@@ -49,37 +67,43 @@ if ! command -v python3 >/dev/null 2>&1; then
   echo "Adicione manualmente, em <emulators> de gb/gbc/gba, um emulador"
   echo "com comando: SDL_VIDEODRIVER=kmsdrm $BIN play %ROM% --fullscreen"
   echo "e outro igual com --frameskip auto no fim."
-  exit 0
+  exit 1
 fi
 
-BIN="$BIN" CFG="$CFG" python3 - <<'PY'
-import os, re, shutil, sys, time
+PGO="$PGO" BIN="$BIN" CFG="$CFG" python3 - <<'PY'
+import os, re, shlex, shutil, sys, time, tempfile
 from xml.sax.saxutils import escape
 
 cfg, bin_ = os.environ["CFG"], os.environ["BIN"]
 src = open(cfg, encoding="utf-8", errors="surrogateescape").read()
-bin_xml = escape(bin_, {'"': "&quot;"})
-
-def emu_block(name, extra=""):
+def emu_block(name, command):
+    command = escape(command, {'"': "&quot;"})
     return (
         f'    <emulator name="{name}">\n'
         '      <cores>\n'
-        f'        <core command="SDL_VIDEODRIVER=kmsdrm {bin_xml} play %ROM% --fullscreen{extra}">{name}</core>\n'
+        f'        <core command="{command}">{name}</core>\n'
         '      </cores>\n'
         '    </emulator>\n'
     )
 
-NEW_EMUS = emu_block("capixaba-emu") + emu_block(
-    "capixaba-emu (frameskip auto)", " --frameskip auto"
+normal = f"SDL_VIDEODRIVER=kmsdrm {shlex.quote(bin_)} play %ROM% --fullscreen"
+NEW_EMUS = emu_block("capixaba-emu", normal) + emu_block(
+    "capixaba-emu (frameskip auto)", normal + " --frameskip auto"
 )
+pgo = os.environ["PGO"]
+if pgo:
+    NEW_EMUS += emu_block("capixaba-emu (Treinamento PGO)",
+                          f"python3 {shlex.quote(pgo)} %ROM%")
+    print("Treinamento PGO disponível")
 # registro antigo nosso (qualquer caminho), pra substituir em vez de duplicar
 OLD_EMU = re.compile(
-    r'[ \t]*<emulator name="capixaba-emu(?: \(frameskip auto\))?">.*?</emulator>\n?',
+    r'[ \t]*<emulator name="capixaba-emu(?: \((?:frameskip auto|Treinamento PGO)\))?">.*?</emulator>\n?',
     re.S,
 )
 WANT_EXT = [".zip", ".ZIP", ".7z", ".7Z"]
 
 out = src
+matched = 0
 changed_systems = []
 for system in ("gb", "gbc", "gba"):
     for m in re.finditer(r"<system>.*?</system>", out, re.S):
@@ -89,6 +113,7 @@ for system in ("gb", "gbc", "gba"):
         if "</emulators>" not in block:
             print(f"aviso: sistema {system} sem <emulators>, pulado")
             break
+        matched += 1
         new = OLD_EMU.sub("", block)
         # garante .zip/.7z visíveis na lista de jogos
         em = re.search(r"(<extension>)(.*?)(</extension>)", new, re.S)
@@ -98,7 +123,7 @@ for system in ("gb", "gbc", "gba"):
                 if e not in exts:
                     exts.append(e)
             new = new[:em.start()] + em.group(1) + " ".join(exts) + em.group(3) + new[em.end():]
-        new = new.replace("</emulators>", NEW_EMUS + "  </emulators>", 1)
+        new = re.sub(r"[ \t]*</emulators>", lambda _: NEW_EMUS + "  </emulators>", new, count=1)
         if new != block:
             out = out[:m.start()] + new + out[m.end():]
             changed_systems.append(system)
@@ -106,16 +131,27 @@ for system in ("gb", "gbc", "gba"):
     else:
         print(f"aviso: sistema {system} não encontrado no cfg")
 
+if not matched:
+    sys.exit("Nenhum sistema compatível encontrado. Configuração preservada.")
 if out == src:
     print("capixaba-emu já registrado apontando pra este binário. Nada a fazer.")
     sys.exit(0)
 
-bak = f"{cfg}.bak-capixaba-{time.strftime('%Y%m%d%H%M%S')}"
+cfg = os.path.realpath(cfg)
+bak = f"{cfg}.bak-capixaba-{time.strftime('%Y%m%d%H%M%S')}-{os.getpid()}"
 shutil.copy2(cfg, bak)
 print(f"backup:   {bak}")
 print(f'rollback: cp "{bak}" "{cfg}"')
-with open(cfg, "w", encoding="utf-8", errors="surrogateescape") as f:
-    f.write(out)
+with tempfile.NamedTemporaryFile(dir=os.path.dirname(cfg), delete=False) as tmp:
+    path = tmp.name
+try:
+    with open(path, "w", encoding="utf-8", errors="surrogateescape") as f:
+        f.write(out)
+    shutil.copymode(cfg, path)
+    os.replace(path, cfg)
+finally:
+    if os.path.exists(path):
+        os.unlink(path)
 print(
     "capixaba-emu registrado/atualizado em: "
     + ", ".join(changed_systems)

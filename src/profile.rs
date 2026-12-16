@@ -27,9 +27,20 @@ pub struct CoreProfile {
     pub bus_accesses: u64,
     pub irq_entries: u64,
     pub instructions: u64,
+    /// Regiões 0..15 pelo byte alto, 16 para endereços fora do mapa.
+    pub regions: [u64; 17],
+    pub fetch_arm: u64,
+    pub fetch_thumb: u64,
+    pub cache_hits: u64,
+    pub cache_misses: u64,
 }
 
 impl CoreProfile {
+    #[inline]
+    pub(crate) fn count_region(&mut self, addr: u32, count: u64) {
+        self.regions[((addr >> 24) as usize).min(16)] += count;
+    }
+
     #[inline]
     pub(crate) fn begin(&self) -> Option<(Instant, u64)> {
         self.enabled.then(|| (Instant::now(), self.nested_ns))
@@ -46,12 +57,6 @@ impl CoreProfile {
     }
 
     pub fn reset(&mut self) {
-        self.ns = [0; 4];
-        self.nested_ns = 0;
-        self.total_cycles = 0;
-        self.bus_cycles = 0;
-        self.bus_accesses = 0;
-        self.irq_entries = 0;
-        self.instructions = 0;
+        *self = Self { enabled: self.enabled, ..Self::default() };
     }
 }

@@ -256,3 +256,33 @@ fn frameskip_preserva_estado_e_audio() {
         assert_eq!(a.sys.take_audio(), b.sys.take_audio(), "{kind:?}");
     }
 }
+
+#[test]
+fn pacing_keeps_small_debt_and_rebases_after_stall() {
+    let t = Instant::now();
+    let period = Duration::from_secs_f64(1.0 / 59.73);
+    let late = t + period + Duration::from_millis(4);
+    let next = frame_deadline(t, period, late);
+    assert_eq!(next, t + period);
+    assert_eq!(frame_deadline(next, period, late), t + period * 2);
+    let stalled = t + period + Duration::from_millis(51);
+    assert_eq!(frame_deadline(t, period, stalled), stalled);
+}
+
+#[test]
+fn auto_skip_needs_debt_and_limits_consecutive_skips() {
+    let period = Duration::from_secs_f64(1.0 / 59.73);
+    let ms = Duration::from_millis;
+    assert!(!auto_skip(ms(1), ms(23), period, 0));
+    assert!(!auto_skip(ms(4), ms(16), period, 0));
+    assert!(auto_skip(ms(4), ms(16) + ms(1), period, 0));
+    assert!(!auto_skip(ms(10), ms(20), period, 1));
+    assert!(auto_skip(ms(20), ms(15), period, 1));
+    assert!(!auto_skip(ms(40), ms(30), period, 2));
+}
+
+#[test]
+fn audio_waits_for_two_stereo_buffers() {
+    assert!(!audio_ready(8191));
+    assert!(audio_ready(8192));
+}

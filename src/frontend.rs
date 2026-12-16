@@ -187,6 +187,7 @@ struct Sdl {
     game_w: usize,
     controller: *mut c_void,
     audio_device: u32,
+    audio_priming: bool,
     audio_scratch: Vec<i16>,
 }
 
@@ -241,13 +242,11 @@ impl Sdl {
             let audio_device = SDL_OpenAudioDevice(
                 std::ptr::null(), 0, &spec, std::ptr::null_mut(), 0,
             );
-            if audio_device != 0 {
-                SDL_PauseAudioDevice(audio_device, 0);
-            }
             let mut sdl = Self {
                 window, renderer, game_texture, overlay_texture, game_w,
                 controller: std::ptr::null_mut(), audio_device,
                 audio_scratch: Vec::new(),
+                audio_priming: true,
             };
             sdl.open_controller();
             Ok(sdl)
@@ -288,27 +287,39 @@ impl Sdl {
             let queued = SDL_GetQueuedAudioSize(self.audio_device);
             // 44,1 kHz estéreo i16 = 176.400 bytes/s
             let fila_ms = queued as f64 * 1000.0 / 176_400.0;
-            let underrun = queued == 0;
+            let underrun = !self.audio_priming && queued == 0;
             // Latência absurda (ex.: voltou de suspensão): limpa tudo
             // e trata a fila como neutra (50 ms) no ajuste — usar o
             // valor antigo punia o bloco novo sem motivo.
             if fila_ms > 250.0 {
-                SDL_ClearQueuedAudio(self.audio_device);
+                self.clear_audio();
             }
             let fila_ajuste = fila_para_ajuste(fila_ms);
             ajustar_audio(samples, fila_ajuste, &mut self.audio_scratch);
-            SDL_QueueAudio(
+            let result = SDL_QueueAudio(
                 self.audio_device,
                 self.audio_scratch.as_ptr() as *const c_void,
                 (self.audio_scratch.len() * 2) as u32,
             );
+            // A SDL abre pausada. Encher com áudio real antes de consumir
+            // evita iniciar com menos de um buffer de 1024 pares.
+            if self.audio_priming && result == 0
+                && audio_ready(SDL_GetQueuedAudioSize(self.audio_device))
+            {
+                SDL_PauseAudioDevice(self.audio_device, 0);
+                self.audio_priming = false;
+            }
             (fila_ms, underrun)
         }
     }
 
-    fn clear_audio(&self) {
+    fn clear_audio(&mut self) {
         if self.audio_device != 0 {
-            unsafe { SDL_ClearQueuedAudio(self.audio_device) };
+            unsafe {
+                if !self.audio_priming { SDL_PauseAudioDevice(self.audio_device, 1); }
+                SDL_ClearQueuedAudio(self.audio_device);
+            }
+            self.audio_priming = true;
         }
     }
 
@@ -552,6 +563,7 @@ struct App {
     axis_x: i16,
     axis_y: i16,
     fast_forward: bool,
+    resync: bool,
     quit: bool,
     frames: u64,
     show_fps: bool,
@@ -621,6 +633,7 @@ impl App {
             axis_x: 0,
             axis_y: 0,
             fast_forward: false,
+            resync: false,
             quit: false,
             show_fps: true,
             fb_scratch: Vec::new(),
@@ -739,6 +752,7 @@ impl App {
             Ok(data) if self.sys.load_state(&data) => {
                 // Restaurar CPU e periféricos sem reverter a bateria da sessão.
                 if let Some(bytes) = battery { self.sys.load_save_ram(&bytes); }
+                self.resync = true;
                 self.say(format!("ESTADO {} CARREGADO", self.slot));
                 self.menu_open = false;
             }
@@ -763,6 +777,7 @@ impl App {
     }
 
     fn restart_with(&mut self, battery: &[u8]) {
+        self.resync = true;
         self.sys = make_system_arc(self.rom.clone(), self.kind);
         self.sys.load_save_ram(battery);
         self.apply_cheats();
@@ -1130,6 +1145,29 @@ impl App {
     }
 }
 
+fn audio_ready(bytes: u32) -> bool {
+    bytes >= 2 * 1024 * 4 // dois buffers estéreo i16, cerca de 46 ms
+}
+
+fn frame_deadline(previous: Instant, period: Duration, now: Instant) -> Instant {
+    let deadline = previous + period;
+    if now.saturating_duration_since(deadline) > Duration::from_millis(50) {
+        now
+    } else {
+        deadline
+    }
+}
+
+// Não sacrificar uma imagem por um pico isolado. Só permitir o segundo
+// salto quando o atraso já exceder um quadro inteiro.
+fn auto_skip(lag: Duration, work: Duration, period: Duration, streak: u32) -> bool {
+    match streak {
+        0 => lag >= period / 2 || (lag >= period / 6 && work > period),
+        1 => lag >= period,
+        _ => false,
+    }
+}
+
 pub fn play(rom: Arc<[u8]>, kind: Kind, rom_path: PathBuf, opts: PlayOptions) -> Result<(), String> {
     let mut app = App::new(rom, kind, rom_path, &opts).map_err(|e| format!("Erro ao abrir save: {e}"))?;
     let mut sdl = Sdl::new(opts.fullscreen, app.sys.width(), app.sys.height())?;
@@ -1142,7 +1180,7 @@ pub fn play(rom: Arc<[u8]>, kind: Kind, rom_path: PathBuf, opts: PlayOptions) ->
             let mut f = std::fs::File::create(path)
                 .map_err(|e| format!("perf-log: {e}"))?;
             use std::io::Write;
-            writeln!(f, "bloco,sistema,fps_capacidade,frame_ms_medio,frame_ms_p95,frame_ms_max,velocidade,menu_aberto,frame_real_ms_medio,frame_real_ms_max,hitches,rss_kb,audio_fila_ms,audio_underruns,tempo_s,fps_real,quadros_jogo,core_ms,cpu_ms,bus_ms,irq_ms,ppu_ms,timers_ms,dma_ms,som_rtc_ms,audio_sdl_ms,overlay_ms,apresentacao_ms,frameskip_pulados").map_err(|e|format!("perf-log: {e}"))?;
+            writeln!(f, "bloco,sistema,fps_capacidade,frame_ms_medio,frame_ms_p95,frame_ms_max,velocidade,menu_aberto,frame_real_ms_medio,frame_real_ms_max,hitches,rss_kb,audio_fila_ms,audio_underruns,tempo_s,fps_real,quadros_jogo,core_ms,cpu_ms,bus_ms,irq_ms,ppu_ms,timers_ms,dma_ms,som_rtc_ms,audio_sdl_ms,overlay_ms,apresentacao_ms,frameskip_pulados,bus_bios,bus_ewram,bus_iwram,bus_io,bus_palette,bus_vram,bus_oam,bus_gamepak,bus_save,bus_outros,fetch_arm,fetch_thumb,icache_hits,icache_misses,irq_entradas").map_err(|e|format!("perf-log: {e}"))?;
             Some(f)
         }
         None => None,
@@ -1154,15 +1192,17 @@ pub fn play(rom: Arc<[u8]>, kind: Kind, rom_path: PathBuf, opts: PlayOptions) ->
     let mut perf_skipped = 0u32;
     let mut skip_streak = 0u32;
     let mut fixed_counter = 0u32;
-    let mut prev_work_ms = 0.0f64;
+    let mut prev_work = Duration::ZERO;
     let mut perf_audio_ms = 0.0f64;
     let mut last_frame_at: Option<Instant> = None;
     let mut perf_block = 0u64;
+    let mut counts = [0u64; 15];
     let mut parts = [0.0f64; 11];
     let mut playing = 0u32;
     let session_start = Instant::now();
 
     while !app.quit {
+        let before = (app.menu_open, app.fast_forward, app.speed, app.sound_on, app.frameskip);
         // Eventos
         loop {
             let mut event = [0u8; 56];
@@ -1198,6 +1238,15 @@ pub fn play(rom: Arc<[u8]>, kind: Kind, rom_path: PathBuf, opts: PlayOptions) ->
             }
         }
 
+        if std::mem::take(&mut app.resync)
+            || before != (app.menu_open, app.fast_forward, app.speed, app.sound_on, app.frameskip)
+        {
+            sdl.clear_audio();
+            next_frame = Instant::now();
+            prev_work = Duration::ZERO;
+            skip_streak = 0;
+            fixed_counter = 0;
+        }
         let logging = perf_file.is_some();
         // Sem perf-log, nenhum relógio por quadro além do pacing (52).
         let work_start = (logging || app.frameskip == Frameskip::Auto).then(Instant::now);
@@ -1224,12 +1273,10 @@ pub fn play(rom: Arc<[u8]>, kind: Kind, rom_path: PathBuf, opts: PlayOptions) ->
                             fixed_counter += 1;
                             fixed_counter % (n as u32 + 1) != 0
                         }
-                        Frameskip::Auto => {
-                            let behind = Instant::now()
-                                .saturating_duration_since(next_frame)
-                                .as_secs_f64() * 1000.0;
-                            (prev_work_ms > 16.74 || behind > 8.0) && skip_streak < 2
-                        }
+                        Frameskip::Auto => auto_skip(
+                            work_start.unwrap().saturating_duration_since(next_frame),
+                            prev_work, frame_time, skip_streak,
+                        ),
                     }
                 };
                 if last {
@@ -1252,6 +1299,13 @@ pub fn play(rom: Arc<[u8]>, kind: Kind, rom_path: PathBuf, opts: PlayOptions) ->
                 // (PPU/timers/DMA/som) saem antes da repartição.
                 let (mut bus_share, mut irq_share) = (0.0f64, 0.0f64);
                 if let Some(profile) = app.sys.profile() {
+                    let r = &profile.regions;
+                    let frame_counts = [
+                        r[0], r[2], r[3], r[4], r[5], r[6], r[7], r[8..14].iter().sum(),
+                        r[14] + r[15], r[1] + r[16], profile.fetch_arm, profile.fetch_thumb,
+                        profile.cache_hits, profile.cache_misses, profile.irq_entries,
+                    ];
+                    for (sum, n) in counts.iter_mut().zip(frame_counts) { *sum += n; }
                     for (i,ns) in profile.ns.iter().enumerate() {
                         let ms = *ns as f64 / 1_000_000.0;
                         parts[4+i] += ms;
@@ -1293,14 +1347,12 @@ pub fn play(rom: Arc<[u8]>, kind: Kind, rom_path: PathBuf, opts: PlayOptions) ->
         } else {
             perf_audio_ms = 0.0;
             app.sys.discard_audio();
-            sdl.clear_audio();
         }
         let overlay_start = logging.then(Instant::now);
         let overlay_dirty = app.draw_overlay(&mut canvas);
         if let Some(t) = overlay_start { parts[9] += t.elapsed().as_secs_f64() * 1000.0; }
         let display_start = logging.then(Instant::now);
         let work_ms = work_start.map(|t| t.elapsed().as_secs_f64() * 1000.0).unwrap_or(0.0);
-        if !app.menu_open { prev_work_ms = work_ms; }
         let dst = app.dst_rect();
         let show_overlay = app.overlay_visible();
         // fb emprestado do core/scratch: apresentar antes de voltar a
@@ -1315,6 +1367,10 @@ pub fn play(rom: Arc<[u8]>, kind: Kind, rom_path: PathBuf, opts: PlayOptions) ->
             show_overlay,
         );
         if let Some(t) = display_start { parts[10] += t.elapsed().as_secs_f64() * 1000.0; }
+        // Manter work_ms do CSV separado da apresentação por compatibilidade.
+        if !app.menu_open && app.frameskip == Frameskip::Auto {
+            prev_work = work_start.unwrap().elapsed();
+        }
         app.frames += 1;
         app.fps_count += 1;
         let fps_elapsed = app.fps_since.elapsed().as_secs_f64();
@@ -1353,9 +1409,10 @@ pub fn play(rom: Arc<[u8]>, kind: Kind, rom_path: PathBuf, opts: PlayOptions) ->
                 let mut means = parts;
                 for v in &mut means { *v /= perf_samples.len() as f64; }
                 if let Some(f) = &mut perf_file {
+                    let counters = counts.map(|n| n.to_string()).join(",");
                     if let Err(e) = writeln!(
                         f,
-                        "{},{:?},{:.1},{:.3},{:.3},{:.3},{},{},{:.3},{:.3},{},{},{:.1},{},{:.3},{:.2},{},{:.4},{:.4},{:.4},{:.4},{:.4},{:.4},{:.4},{:.4},{:.4},{:.4},{:.4},{}",
+                        "{},{:?},{:.1},{:.3},{:.3},{:.3},{},{},{:.3},{:.3},{},{},{:.1},{},{:.3},{:.2},{},{:.4},{:.4},{:.4},{:.4},{:.4},{:.4},{:.4},{:.4},{:.4},{:.4},{:.4},{},{counters}",
                         perf_block,
                         app.kind,
                         1000.0 / avg.max(0.001),
@@ -1382,6 +1439,7 @@ pub fn play(rom: Arc<[u8]>, kind: Kind, rom_path: PathBuf, opts: PlayOptions) ->
                 }
                 playing = 0;
                 parts.fill(0.0);
+                counts.fill(0);
                 perf_samples.clear();
                 perf_real.clear();
                 perf_hitches = 0;
@@ -1402,12 +1460,10 @@ pub fn play(rom: Arc<[u8]>, kind: Kind, rom_path: PathBuf, opts: PlayOptions) ->
             }
         }
 
-        next_frame += frame_time;
         let now = Instant::now();
+        next_frame = frame_deadline(next_frame, frame_time, now);
         if next_frame > now {
             std::thread::sleep(next_frame - now);
-        } else {
-            next_frame = now;
         }
     }
 

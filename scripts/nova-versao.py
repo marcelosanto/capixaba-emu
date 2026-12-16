@@ -17,9 +17,9 @@ pattern = r'(?m)^name = "capixaba-emu"\nversion = "(\d+)\.(\d+)\.(\d+)"$'
 match = re.search(pattern, source)
 if not match or match[0] not in locked:
     parser.error("confira as versões do Cargo.toml e Cargo.lock")
-major, minor, _ = map(int, match.groups())
+major, minor, patch = map(int, match.groups())
 current = ".".join(match.groups())
-version = f"{major}.{minor + 1}.0"
+version = f"{major}.{minor}.{patch + 1}"
 title, sep, history = notes.partition("\n## ")
 if not sep or not history.startswith(current + " ") or f"## {version} " in notes:
     parser.error("a nota mais recente deve corresponder à versão atual")

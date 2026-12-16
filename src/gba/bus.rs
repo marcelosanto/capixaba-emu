@@ -548,11 +548,19 @@ impl Bus {
         self.io[off..off + 2].copy_from_slice(&v.to_le_bytes());
     }
 
+    pub(super) fn set_irq_mirror(&mut self, value: u16) {
+        let bytes = value.to_le_bytes();
+        if self.iwram[0x7FF8..0x7FFA] != bytes {
+            self.iwram[0x7FF8..0x7FFA].copy_from_slice(&bytes);
+            self.note_write(0x0300_7ff8);
+        }
+    }
+
     pub(super) fn request_irq(&mut self, mask: u16) {
         let f = self.io16(0x202) | mask;
         self.set_io16(0x202, f);
         let cur = u16::from_le_bytes([self.iwram[0x7FF8], self.iwram[0x7FF9]]) | mask;
-        self.iwram[0x7FF8..0x7FFA].copy_from_slice(&cur.to_le_bytes());
+        self.set_irq_mirror(cur);
         if mask != 0 {
             self.halted = false;
         }
@@ -595,21 +603,7 @@ impl Bus {
     #[inline]
     pub(super) fn charge(&mut self, addr: u32, width: u32) {
         let cost = self.access_cost(addr, width);
-        self.access_cycles += cost;
-        self.last_access = addr;
-        if self.profile.enabled {
-            self.profile.bus_accesses += 1;
-            self.profile.bus_cycles += cost as u64;
-        }
-        if (0x08..=0x0D).contains(&(addr >> 24)) {
-            // Dado em ROM ocupa o barramento: buffer se perde.
-            self.clear_prefetch();
-        } else if self.prefetch_halfwords > 0 && self.prefetch_on {
-            // Ciclos livres fora da ROM enchem o buffer (task 38):
-            // ~1 halfword a cada 2 ciclos, teto de 8 como no hardware.
-            let fill = ((cost + 1) / 2) as u8;
-            self.prefetch_halfwords = (self.prefetch_halfwords + fill).min(8);
-        }
+        self.account(addr, cost, (0x08..=0x0D).contains(&(addr >> 24)));
     }
 
     /// Contabiliza um acesso já decodificado (0.15.0): os caminhos
@@ -622,6 +616,7 @@ impl Bus {
         self.access_cycles += cost;
         self.last_access = addr;
         if self.profile.enabled {
+            self.profile.count_region(addr, 1);
             self.profile.bus_accesses += 1;
             self.profile.bus_cycles += cost as u64;
         }
@@ -662,7 +657,7 @@ impl Bus {
                 self.prefetch_halfwords = (self.prefetch_halfwords + 1).min(8);
                 1
             } else {
-                let c = self.access_cost(addr, width);
+                let c = self.rom_cost(addr, width);
                 self.prefetch_start = addr.wrapping_add(width);
                 self.prefetch_halfwords = 1;
                 c
@@ -675,6 +670,8 @@ impl Bus {
         self.access_cycles += cost;
         self.last_access = addr;
         if self.profile.enabled {
+            if width == 2 { self.profile.fetch_thumb += 1; } else { self.profile.fetch_arm += 1; }
+            self.profile.count_region(addr, 1);
             self.profile.bus_accesses += 1;
             self.profile.bus_cycles += cost as u64;
         }
@@ -719,38 +716,60 @@ impl Bus {
     /// região cacheável, pré-busca o bloco sequencial seguinte
     /// (4 instruções) sem cobrar nada — a cobrança acontece na busca
     /// de cada uma, exatamente como sem cache.
+    #[inline]
     pub(super) fn fetch_cached(&mut self, addr: u32, thumb: bool) -> Option<(u32, u8)> {
         let gen = self.code_gen(addr)?;
         let tag = addr | thumb as u32;
         let entry = self.icache[Self::icache_index(tag)];
         if entry.tag == tag && entry.gen == gen {
+            if self.profile.enabled { self.profile.cache_hits += 1; }
             return Some((entry.op, entry.kind));
         }
+        if self.profile.enabled { self.profile.cache_misses += 1; }
+        Some(self.fill_code(addr, thumb, gen))
+    }
+
+    // Uma única validação para até quatro instruções. A fatia termina
+    // antes da próxima geração de RAM, do GPIO ou do fim físico da ROM.
+    fn fill_code(&mut self, addr: u32, thumb: bool, gen: u32) -> (u32, u8) {
         let width = if thumb { 2 } else { 4 };
-        let mut result = None;
-        for i in 0..4u32 {
-            let a = addr.wrapping_add(i * width);
-            // Não cruza região nem entra em GPIO/EEPROM.
-            if self.code_gen(a) != Some(gen) && i > 0 {
-                break;
+        let a = addr as usize;
+        let bytes = match addr >> 24 {
+            2 => &self.ewram[a & 0x3ffff..((a & 0x3c000) + 0x4000)],
+            3 => &self.iwram[a & 0x7fff..((a & 0x7800) + 0x800)],
+            8..=12 => {
+                let off = a & 0x1ff_ffff;
+                let end = if addr < 0x0800_00c4 { 0xc4 } else { 0x200_0000 };
+                self.rom.get(off..end.min(self.rom.len())).unwrap_or_default()
             }
-            let op = if thumb {
-                self.read16_inner(a) as u32
-            } else {
-                self.read32_inner(a)
-            };
-            let kind = if thumb {
-                (op >> 12) as u8
-            } else {
-                (((op >> 28) << 3) | ((op >> 25) & 7)) as u8
-            };
-            let t = a | thumb as u32;
-            self.icache[Self::icache_index(t)] = ICacheEntry { tag: t, op, gen, kind };
-            if i == 0 {
-                result = Some((op, kind));
-            }
+            _ => &[][..],
+        };
+        let tag = addr | thumb as u32;
+        if bytes.len() < width {
+            // BIOS ou leitura parcial fora da ROM: preservar o caminho geral.
+            let op = if thumb { self.read16_inner(addr) as u32 } else { self.read32_inner(addr) };
+            return self.store_code(tag, op, gen);
         }
-        result
+        let mut first = (0, 0);
+        for (i, chunk) in bytes.chunks_exact(width).take(4).enumerate() {
+            let op = if thumb { read_u16_at(chunk, 0) as u32 } else { read_u32_at(chunk, 0) };
+            let t = tag + (i * width) as u32;
+            let kind = Self::decode_kind(op, thumb);
+            self.icache[Self::icache_index(t)] = ICacheEntry { tag: t, op, gen, kind };
+            if i == 0 { first = (op, kind); }
+        }
+        first
+    }
+
+    #[inline]
+    fn decode_kind(op: u32, thumb: bool) -> u8 {
+        if thumb { (op >> 12) as u8 } else { (((op >> 28) << 3) | ((op >> 25) & 7)) as u8 }
+    }
+
+    fn store_code(&mut self, tag: u32, op: u32, gen: u32) -> (u32, u8) {
+        let kind = Self::decode_kind(op, tag & 1 != 0);
+        self.icache[Self::icache_index(tag)] = ICacheEntry { tag, op, gen, kind };
+        (op, kind)
     }
 
     /// Busca Thumb: (opcode, hi nibble pré-decodificado).
@@ -1293,35 +1312,33 @@ impl Bus {
                 return false;
             }
         }
-        // Cobrança idêntica à sequência read/write, simulando
-        // last_access/prefetch sem tocar memória.
-        let mut total_cost = 0u32;
-        let mut s = src;
-        let mut d = dst;
-        for _ in 0..count {
-            let rc = self.access_cost(s, width);
-            total_cost += rc;
-            self.last_access = s;
-            if (0x08..=0x0D).contains(&(s >> 24)) {
-                self.clear_prefetch();
-            } else if self.prefetch_halfwords > 0 && self.prefetch_on {
-                self.prefetch_halfwords =
-                    (self.prefetch_halfwords + ((rc + 1) / 2) as u8).min(8);
-            }
-            let wc = self.access_cost(d, width);
-            total_cost += wc;
-            self.last_access = d;
-            if self.prefetch_halfwords > 0 && self.prefetch_on {
-                self.prefetch_halfwords =
-                    (self.prefetch_halfwords + ((wc + 1) / 2) as u8).min(8);
-            }
-            if !fixed {
-                s = s.wrapping_add(width);
-            }
-            d = d.wrapping_add(width);
+        // O destino validado é interno. Só a primeira leitura de ROM pode
+        // ser sequencial, pois as demais vêm após uma escrita interna.
+        // Não atravessar um par WAITCNT nem os registradores GPIO.
+        let last_src = if fixed { src } else { src + (count - 1) * width };
+        if src_region >= 8 && (src >> 25 != last_src >> 25
+            || (src <= 0x0800_00c9 && last_src >= 0x0800_00c4)) {
+            return false;
         }
+        let rc = self.access_cost(src, width);
+        let wc = self.access_cost(dst, width);
+        self.last_access = dst;
+        let rest = if src_region >= 8 {
+            self.clear_prefetch();
+            self.rom_cost(last_src, width)
+        } else {
+            if self.prefetch_halfwords > 0 && self.prefetch_on {
+                let fill = ((rc + 1) / 2 + (wc + 1) / 2) * count;
+                self.prefetch_halfwords = (self.prefetch_halfwords as u32 + fill).min(8) as u8;
+            }
+            rc
+        };
+        let total_cost = rc + (count - 1) * rest + count * wc;
+        self.last_access = dst + (count - 1) * width;
         self.access_cycles += total_cost;
         if self.profile.enabled {
+            self.profile.count_region(src, count as u64);
+            self.profile.count_region(dst, count as u64);
             self.profile.bus_accesses += count as u64 * 2;
             self.profile.bus_cycles += total_cost as u64;
         }

@@ -87,7 +87,7 @@ Use apenas códigos da sua versão da ROM, de preferência com um backup.
 
 Consulte [novidades.md](novidades.md). Para cada atualização execute
 `scripts/nova-versao.py "Primeira novidade" "Outra novidade"` uma vez.
-O script incrementa a versão minor, sincroniza os dois arquivos Cargo
+O script incrementa o patch (por exemplo, 0.18.0 → 0.18.1), sincroniza os dois arquivos Cargo
 e acrescenta as notas no topo. Compilar não altera a versão.
 
 ## Roadmap
@@ -128,7 +128,28 @@ O CSV agrupa 60 iterações por linha. A primeira coluna se chama `bloco` (antes
 - `core_ms` inclui entrada e emulação. No GBA, `cpu_ms`, `bus_ms`, `irq_ms`, `ppu_ms`, `timers_ms`, `dma_ms` e `som_rtc_ms` repartem o custo por subsistema (estimativa por contadores, não cronômetro por acesso). Em GB e GBC todo o núcleo aparece no restante. `frameskip_pulados` conta os quadros sem renderização no bloco.
 - `audio_sdl_ms`, `overlay_ms` e `apresentacao_ms` são médias por iteração. A apresentação inclui eventual bloqueio do driver. `audio_underruns` conta observações de fila vazia por bloco após o aquecimento.
 
+No GBA, as colunas adicionais de cada bloco são totais. As dez colunas de `bus_bios` a `bus_outros` agrupam acessos cobrados por região do endereço, incluindo buscas e cópias em bloco. `bus_gamepak` cobre 08–0D, inclusive GPIO e EEPROM. `fetch_arm` e `fetch_thumb` contam buscas, inclusive de instruções condicionais. `icache_hits` e `icache_misses` contam apenas consultas cacheáveis, sem contar a leitura antecipada. `irq_entradas` conta entradas de interrupção. Esses contadores não medem tempo no processador do aparelho.
+
 Para jogar sem o custo de instrumentação, omita `--perf-log`.
+
+### PGO experimental
+
+Use o mesmo código, alvo e compilador nas três etapas. Instale o llvm-profdata da mesma versão principal do LLVM mostrado por `rustc -vV`. Defina `LLVM_PROFDATA` para escolher outro caminho. A compilação usa os pré-requisitos do alvo, inclusive SDL2 e linker. Na raiz do projeto:
+
+```sh
+sh scripts/pgo.sh r36s normal
+sh scripts/pgo.sh r36s treino
+```
+
+Copie `target/pgo/r36s/treino` para o portátil ao lado do executável normal, sem substituí-lo. No portátil, use uma pasta nova para cada coleta e uma cópia isolada do jogo. Saia normalmente para gravar os perfis.
+
+```sh
+mkdir -p /storage/teste-emu/perfis-0181
+chmod +x ./treino
+SDL_VIDEODRIVER=kmsdrm LLVM_PROFILE_FILE=/storage/teste-emu/perfis-0181/%m-%p.profraw ./treino play /storage/teste-emu/teste.gba --fullscreen --frameskip 0
+```
+
+Copie os arquivos .profraw para uma pasta exclusiva no PC e execute `sh scripts/pgo.sh r36s otimizado /caminho/dos/perfis`. Compare os binários normal e otimizado em `target/pgo/r36s/` usando o mesmo estado de teste, som, velocidade e percurso. A build de treino serve apenas para coleta. Para treino local, troque r36s por pc e use os binários em `target/pgo/pc/` com perfis gerados no PC.
 
 ## Instalação no R36S (Arch-R)
 
@@ -142,6 +163,19 @@ emulador extra em GB/GBC/GBA no EmulationStation — nas opções
 versão, copie o pacote novo por cima e rode o instalador de novo:
 ele substitui o registro antigo sem duplicar. Depois reinicie o
 EmulationStation e escolha o capixaba-emu nas opções do jogo.
+
+### Treinamento no menu do Arch-R
+
+Com Python 3, coloque também `treino` e `treinar-archr.py` ao lado de
+`capixaba-emu`. Os executáveis precisam da mesma versão. Rode
+`chmod +x capixaba-emu treino` e `sh instalar-archr.sh`. Reinicie o
+EmulationStation e selecione **capixaba-emu (Treinamento PGO)** para
+um jogo de GB, GBC ou GBA. A sessão roda em primeiro plano a 1x e
+sem frameskip automático. Saia pelo menu para gravar o perfil.
+O modo usa uma cópia da ROM por caminho em `/storage/teste-emu/jogos-pgo/`
+e conserva o progresso de treinamento separado. Reserve espaço no cartão.
+Confira `/storage/teste-emu/pgo.log` e `/storage/teste-emu/perfis-0182/`
+na versão 0.18.2. Não misture perfis de versões diferentes.
 
 ## Licença
 
