@@ -158,24 +158,26 @@ Baixe o pacote da release, copie a pasta para
 dela (no repositório, o script fica em `scripts/instalar-archr.sh`):
 ele faz backup do `es_systems.cfg`, registra o capixaba-emu como
 emulador extra em GB/GBC/GBA no EmulationStation — nas opções
-`capixaba-emu` e `capixaba-emu (frameskip auto)` — e garante
+`capixaba-emu` e `capixaba_auto-emu` — e garante
 `.zip`/`.7z` nas extensões, sem remover o RetroArch. Ao atualizar de
 versão, copie o pacote novo por cima e rode o instalador de novo:
 ele substitui o registro antigo sem duplicar. Depois reinicie o
 EmulationStation e escolha o capixaba-emu nas opções do jogo.
+
+O Arch-R usa runemu.sh e requer permissão de escrita em `/usr/bin`. O instalador cria `start_capixaba.sh`, `start_capixaba_auto.sh` e, com treino, `start_capixaba_pgo.sh`. Nunca substitui um inicializador sem a marca do projeto. Após atualizar, selecione novamente os modos auto e PGO. Se uma atualização do sistema remover os scripts, rode o instalador de novo.
 
 ### Treinamento no menu do Arch-R
 
 Com Python 3, coloque também `treino` e `treinar-archr.py` ao lado de
 `capixaba-emu`. Os executáveis precisam da mesma versão. Rode
 `chmod +x capixaba-emu treino` e `sh instalar-archr.sh`. Reinicie o
-EmulationStation e selecione **capixaba-emu (Treinamento PGO)** para
+EmulationStation e selecione **capixaba_pgo-emu** para
 um jogo de GB, GBC ou GBA. A sessão roda em primeiro plano a 1x e
 sem frameskip automático. Saia pelo menu para gravar o perfil.
 O modo usa uma cópia da ROM por caminho em `/storage/teste-emu/jogos-pgo/`
 e conserva o progresso de treinamento separado. Reserve espaço no cartão.
-Confira `/storage/teste-emu/pgo.log` e `/storage/teste-emu/perfis-0182/`
-na versão 0.18.2. Não misture perfis de versões diferentes.
+Confira `/storage/teste-emu/pgo.log` e `/storage/teste-emu/perfis-0183/`
+na versão 0.18.3. Não misture perfis de versões diferentes.
 
 ## Licença
 

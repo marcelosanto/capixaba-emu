@@ -1,5 +1,10 @@
 # Novidades do Capixaba Emu
 
+## 0.18.3 — 2026-12-16
+
+- Corrigida a inicialização pelo menu do Arch-R. O instalador cria os atalhos que o runemu.sh usa para o modo normal, frameskip automático e treinamento PGO.
+- O instalador avisa se o comando 7z estiver ausente e preserva inicializadores de outros programas.
+
 ## 0.18.2 — 2026-12-16
 
 - O EmulationStation do Arch-R agora oferece Treinamento PGO para GB, GBC e GBA. Escolha um jogo por vez e volte ao menu ao sair.

@@ -10,9 +10,9 @@
 #
 # Registra até três opções de lançamento:
 #   capixaba-emu                    -> normal
-#   capixaba-emu (frameskip auto)   -> pra cena pesada, sem precisar SSH
+#   capixaba_auto-emu   -> pra cena pesada, sem precisar SSH
 #
-#   capixaba-emu (Treinamento PGO) -> uma sessão isolada, se instalado
+#   capixaba_pgo-emu -> uma sessão isolada, se instalado
 # Sempre faz backup antes de alterar. Se o seu es_systems.cfg fica em
 # outro lugar: CAPIXABA_ES_CFG=/caminho/es_systems.cfg sh instalar-archr.sh
 set -eu
@@ -64,10 +64,11 @@ echo "binário:     $BIN"
 
 if ! command -v python3 >/dev/null 2>&1; then
   echo "python3 não encontrado; não editei o arquivo."
-  echo "Adicione manualmente, em <emulators> de gb/gbc/gba, um emulador"
-  echo "com comando: SDL_VIDEODRIVER=kmsdrm $BIN play %ROM% --fullscreen"
-  echo "e outro igual com --frameskip auto no fim."
   exit 1
+fi
+
+if ! command -v 7z >/dev/null 2>&1; then
+  echo "Aviso: sem 7z no PATH. Use ROMs descompactadas ou ZIP."
 fi
 
 PGO="$PGO" BIN="$BIN" CFG="$CFG" python3 - <<'PY'
@@ -86,20 +87,54 @@ def emu_block(name, command):
         '    </emulator>\n'
     )
 
-normal = f"SDL_VIDEODRIVER=kmsdrm {shlex.quote(bin_)} play %ROM% --fullscreen"
-NEW_EMUS = emu_block("capixaba-emu", normal) + emu_block(
-    "capixaba-emu (frameskip auto)", normal + " --frameskip auto"
-)
+# O runemu.sh do Arch-R ignora command e executa start_${CORE%-*}.sh.
+# IDs sem espaços, com prefixos distintos antes do último hífen.
+bindir = os.environ.get("CAPIXABA_ARCHR_BIN_DIR", "/usr/bin")
+marker = "# Gerado por capixaba-emu para Arch-R"
+normal = f"env SDL_VIDEODRIVER=kmsdrm {shlex.quote(bin_)} play %ROM% --fullscreen"
+commands = {
+    "capixaba-emu": normal,
+    "capixaba_auto-emu": normal + " --frameskip auto",
+}
 pgo = os.environ["PGO"]
 if pgo:
-    NEW_EMUS += emu_block("capixaba-emu (Treinamento PGO)",
-                          f"python3 {shlex.quote(pgo)} %ROM%")
-    print("Treinamento PGO disponível")
-# registro antigo nosso (qualquer caminho), pra substituir em vez de duplicar
+    commands["capixaba_pgo-emu"] = f"python3 {shlex.quote(pgo)} %ROM%"
+NEW_EMUS = "".join(emu_block(name, cmd) for name, cmd in commands.items())
 OLD_EMU = re.compile(
-    r'[ \t]*<emulator name="capixaba-emu(?: \((?:frameskip auto|Treinamento PGO)\))?">.*?</emulator>\n?',
+    r'[ \t]*<emulator name="capixaba(?:_auto|_pgo)?-emu(?: \((?:frameskip auto|Treinamento PGO)\))?">.*?</emulator>\n?',
     re.S,
 )
+
+def install_launchers():
+    pending = {}
+    for core, command in commands.items():
+        path = os.path.join(bindir, "start_" + core.rsplit("-", 1)[0] + ".sh")
+        if os.path.lexists(path):
+            if os.path.islink(path) or not os.path.isfile(path):
+                sys.exit(f"Inicializador externo preservado: {path}")
+            with open(path, "rb") as f:
+                if f.readline() != b"#!/bin/sh\n" or f.readline() != (marker + "\n").encode():
+                    sys.exit(f"Inicializador desconhecido preservado: {path}")
+        # O argumento 2 é a plataforma. O primeiro já contém o caminho inteiro.
+        prefix, suffix = command.rsplit("%ROM%", 1)
+        pending[path] = (f"#!/bin/sh\n{marker}\nset -eu\n"
+                         'test -f "${1:-}" || { echo "ROM ausente: ${1:-}" >&2; exit 1; }\n'
+                         f'exec {prefix}"$1"{suffix}\n')
+    for path, content in pending.items():
+        temp = None
+        try:
+            with tempfile.NamedTemporaryFile(dir=bindir, mode="w", delete=False) as f:
+                temp = f.name
+                f.write(content)
+            os.chmod(temp, 0o755)
+            os.replace(temp, path)
+            print("Inicializador:", path)
+        except OSError as exc:
+            sys.exit(f"Não consegui instalar {path}: {exc}. Configuração do menu preservada.")
+        finally:
+            if temp and os.path.exists(temp):
+                os.unlink(temp)
+
 WANT_EXT = [".zip", ".ZIP", ".7z", ".7Z"]
 
 out = src
@@ -133,6 +168,8 @@ for system in ("gb", "gbc", "gba"):
 
 if not matched:
     sys.exit("Nenhum sistema compatível encontrado. Configuração preservada.")
+install_launchers()
+print("Opções:", ", ".join(commands))
 if out == src:
     print("capixaba-emu já registrado apontando pra este binário. Nada a fazer.")
     sys.exit(0)
@@ -155,7 +192,7 @@ finally:
 print(
     "capixaba-emu registrado/atualizado em: "
     + ", ".join(changed_systems)
-    + " (normal + frameskip auto; .zip/.7z na lista)."
+    + " (.zip/.7z na lista)."
 )
 print("Reinicie o EmulationStation (ou o aparelho) pra aparecer.")
 PY
