@@ -2,7 +2,15 @@
 
 Emulador standalone, sem RetroArch, pensado pro R36S: menu grande em
 PT-BR, controles no padrão do Arch-R, save/savestate/rewind/fast-forward
-do nosso jeito. Nome provisório — troca fácil.
+do nosso jeito.
+
+> Use apenas ROMs de jogos que você possui. Este projeto não inclui
+> ROMs, BIOS nem arquivos de jogos comerciais.
+
+## Por que é viável (diferente do DS)
+GB/GBC: CPU SM83 a 4–8 MHz. GBA: um ARM7TDMI a 16,78 MHz. Um
+interpretador Rust bem feito roda isso com folga enorme num Cortex-A35
+— **não precisa de JIT**. O DS é que exigia recompilador.
 
 ## Estado atual — GB, GBC e GBA
 - **Frontend SDL2** (`capixaba-emu play <rom> [--fullscreen] [--fit]`):
@@ -88,15 +96,31 @@ O script incrementa a versão minor, sincroniza os dois arquivos Cargo
 e acrescenta as notas no topo. Compilar não altera a versão.
 
 ## Roadmap
-1. **Testar no R36S**: compilar aarch64 (cross ou no aparelho via SSH),
-   conferir mapeamento do controle no Arch-R e o Wayland/SDL2.
+1. **Desempenho no R36S**: fechar os 59,73 fps sustentados nas cenas
+   pesadas de GBA (hoje 44–58 fps no aparelho; frameskip adaptativo
+   opcional cobre o restante).
 2. **Quirks GB/GBC**: dmg_sound/halt_bug, Mooneye, link cable.
-3. **GBA completo**: porte do core Kotlin + DirectSound + DMA/timers/IRQ.
-4. **Empacotamento Arch-R**: binário aarch64 em `/storage`, entrada no
-   `systems.cfg` do usuário como emulador alternativo de gb/gbc/gba
-   (sem apagar o RetroArch — rollback é só trocar a seleção).
-5. Extras: rewind, fast-forward, shaders simples (LCD grid), capas,
-   netplay/link por rede (o multiplayer do app Android pode inspirar).
+3. Extras: rewind, shaders simples (LCD grid), capas, netplay/link
+   por rede.
+
+## Instalar no R36S (Arch-R)
+Com o pacote de release (`capixaba-emu-r36s.zip`) copiado para
+`/storage/capixaba-emu-r36s` no aparelho:
+
+```sh
+cd /storage/capixaba-emu-r36s
+sh instalar-archr.sh
+```
+
+O instalador faz backup do `es_systems.cfg`, registra o capixaba-emu
+(e a variante com frameskip automático) como emulador alternativo de
+GB/GBC/GBA sem remover o RetroArch e garante `.zip`/`.7z` nas
+extensões. Depois é só escolher o jogo no EmulationStation e selecionar
+o capixaba-emu nas opções de lançamento. Rodar o instalador de novo
+atualiza o registro para a pasta atual.
+
+## Licença
+MIT — veja [LICENSE](LICENSE).
 
 ## Build
 ```sh
@@ -108,11 +132,11 @@ cargo build --release
 
 ### Teste opcional com ROM local
 
-Para repetir o teste de SRAM e de retomada com Ária da Tristeza BR-USA T2.4,
+Para repetir o teste de SRAM e de retomada com uma ROM local sua,
 use `CAPIXABA_ARIA_ROM="/caminho/jogo.gba" cargo test --release aria_real_sram_and_slot_restart -- --ignored`.
 O teste lê somente a ROM e cria os saves em um diretório temporário isolado.
 
-## R36S com Arch-R • 0.13.0
+## Build para o R36S (Arch-R)
 
 Compile com `scripts/build-r36s.sh`. O perfil herda as otimizações de release e o script seleciona Cortex-A35. Em PC Linux, instale o alvo Rust `aarch64-unknown-linux-gnu` e o linker `aarch64-linux-gnu-gcc`. Se a SDL2 ARM64 estiver fora do caminho do linker, defina `SDL2_STUB_DIR` como o diretório absoluto com `libSDL2-2.0.so.0` ARM64. O aparelho precisa da SDL2 real. O executável fica em `target/aarch64-unknown-linux-gnu/r36s/capixaba-emu`.
 
