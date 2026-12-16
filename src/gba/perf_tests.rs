@@ -2,7 +2,7 @@ use super::*;
 
 #[test]
 fn timers_keep_phase_and_cascaded_irqs() {
-    let mut b = Bus::new(vec![]);
+    let mut b = Bus::new(Arc::from(&[][..]));
     b.write_io16(0x100, 0xfffc);
     b.write_io16(0x102, 0xc1);
     b.write_io16(0x104, 0xfffe);
@@ -21,7 +21,7 @@ fn timers_keep_phase_and_cascaded_irqs() {
 
 #[test]
 fn mirrored_wram_keeps_halfword_order() {
-    let mut b = Bus::new(vec![]);
+    let mut b = Bus::new(Arc::from(&[][..]));
     for (base, size) in [(0x02000000, 0x40000), (0x03000000, 0x8000)] {
         b.write32(base + size - 4, 0x12345678);
         b.write16(base + 2 * size - 2, 0xabcd);
@@ -31,7 +31,7 @@ fn mirrored_wram_keeps_halfword_order() {
 
 #[test]
 fn opaque_row_matches_full_compositor() {
-    let mut b = Bus::new(vec![]);
+    let mut b = Bus::new(Arc::from(&[][..]));
     b.write16(0x05000002, 0x001f);
     b.write16(0x05000202, 0x03e0);
     b.write16(0x06000000, 0x1111);
@@ -55,7 +55,7 @@ fn fused_bus_paths_match_inner_and_cost() {
     // 0.15.0: caminho fundido cobra e devolve igual ao caminho geral.
     let mut rom = vec![0u8; 0x8000];
     rom[0x100..0x104].copy_from_slice(&0x89ab_cdefu32.to_le_bytes());
-    let mut b = Bus::new(rom);
+    let mut b = Bus::new(rom.into());
     b.write32(0x0200_0010, 0x1234_5678);
     b.write16(0x0300_0020, 0x9abc);
     b.write8(0x0200_0014, 0x5a);

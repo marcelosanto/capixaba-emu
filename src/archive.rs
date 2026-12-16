@@ -1,6 +1,7 @@
 //! Abrir ROM dentro de .zip/.7z (0.15.0).
 //!
-//! A ROM é extraída para uma pasta temporária e apagada ao sair.
+//! A ROM é descompactada só em memória (0.16.0: nada de pasta
+//! temporária, o arquivo extraído nunca era lido).
 //! Saves, estados, cheats e backup continuam ao lado do arquivo
 //! compactado, com o nome dele: `jogo.gba.zip` -> `jogo.gba.sav`,
 //! `jogo.gba.state1`, `jogo.gba.cheats` (troca só a extensão final).
@@ -8,24 +9,14 @@
 //! ZIP é lido por código próprio (stored + deflate, sem crate).
 //! 7z usa o comando `7z` do sistema, com erro claro se não existir.
 
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::path::Path;
+use std::sync::Arc;
 
 const MAX_ROM_BYTES: usize = 64 * 1024 * 1024;
 
-/// ROM carregada; se veio de arquivo compactado, guarda a pasta
-/// temporária e a apaga no Drop.
+/// ROM carregada em memória, compartilhável via `Arc` sem clonar.
 pub struct LoadedRom {
-    pub bytes: Vec<u8>,
-    temp_dir: Option<PathBuf>,
-}
-
-impl Drop for LoadedRom {
-    fn drop(&mut self) {
-        if let Some(dir) = &self.temp_dir {
-            let _ = std::fs::remove_dir_all(dir);
-        }
-    }
+    pub bytes: Arc<[u8]>,
 }
 
 fn is_rom_name(name: &str) -> bool {
@@ -45,11 +36,11 @@ pub fn load(path: &Path) -> Result<LoadedRom, String> {
     let Some(ext) = archive_ext(path) else {
         let bytes = std::fs::read(path)
             .map_err(|e| format!("não consegui ler {}: {e}", path.display()))?;
-        return Ok(LoadedRom { bytes, temp_dir: None });
+        return Ok(LoadedRom { bytes: bytes.into() });
     };
     let data = std::fs::read(path)
         .map_err(|e| format!("não consegui ler {}: {e}", path.display()))?;
-    let (name, bytes) = if ext == "zip" {
+    let (_name, bytes) = if ext == "zip" {
         extract_zip(&data)?
     } else {
         extract_7z(path)?
@@ -57,24 +48,7 @@ pub fn load(path: &Path) -> Result<LoadedRom, String> {
     if bytes.len() > MAX_ROM_BYTES {
         return Err(format!("ROM dentro do arquivo é grande demais ({} bytes)", bytes.len()));
     }
-    // Extrai pra temp (RAM no R36S) e limpa ao sair.
-    static ID: AtomicUsize = AtomicUsize::new(0);
-    let dir = std::env::temp_dir().join(format!(
-        "capixaba-emu-{}-{}",
-        std::process::id(),
-        ID.fetch_add(1, Ordering::Relaxed)
-    ));
-    std::fs::create_dir_all(&dir).map_err(|e| format!("pasta temporária: {e}"))?;
-    let base = Path::new(&name)
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_else(|| "jogo.gba".into());
-    let tmp_file = dir.join(base);
-    if let Err(e) = std::fs::write(&tmp_file, &bytes) {
-        let _ = std::fs::remove_dir_all(&dir);
-        return Err(format!("extrair ROM: {e}"));
-    }
-    Ok(LoadedRom { bytes, temp_dir: Some(dir) })
+    Ok(LoadedRom { bytes: bytes.into() })
 }
 
 // ---------- ZIP (stored + deflate, código próprio) ----------
@@ -145,13 +119,28 @@ fn extract_zip(data: &[u8]) -> Result<(String, Vec<u8>), String> {
     Err("nenhuma ROM .gb/.gbc/.gba dentro do .zip".into())
 }
 
+// Tabela de 256 entradas gerada em tempo de compilação (o CRC bit
+// a bit custava ~310 ms numa ROM de 32 MB).
+const CRC_TABLE: [u32; 256] = {
+    let mut table = [0u32; 256];
+    let mut i = 0;
+    while i < 256 {
+        let mut crc = i as u32;
+        let mut bit = 0;
+        while bit < 8 {
+            crc = if crc & 1 != 0 { (crc >> 1) ^ 0xEDB8_8320 } else { crc >> 1 };
+            bit += 1;
+        }
+        table[i] = crc;
+        i += 1;
+    }
+    table
+};
+
 fn crc32(data: &[u8]) -> u32 {
     let mut crc = 0xFFFF_FFFFu32;
     for &b in data {
-        crc ^= b as u32;
-        for _ in 0..8 {
-            crc = (crc >> 1) ^ (0xEDB8_8320 & (0u32.wrapping_sub(crc & 1)));
-        }
+        crc = CRC_TABLE[((crc ^ b as u32) & 0xFF) as usize] ^ (crc >> 8);
     }
     !crc
 }
@@ -486,7 +475,7 @@ mod tests {
     }
 
     #[test]
-    fn load_zip_temp_e_nome_do_save() {
+    fn load_zip_em_memoria_e_nome_do_save() {
         let rom = vec![7u8; 2048];
         let zip = make_zip(&[("Jogo.gba", 0, &rom, &rom)]);
         let dir = std::env::temp_dir().join(format!("capixaba-zip-test-{}", std::process::id()));
@@ -497,12 +486,19 @@ mod tests {
         assert_eq!(path.with_extension("sav"), dir.join("Jogo.gba.sav"));
         assert_eq!(path.with_extension("state1"), dir.join("Jogo.gba.state1"));
         let loaded = load(&path).unwrap();
-        assert_eq!(loaded.bytes, rom);
-        let temp = loaded.temp_dir.clone().unwrap();
-        assert!(temp.join("Jogo.gba").exists());
-        drop(loaded);
-        assert!(!temp.exists(), "temp apagada ao sair");
+        assert_eq!(&*loaded.bytes, &rom[..]);
+        // Nada extraído pra disco: só o .zip na pasta.
+        let files: Vec<_> = std::fs::read_dir(&dir).unwrap()
+            .map(|e| e.unwrap().file_name()).collect();
+        assert_eq!(files.len(), 1);
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn crc32_vetor_conhecido() {
+        // Vetor clássico CRC-32/ISO-HDLC de "123456789".
+        assert_eq!(crc32(b"123456789"), 0xCBF4_3926);
+        assert_eq!(crc32(b""), 0);
     }
 
     #[test]

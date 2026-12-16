@@ -19,9 +19,8 @@
 mod storage;
 use storage::{Battery, write_atomic};
 use crate::font;
-use crate::gb::Gb;
-use crate::gba::Gba;
-use crate::{title_of, Input, Kind, System};
+use crate::{make_system_arc, title_of, Input, Kind, System};
+use std::sync::Arc;
 use std::ffi::CString;
 use std::os::raw::{c_char, c_int, c_void};
 use std::path::{Path, PathBuf};
@@ -112,6 +111,7 @@ const EV_CONTROLLER_AXIS: u32 = 0x650;
 const EV_CONTROLLER_BUTTONDOWN: u32 = 0x651;
 const EV_CONTROLLER_BUTTONUP: u32 = 0x652;
 const EV_CONTROLLER_DEVICEADDED: u32 = 0x653;
+const EV_CONTROLLER_DEVICEREMOVED: u32 = 0x654;
 
 fn sdl_error() -> String {
     unsafe {
@@ -136,33 +136,47 @@ fn rss_kb() -> u64 {
     0
 }
 
-/// Correção de deriva áudio/vídeo (task 20): mira ~50 ms de fila.
-/// Fila longa (>100 ms): descarta 1 de cada 4 pares (acelera ~33% neste
-/// chunk, sem mudar pitch de forma audível em correção curta).
-/// Fila curta (<25 ms): duplica 1 de cada 8 pares (segura ~12%).
-/// Na faixa ideal, devolve as amostras intactas.
-fn ajustar_audio(samples: &[i16], fila_ms: f64) -> Vec<i16> {
+/// Correção de deriva áudio/vídeo: mira ~50 ms de fila com
+/// reamostragem linear de no máximo ±0,5% (fila longa acelera,
+/// fila curta segura) — sem descartar/duplicar amostras, que
+/// mudava o tom de forma audível. Escreve em `out` reutilizado;
+/// na faixa ideal copia intacto.
+fn ajustar_audio(samples: &[i16], fila_ms: f64, out: &mut Vec<i16>) {
+    out.clear();
     let pares = samples.len() / 2;
-    if fila_ms > 100.0 {
-        let mut out = Vec::with_capacity(samples.len());
-        for i in 0..pares {
-            if i % 4 != 3 {
-                out.extend_from_slice(&samples[i * 2..i * 2 + 2]);
-            }
-        }
-        out
-    } else if fila_ms < 25.0 && pares > 0 {
-        let mut out = Vec::with_capacity(samples.len() + pares / 4);
-        for i in 0..pares {
-            out.extend_from_slice(&samples[i * 2..i * 2 + 2]);
-            if i % 8 == 7 {
-                out.extend_from_slice(&samples[i * 2..i * 2 + 2]);
-            }
-        }
-        out
-    } else {
-        samples.to_vec()
+    if pares == 0 {
+        return;
     }
+    // Desvio de até 50 ms da meta vira o teto de 0,5%.
+    let desvio = ((fila_ms - 50.0) / 50.0).clamp(-1.0, 1.0);
+    if desvio.abs() < 0.2 {
+        out.extend_from_slice(samples);
+        return;
+    }
+    let ratio = 1.0 - desvio * 0.005; // pares de saída por par de entrada
+    let out_pares = if ratio < 1.0 {
+        (pares as f64 * ratio).floor() as usize
+    } else {
+        (pares as f64 * ratio).ceil() as usize
+    }.max(1);
+    out.reserve(out_pares * 2);
+    for i in 0..out_pares {
+        let pos = i as f64 / ratio;
+        let j = (pos.floor() as usize).min(pares - 1);
+        let frac = pos - j as f64;
+        let k = (j + 1).min(pares - 1);
+        for ch in 0..2 {
+            let a = samples[j * 2 + ch] as f64;
+            let b = samples[k * 2 + ch] as f64;
+            out.push((a + (b - a) * frac).round() as i16);
+        }
+    }
+}
+
+/// Fila usada no ajuste de deriva: acima de 250 ms a fila real é
+/// limpa, então o ajuste enxerga a meta neutra (50 ms).
+fn fila_para_ajuste(fila_ms: f64) -> f64 {
+    if fila_ms > 250.0 { 50.0 } else { fila_ms }
 }
 
 struct Sdl {
@@ -171,9 +185,9 @@ struct Sdl {
     game_texture: *mut c_void,
     overlay_texture: *mut c_void,
     game_w: usize,
-    game_h: usize,
     controller: *mut c_void,
     audio_device: u32,
+    audio_scratch: Vec<i16>,
 }
 
 impl Sdl {
@@ -231,8 +245,9 @@ impl Sdl {
                 SDL_PauseAudioDevice(audio_device, 0);
             }
             let mut sdl = Self {
-                window, renderer, game_texture, overlay_texture, game_w, game_h,
+                window, renderer, game_texture, overlay_texture, game_w,
                 controller: std::ptr::null_mut(), audio_device,
+                audio_scratch: Vec::new(),
             };
             sdl.open_controller();
             Ok(sdl)
@@ -255,8 +270,17 @@ impl Sdl {
         }
     }
 
+    /// Fecha o controle removido e anula o ponteiro, pra um
+    /// reconectado poder ser aberto de novo (DEVICEADDED).
+    fn close_controller(&mut self) {
+        if !self.controller.is_null() {
+            unsafe { SDL_GameControllerClose(self.controller) };
+            self.controller = std::ptr::null_mut();
+        }
+    }
+
     /// Enfileira com correção de deriva; devolve (fila_ms antes, underrun).
-    fn queue_audio(&self, samples: &[i16]) -> (f64, bool) {
+    fn queue_audio(&mut self, samples: &[i16]) -> (f64, bool) {
         if self.audio_device == 0 || samples.is_empty() {
             return (0.0, false);
         }
@@ -265,15 +289,18 @@ impl Sdl {
             // 44,1 kHz estéreo i16 = 176.400 bytes/s
             let fila_ms = queued as f64 * 1000.0 / 176_400.0;
             let underrun = queued == 0;
+            // Latência absurda (ex.: voltou de suspensão): limpa tudo
+            // e trata a fila como neutra (50 ms) no ajuste — usar o
+            // valor antigo punia o bloco novo sem motivo.
             if fila_ms > 250.0 {
-                // Latência absurda (ex.: voltou de suspensão): limpa tudo.
                 SDL_ClearQueuedAudio(self.audio_device);
             }
-            let ajustado = ajustar_audio(samples, fila_ms);
+            let fila_ajuste = fila_para_ajuste(fila_ms);
+            ajustar_audio(samples, fila_ajuste, &mut self.audio_scratch);
             SDL_QueueAudio(
                 self.audio_device,
-                ajustado.as_ptr() as *const c_void,
-                (ajustado.len() * 2) as u32,
+                self.audio_scratch.as_ptr() as *const c_void,
+                (self.audio_scratch.len() * 2) as u32,
             );
             (fila_ms, underrun)
         }
@@ -500,12 +527,13 @@ const ITEMS: usize = 14;
 // 4 Velocidade, 5 Tela, 6 Paleta GB, 7 Som, 8 Foto, 9 Reiniciar, 10 Cheats, 11 Backup, 12 Frameskip, 13 Sair
 
 struct App {
-    battery: Battery,
+    battery: Option<Battery>,
+    save_rx: Option<std::sync::mpsc::Receiver<(Battery, std::io::Result<()>)>>,
     confirm_restore: bool,
     cheats: Vec<(String, bool)>,
     cheat_index: usize,
     sys: Box<dyn System>,
-    rom: Vec<u8>,
+    rom: Arc<[u8]>,
     kind: Kind,
     rom_path: PathBuf,
     game_title: String,
@@ -537,15 +565,8 @@ struct App {
     fps_since: Instant,
 }
 
-fn make_system(rom: Vec<u8>, kind: Kind) -> Box<dyn System> {
-    match kind {
-        Kind::Gba => Box::new(Gba::new(rom)),
-        _ => Box::new(Gb::new(rom)),
-    }
-}
-
 impl App {
-    fn new(rom: Vec<u8>, kind: Kind, rom_path: PathBuf, opts: &PlayOptions) -> std::io::Result<Self> {
+    fn new(rom: Arc<[u8]>, kind: Kind, rom_path: PathBuf, opts: &PlayOptions) -> std::io::Result<Self> {
         let game_title = {
             let t = title_of(&rom, kind);
             if t.is_empty() {
@@ -555,7 +576,7 @@ impl App {
                 t
             }
         };
-        let mut sys = make_system(rom.clone(), kind);
+        let mut sys = make_system_arc(rom.clone(), kind);
         let (battery, notice) = Battery::open(&rom_path, sys.as_mut())?;
         let mut cheats = Vec::new();
         match std::fs::read_to_string(rom_path.with_extension("cheats")) {
@@ -575,7 +596,8 @@ impl App {
             _ => {}
         }
         Ok(Self {
-            battery,
+            battery: Some(battery),
+            save_rx: None,
             confirm_restore: false,
             cheats,
             cheat_index: 0,
@@ -619,13 +641,58 @@ impl App {
         self.rom_path.with_extension(format!("state{}", self.slot))
     }
 
+    /// Recolhe o save periódico em thread, se houver (espera ele
+    /// terminar: caminho síncrono nunca corre com o assíncrono).
+    fn collect_save_thread(&mut self) -> bool {
+        let Some(rx) = self.save_rx.take() else { return true };
+        match rx.recv() {
+            Ok((battery, result)) => {
+                self.battery = Some(battery);
+                if let Err(e) = result {
+                    eprintln!("Save: {e}");
+                    self.say("ERRO AO GRAVAR SAVE");
+                    return false;
+                }
+                true
+            }
+            Err(_) => {
+                // Thread morreu sem devolver a Battery: sem ela não
+                // dá pra gravar com segurança nesta sessão.
+                self.say("ERRO AO GRAVAR SAVE");
+                false
+            }
+        }
+    }
+
     fn save_battery(&mut self) -> bool {
-        if let Err(e) = self.battery.flush(self.sys.as_ref()) {
+        if !self.collect_save_thread() {
+            return false;
+        }
+        let Some(battery) = &mut self.battery else { return false };
+        if let Err(e) = battery.flush(self.sys.as_ref()) {
             eprintln!("Save: {e}");
             self.say("ERRO AO GRAVAR SAVE");
             return false;
         }
         true
+    }
+
+    /// Save periódico (~10 s) fora do loop principal: o sync_all
+    /// no cartão SD não engasga mais o quadro. Atomicidade e
+    /// backup iguais; se já houver um em andamento, pula.
+    fn save_battery_periodic(&mut self) {
+        if self.save_rx.is_some() {
+            return;
+        }
+        let Some(mut battery) = self.battery.take() else { return };
+        let data = self.sys.save_ram().to_vec();
+        let old_ok = battery.disk_len().map(|n| self.sys.accepts_save_size(n));
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let result = battery.flush_bytes(&data, old_ok);
+            let _ = tx.send((battery, result));
+        });
+        self.save_rx = Some(rx);
     }
 
     fn apply_cheats(&mut self) {
@@ -642,7 +709,8 @@ impl App {
             return;
         }
         self.confirm_restore = false;
-        match self.battery.restore(self.sys.as_ref()) {
+        let Some(battery) = &mut self.battery else { return };
+        match battery.restore(self.sys.as_ref()) {
             Ok(bytes) => {
                 self.restart_with(&bytes);
                 self.say("BACKUP RESTAURADO");
@@ -665,7 +733,7 @@ impl App {
 
     fn load_state(&mut self) {
         if !self.save_battery() { return; }
-        let battery = self.battery.has_current_save().then(|| self.sys.save_ram().to_vec());
+        let battery = self.battery.as_ref().map(|b| b.has_current_save()).unwrap_or(false).then(|| self.sys.save_ram().to_vec());
         let path = self.state_path();
         match std::fs::read(&path) {
             Ok(data) if self.sys.load_state(&data) => {
@@ -695,7 +763,7 @@ impl App {
     }
 
     fn restart_with(&mut self, battery: &[u8]) {
-        self.sys = make_system(self.rom.clone(), self.kind);
+        self.sys = make_system_arc(self.rom.clone(), self.kind);
         self.sys.load_save_ram(battery);
         self.apply_cheats();
         self.menu_open = false;
@@ -768,6 +836,14 @@ impl App {
             11 => self.restore_backup(),
             _ => self.quit = true,
         }
+    }
+
+    /// Controle removido: zera botões/eixos pra não ficar botão
+    /// preso; o fechamento do ponteiro é do Sdl::close_controller.
+    fn controller_removed(&mut self) {
+        self.pad = Input::default();
+        self.axis_x = 0;
+        self.axis_y = 0;
     }
 
     fn current_input(&self) -> Input {
@@ -1054,7 +1130,7 @@ impl App {
     }
 }
 
-pub fn play(rom: Vec<u8>, kind: Kind, rom_path: PathBuf, opts: PlayOptions) -> Result<(), String> {
+pub fn play(rom: Arc<[u8]>, kind: Kind, rom_path: PathBuf, opts: PlayOptions) -> Result<(), String> {
     let mut app = App::new(rom, kind, rom_path, &opts).map_err(|e| format!("Erro ao abrir save: {e}"))?;
     let mut sdl = Sdl::new(opts.fullscreen, app.sys.width(), app.sys.height())?;
     let mut canvas = Canvas::new();
@@ -1114,6 +1190,10 @@ pub fn play(rom: Vec<u8>, kind: Kind, rom_path: PathBuf, opts: PlayOptions) -> R
                     }
                 }
                 EV_CONTROLLER_DEVICEADDED => sdl.open_controller(),
+                EV_CONTROLLER_DEVICEREMOVED => {
+                    sdl.close_controller();
+                    app.controller_removed();
+                }
                 _ => {}
             }
         }
@@ -1208,10 +1288,11 @@ pub fn play(rom: Vec<u8>, kind: Kind, rom_path: PathBuf, opts: PlayOptions) -> R
                     perf_underruns += 1;
                 }
             }
+            app.sys.recycle_audio(audio);
             if let Some(t) = audio_start { parts[8] += t.elapsed().as_secs_f64() * 1000.0; }
         } else {
             perf_audio_ms = 0.0;
-            let _ = app.sys.take_audio();
+            app.sys.discard_audio();
             sdl.clear_audio();
         }
         let overlay_start = logging.then(Instant::now);
@@ -1311,9 +1392,9 @@ pub fn play(rom: Vec<u8>, kind: Kind, rom_path: PathBuf, opts: PlayOptions) -> R
         if app.message_frames > 0 {
             app.message_frames -= 1;
         }
-        // Save de bateria periódico (a cada ~10 s)
+        // Save de bateria periódico (a cada ~10 s), em thread.
         if app.frames % 600 == 0 {
-            app.save_battery();
+            app.save_battery_periodic();
         }
         if let Some(max) = opts.max_frames {
             if app.frames >= max {

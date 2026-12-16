@@ -20,7 +20,7 @@ impl Fixture {
         if kind == Kind::Gbc {
             rom[0x143] = 0x80;
         }
-        App::new(rom, kind, self.0.clone(), &PlayOptions::default()).unwrap()
+        App::new(rom.into(), kind, self.0.clone(), &PlayOptions::default()).unwrap()
     }
 }
 impl Drop for Fixture {
@@ -137,7 +137,7 @@ fn aria_real_sram_and_slot_restart() {
     let bytes = fs::read(std::env::var_os("CAPIXABA_ARIA_ROM").unwrap()).unwrap();
     let open = || {
         App::new(
-            bytes.clone(),
+            bytes.clone().into(),
             Kind::Gba,
             f.0.clone(),
             &PlayOptions::default(),
@@ -176,14 +176,57 @@ fn aria_real_sram_and_slot_restart() {
 #[test]
 fn ajuste_de_deriva_de_audio() {
     let samples: Vec<i16> = (0..200).collect();
-    // Fila ideal: intacto
-    assert_eq!(ajustar_audio(&samples, 50.0), samples);
-    // Fila longa: descarta 1/4 dos pares
-    assert_eq!(ajustar_audio(&samples, 150.0).len(), 150);
-    // Fila curta: duplica 1/8 dos pares (100 pares -> +12)
-    assert_eq!(ajustar_audio(&samples, 10.0).len(), 224);
+    let mut out = Vec::new();
+    // Fila ideal: intacto, buffer reutilizado
+    ajustar_audio(&samples, 50.0, &mut out);
+    assert_eq!(out, samples);
+    let cap = out.capacity();
+    // Fila longa: reamostra -0,5% (100 pares -> 99), sem descartar 1/4
+    ajustar_audio(&samples, 150.0, &mut out);
+    assert_eq!(out.len(), 198);
+    assert!(out.capacity() >= cap);
+    // Fila curta: reamostra +0,5% (100 pares -> 101 arredondando)
+    ajustar_audio(&samples, 10.0, &mut out);
+    assert_eq!(out.len(), 202);
+    // Bug: fila >250 ms é limpa e o ajuste vê a meta neutra.
+    assert_eq!(fila_para_ajuste(900.0), 50.0);
+    assert_eq!(fila_para_ajuste(120.0), 120.0);
+    ajustar_audio(&samples, fila_para_ajuste(900.0), &mut out);
+    assert_eq!(out, samples);
     // RSS legível no Linux (0 fora dele, mas aqui é Linux)
     assert!(rss_kb() > 0);
+}
+
+#[test]
+fn controle_removido_zera_input() {
+    let f = Fixture::new();
+    let mut app = f.app(Kind::Gba);
+    app.pad.a = true;
+    app.pad.right = true;
+    app.axis_x = 20000;
+    app.axis_y = -20000;
+    app.controller_removed();
+    assert_eq!(app.pad, Input::default());
+    assert_eq!((app.axis_x, app.axis_y), (0, 0));
+    assert!(!app.current_input().a && !app.current_input().right);
+}
+
+#[test]
+fn save_periodico_em_thread_grava_e_recolhe() {
+    let f = Fixture::new();
+    let mut app = f.app(Kind::Gba);
+    let n = app.sys.save_ram().len();
+    app.sys.load_save_ram(&vec![7; n]);
+    app.save_battery_periodic();
+    // Save síncrono recolhe a thread antes de gravar de novo.
+    assert!(app.save_battery());
+    assert_eq!(fs::read(f.0.with_extension("sav")).unwrap(), vec![7; n]);
+    // Segunda rodada periódica também funciona (battery devolvida).
+    app.sys.load_save_ram(&vec![8; n]);
+    app.save_battery_periodic();
+    assert!(app.collect_save_thread());
+    assert_eq!(fs::read(f.0.with_extension("sav")).unwrap(), vec![8; n]);
+    assert_eq!(fs::read(f.0.with_extension("sav.bak")).unwrap(), vec![7; n]);
 }
 
 #[test]

@@ -12,6 +12,7 @@ use crate::{Input, System};
 const CPU_HZ: u64 = 16_777_216;
 const SAMPLE_RATE: u64 = 44_100;
 use std::collections::VecDeque;
+use std::sync::Arc;
 
 pub const WIDTH: usize = 240;
 pub const HEIGHT: usize = 160;
@@ -331,7 +332,8 @@ impl Rtc {
 }
 
 pub struct Bus {
-    rom: Vec<u8>,
+    rom: Arc<[u8]>,
+    rom_fingerprint: u64,
     bios: Box<[u8; 0x4000]>,
     ewram: Box<[u8; 0x4_0000]>,
     iwram: Box<[u8; 0x8000]>,
@@ -432,7 +434,8 @@ struct ObjEntry {
 }
 
 impl Bus {
-    fn new(rom: Vec<u8>) -> Self {
+    fn new(rom: Arc<[u8]>) -> Self {
+        let rom_fingerprint = crate::fingerprint(&rom);
         let save_kind = detect_save_kind(&rom);
         let save_size = match save_kind {
             SaveKind::Sram => 0x8000,
@@ -442,6 +445,7 @@ impl Bus {
         };
         let mut bus = Self {
             rom,
+            rom_fingerprint,
             bios: Box::new([0; 0x4000]),
             ewram: Box::new([0; 0x4_0000]),
             iwram: Box::new([0; 0x8000]),
@@ -1180,7 +1184,7 @@ impl Bus {
                 self.write_io16(((addr as usize) & 0x3FE) + 2, (val >> 16) as u16);
             }
             0x0E | 0x0F => self.write_backup((addr as usize) & 0xFFFF, (val >> ((addr & 3) * 8)) as u8),
-            0x05 | 0x06 | 0x07 => {
+            0x05..=0x07 => {
                 self.write16_inner(addr, val as u16);
                 self.write16_inner(addr + 2, (val >> 16) as u16);
             }
@@ -1932,7 +1936,7 @@ impl Cpu {
         cpu.banked[0][5] = 0x0300_7F00; // SP usr/sys
         cpu.banked[3][5] = 0x0300_7FE0; // SP svc (igual ao core Kotlin/BIOS)
         cpu.regs[15] = 0x0800_0000; // pula direto pro cartucho (skip BIOS logo)
-        cpu.cpsr = MODE_SYS | 0x00;
+        cpu.cpsr = MODE_SYS;
         cpu
     }
 
@@ -2211,7 +2215,7 @@ impl Cpu {
         if pc == 0x13C {
             // retorno do trampolim de IRQ: próximo valor "visto" da BIOS
             bus.last_bios_word = 0xE55E_C002;
-        } else if pc < 0x4000 && pc >= 0x128 {
+        } else if (0x128..0x4000).contains(&pc) {
             bus.last_bios_word = 0xE25E_F004;
         }
         let (op, kind) = bus.fetch32_decoded(pc);
@@ -2380,7 +2384,7 @@ impl Cpu {
         };
         let (b, shifter_carry) = self.operand2(op, pc);
         let old_c = self.flag(29) as u32;
-        let mut result = 0u32;
+        let result;
         let mut carry = shifter_carry;
         let mut overflow = self.flag(28);
         let mut write = true;
@@ -2735,7 +2739,7 @@ impl Cpu {
                         self.handle_swi(bus, op & 0xFF, pc);
                         3
                     } else if cond == 0xE {
-                        self.undefined(pc, op as u32);
+                        self.undefined(pc, op);
                         3
                     } else if self.condition(cond) {
                         if op & 0xFF == 0xFE {
@@ -3067,7 +3071,7 @@ impl Cpu {
                     2 + count
                 } else {
                     // undefined (BKPT etc.)
-                    self.undefined(pc, op as u32);
+                    self.undefined(pc, op);
                     3
                 }
             }
@@ -3752,7 +3756,7 @@ fn compose_layers<const N: usize>(bus: &mut Bus, y: usize, dispcnt: u16, mode: u
             0 => true,
             1 => bg < 3,
             2 => bg >= 2,
-            3 | 4 | 5 => bg == 2,
+            3..=5 => bg == 2,
             _ => false,
         };
         if !active {
@@ -4955,6 +4959,7 @@ pub struct Gba {
     bus: Bus,
     fb: Vec<u32>,
     audio: Vec<i16>,
+    audio_spare: Vec<i16>,
     cheats: Vec<CheatWrite>,
     title: String,
     input: Input,
@@ -4963,6 +4968,10 @@ pub struct Gba {
 
 impl Gba {
     pub fn new(rom: Vec<u8>) -> Self {
+        Self::new_arc(rom.into())
+    }
+
+    pub fn new_arc(rom: Arc<[u8]>) -> Self {
         let title = rom
             .get(0xA0..0xAC)
             .map(|b| String::from_utf8_lossy(b).trim().to_string())
@@ -4971,7 +4980,8 @@ impl Gba {
             cpu: Cpu::new(),
             bus: Bus::new(rom),
             fb: vec![0; WIDTH * HEIGHT],
-            audio: Vec::new(),
+            audio: Vec::with_capacity(4096),
+            audio_spare: Vec::new(),
             cheats: Vec::new(),
             title,
             input: Input::default(),
@@ -5256,7 +5266,14 @@ impl System for Gba {
     }
     fn discard_audio(&mut self) { self.audio.clear(); }
     fn take_audio(&mut self) -> Vec<i16> {
-        std::mem::take(&mut self.audio)
+        std::mem::swap(&mut self.audio, &mut self.audio_spare);
+        std::mem::take(&mut self.audio_spare)
+    }
+    fn recycle_audio(&mut self, mut buf: Vec<i16>) {
+        buf.clear();
+        if buf.capacity() > self.audio_spare.capacity() {
+            self.audio_spare = buf;
+        }
     }
     fn save_ram(&self) -> &[u8] {
         &self.bus.save
@@ -5289,12 +5306,12 @@ impl System for Gba {
         out.extend_from_slice(&(self.bus.save.len() as u32).to_le_bytes());
         out.extend_from_slice(&self.bus.save);
         self.bus.write_devices(&mut out);
-        crate::seal_state(&mut out, &self.bus.rom);
+        crate::seal_state(&mut out, self.bus.rom_fingerprint);
         out
     }
 
     fn load_state(&mut self, data: &[u8]) -> bool {
-        let Some(data) = crate::verify_state(data, &self.bus.rom, b"CAPGBA03") else { return false };
+        let Some(data) = crate::verify_state(data, self.bus.rom_fingerprint, b"CAPGBA03") else { return false };
         self.restore_state(data).is_some()
     }
 }
@@ -5385,7 +5402,7 @@ mod tests {
         let state = gba.save_state();
         let mut gba2 = Gba::new(rom_with(&[0xEAFF_FFFE]));
         assert!(!gba2.load_state(&state)); // outra ROM
-        let mut gba2 = Gba::new(gba.bus.rom.clone());
+        let mut gba2 = Gba::new_arc(gba.bus.rom.clone());
         assert!(gba2.load_state(&state));
         assert_eq!(gba2.cpu.regs[0], 42);
     }
@@ -5431,7 +5448,9 @@ mod tests {
         gba.cpu.regs[15] = 0x0800_0100;
         // LDMFD SP!, {PC}^  (E8FD8000) direto no vetor da ROM
         let off = 0x100usize;
-        gba.bus.rom[off..off + 4].copy_from_slice(&0xE8FD_8000u32.to_le_bytes());
+        let mut rom = gba.bus.rom.to_vec();
+        rom[off..off + 4].copy_from_slice(&0xE8FD_8000u32.to_le_bytes());
+        gba.bus.rom = rom.into();
         gba.cpu.step(&mut gba.bus);
         assert!(gba.cpu.thumb(), "voltou pra Thumb");
         assert_eq!(gba.cpu.regs[15], 0x0800_0002, "bit 1 do PC preservado");
@@ -5599,7 +5618,7 @@ mod tests {
     fn rtc_bus() -> Bus {
         let mut rom = rom_with(&[0xEAFF_FFFE]);
         rom[0x100..0x108].copy_from_slice(b"SIIRTC_V");
-        let mut b = Bus::new(rom);
+        let mut b = Bus::new(rom.into());
         b.write16(0x0800_00C8, 1); // habilita leitura GPIO
         b.write16(0x0800_00C6, 0x7); // SCK/SIO/CS como saída
         b
@@ -5673,7 +5692,7 @@ mod tests {
         rtc_cmd(&mut b, 0x63);
         assert_eq!(rtc_recv_byte(&mut b), 0x02);
         // sem SIIRTC_V: GPIO lê como ROM e escrita não quebra
-        let mut plain = Bus::new(rom_with(&[0xEAFF_FFFE]));
+        let mut plain = Bus::new(rom_with(&[0xEAFF_FFFE]).into());
         assert!(!plain.rtc.present);
         plain.write16(0x0800_00C8, 1);
         plain.write16(0x0800_00C4, 0x7);
@@ -5725,7 +5744,7 @@ mod tests {
 
     #[test]
     fn obj_wins_bg_ties_but_respects_foreground_and_transparency() {
-        let mut b = Bus::new(Vec::new());
+        let mut b = Bus::new(Arc::from(&[][..]));
         b.set_io16(0, 0x1400); // BG2 e OBJ
         b.set_io16(0x0c, 0x0102); // mapa em 0x800, prioridade 2
         b.vram[0] = 0x11;
@@ -5788,14 +5807,16 @@ mod tests {
 
     #[test]
     fn eeprom_does_not_shadow_rom_or_truncate_legacy_data() {
-        let mut b = Bus::new(b"EEPROM_V122".to_vec());
+        let mut b = Bus::new(b"EEPROM_V122".to_vec().into());
         assert!(!b.is_eeprom_addr(0x09000000));
         assert!(!b.is_eeprom_addr(0x0c000000));
         assert_eq!(b.read8(0x0c000000), b'E');
         b.save[777] = 33;
         eeprom_transfer(&mut b, &[1, 1, 0, 0, 0, 0, 0, 0, 0]);
         assert_eq!(b.save[777], 33);
-        b.rom.resize(0x1000001, 0);
+        let mut big = b.rom.to_vec();
+        big.resize(0x1000001, 0);
+        b.rom = big.into();
         assert!(!b.is_eeprom_addr(0x0d000000));
         assert!(b.is_eeprom_addr(0x0dffff00));
     }
@@ -5817,7 +5838,7 @@ mod tests {
 
     #[test]
     fn prefetch_waitcnt_reduz_sequencial_e_branch_invalida() {
-        let mut b = Bus::new(vec![0; 0x1000]);
+        let mut b = Bus::new(vec![0; 0x1000].into());
         // Sem prefetch: fetch sequencial paga S+S = 4 (WAITCNT zerado)
         b.access_cycles = 0;
         b.fetch32_decoded(0x0800_0000);
@@ -5852,7 +5873,7 @@ mod tests {
     #[test]
     fn prefetch_buffer_encha_e_dma_invalida() {
         // Task 38: buffer de até 8 halfwords enche em ciclos livres.
-        let mut b = Bus::new(vec![0; 0x1000]);
+        let mut b = Bus::new(vec![0; 0x1000].into());
         b.write_io16(0x204, 1 << 14);
         b.fetch32_decoded(0x0800_0000);
         assert_eq!(b.prefetch_halfwords, 1);
@@ -5889,7 +5910,7 @@ mod tests {
 
     #[test]
     fn waitcnt_e_custo_por_regiao() {
-        let mut b = Bus::new(vec![0; 0x1000]);
+        let mut b = Bus::new(vec![0; 0x1000].into());
         // EWRAM 32 bits = 6, IWRAM = 1, VRAM 32 bits = 2
         assert_eq!(b.access_cost(0x0200_0000, 4), 6);
         assert_eq!(b.access_cost(0x0300_0000, 4), 1);
@@ -6040,7 +6061,7 @@ mod tests {
     #[test]
     fn waitcnt_cache_atualiza_na_escrita() {
         // Task 46: custo muda imediatamente após escrever WAITCNT.
-        let mut b = Bus::new(vec![0u8; 0x8000]);
+        let mut b = Bus::new(vec![0u8; 0x8000].into());
         b.last_access = 0;
         let slow = b.access_cost(0x0800_0000, 2);
         b.write_io16(0x204, 0b1_10_00); // WS0 first=2, seq=1
@@ -6059,8 +6080,8 @@ mod tests {
         for i in 0..256 {
             rom[0x100 + i] = i as u8;
         }
-        let mut fast = Bus::new(rom.clone());
-        let mut slow = Bus::new(rom);
+        let mut fast = Bus::new(rom.clone().into());
+        let mut slow = Bus::new(rom.into());
         assert!(fast.copy_block(0x0800_0100, 0x0600_0000, 64, 4, false));
         for i in 0..64u32 {
             let v = slow.read32(0x0800_0100 + i * 4);

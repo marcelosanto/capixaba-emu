@@ -4,19 +4,19 @@
 use capixaba_emu::gb::Gb;
 use capixaba_emu::gba::Gba;
 use capixaba_emu::frontend::{play, Frameskip, PlayOptions};
-use capixaba_emu::{detect, make_system, title_of, Kind, System};
+use capixaba_emu::{detect, title_of, Kind, System};
 use std::path::PathBuf;
 use std::time::Instant;
 
 fn load(path: &str) -> (capixaba_emu::archive::LoadedRom, Kind) {
-    // .zip/.7z: extrai a ROM pra temp; saves ficam ao lado do
-    // arquivo compactado (o caminho passado ao frontend é o dele).
+    // .zip/.7z: ROM descompactada em memória; saves ficam ao lado
+    // do arquivo compactado (o caminho passado ao frontend é o dele).
     let loaded = capixaba_emu::archive::load(std::path::Path::new(path)).unwrap_or_else(|e| {
         eprintln!("{e}");
         std::process::exit(1);
     });
-    let rom = &loaded.bytes;
-    let kind = detect(&rom).unwrap_or_else(|| {
+    let rom = &*loaded.bytes;
+    let kind = detect(rom).unwrap_or_else(|| {
         // Sem logo reconhecível: cai pra extensão
         if path.to_lowercase().ends_with(".gba") {
             Kind::Gba
@@ -35,13 +35,13 @@ fn main() {
         println!("capixaba-emu {}", env!("CARGO_PKG_VERSION"));
         return;
     }
-    let usage = "uso: capixaba-emu <play|info|run|bench|diag> <rom[.zip|.7z]> [opções]\n  play: --fullscreen --menu --fit --frames N --screenshot arq.ppm --perf-log arq.csv --frameskip auto|0|1|2";
+    let usage = "uso: capixaba-emu <play|info|run|bench|diag|test> <rom[.zip|.7z]> [opções]\n  play: --fullscreen --menu --fit --frames N --screenshot arq.ppm --perf-log arq.csv --frameskip auto|0|1|2\n  test: roda test ROM GB (Blargg/Mooneye) [frames]";
     if args.len() < 3 {
         eprintln!("{usage}");
         std::process::exit(2);
     }
     let (loaded, kind) = load(&args[2]);
-    let rom = loaded.bytes.clone();
+    let rom = loaded.bytes.clone(); // Arc: clone barato
     match args[1].as_str() {
         "play" => {
             let mut opts = PlayOptions::default();
@@ -86,7 +86,7 @@ fn main() {
             // Roda uma test ROM (Blargg/Mooneye): saída serial e/ou
             // protocolo de memória do Blargg ($A000 status, $A004 texto)
             let frames: u32 = args.get(3).and_then(|s| s.parse().ok()).unwrap_or(3600);
-            let mut gb = Gb::new(rom);
+            let mut gb = Gb::new_arc(rom);
             let mut done = false;
             for chunk in 0..(frames / 60).max(1) {
                 for _ in 0..60 {
@@ -139,7 +139,7 @@ fn main() {
         "diag" => {
             // Roda N frames e imprime o estado interno (GBA)
             let frames: u32 = args.get(3).and_then(|s| s.parse().ok()).unwrap_or(600);
-            let mut gba = Gba::new(rom);
+            let mut gba = Gba::new_arc(rom);
             gba.set_trace(true);
             // Task 35: mede só a emulação (diag/println fora do relógio)
             // e aperta Start/A alternando pra passar de telas de título.
@@ -164,7 +164,7 @@ fn main() {
         }
         "run" | "bench" => {
             let frames: u32 = args.get(3).and_then(|s| s.parse().ok()).unwrap_or(60);
-            let mut sys = make_system(rom, kind);
+            let mut sys = capixaba_emu::make_system_arc(rom, kind);
             let start = Instant::now();
             for _ in 0..frames {
                 sys.run_frame();

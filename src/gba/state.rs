@@ -23,7 +23,7 @@ impl Gba {
         for v in &mut cpu.spsr {
             *v = r.u32()?;
         }
-        let mut b = Bus::new(Vec::new());
+        let mut b = Bus::new(Arc::from(&[][..]));
         b.save_kind = self.bus.save_kind;
         b.rtc.present = self.bus.rtc.present;
         for dest in [
@@ -88,6 +88,7 @@ impl Gba {
         b.profile = self.bus.profile;
         b.refresh_palette_cache();
         std::mem::swap(&mut b.rom, &mut self.bus.rom);
+        std::mem::swap(&mut b.rom_fingerprint, &mut self.bus.rom_fingerprint);
         std::mem::swap(&mut b.bios, &mut self.bus.bios);
         cpu.trace_enabled = self.cpu.trace_enabled;
         self.cpu = cpu;

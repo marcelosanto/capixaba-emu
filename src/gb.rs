@@ -8,6 +8,7 @@
 //! PPU (FIFO) — o render é por scanline, suficiente pra maioria dos jogos.
 
 use crate::{Input, System};
+use std::sync::Arc;
 
 pub const WIDTH: usize = 160;
 pub const HEIGHT: usize = 144;
@@ -25,7 +26,8 @@ enum Mbc {
 #[derive(Clone)]
 pub struct Gb {
     cheats: Vec<(u16, u8)>,
-    rom: Vec<u8>,
+    rom: Arc<[u8]>,
+    rom_fingerprint: u64,
     mbc: Mbc,
     cgb: bool,
     rom_bank: usize,
@@ -82,11 +84,17 @@ pub struct Gb {
     access_cycles: u32,
     frame_dots: u32,
     audio_buf: Vec<i16>,
+    audio_spare: Vec<i16>,
     fb: Vec<u32>,
 }
 
 impl Gb {
     pub fn new(rom: Vec<u8>) -> Self {
+        Self::new_arc(rom.into())
+    }
+
+    pub fn new_arc(rom: Arc<[u8]>) -> Self {
+        let rom_fingerprint = crate::fingerprint(&rom);
         let cart_type = *rom.get(0x147).unwrap_or(&0);
         let mbc = match cart_type {
             0x01..=0x03 => Mbc::Mbc1,
@@ -123,6 +131,7 @@ impl Gb {
         Self {
             cheats: Vec::new(),
             rom,
+            rom_fingerprint,
             mbc,
             cgb,
             rom_bank: 1,
@@ -191,6 +200,7 @@ impl Gb {
             access_cycles: 0,
             frame_dots: 0,
             audio_buf: Vec::with_capacity(4096),
+            audio_spare: Vec::new(),
             fb: vec![DMG_SHADES[0]; WIDTH * HEIGHT],
         }
     }
@@ -283,10 +293,7 @@ impl Gb {
                     | 0x7E
             }
             0x4F if self.cgb => 0xFE | self.vram_bank as u8,
-            0x55 if self.cgb => match self.hdma_remaining {
-                Some(n) => n,
-                None => 0xFF,
-            },
+            0x55 if self.cgb => self.hdma_remaining.unwrap_or(0xFF),
             0x68 if self.cgb => self.io[0x68] | 0x40,
             0x69 if self.cgb => self.bg_pal[(self.io[0x68] & 0x3F) as usize],
             0x6A if self.cgb => self.io[0x6A] | 0x40,
@@ -405,7 +412,10 @@ impl Gb {
             0x44 => {} // LY é somente leitura
             0x46 => {
                 let src = (val as u16) << 8;
-                let data: Vec<u8> = (0..0xA0).map(|i| self.read(src + i)).collect();
+                let mut data = [0u8; 0xA0];
+                for (i, b) in data.iter_mut().enumerate() {
+                    *b = self.read(src + i as u16);
+                }
                 self.oam.copy_from_slice(&data);
                 self.io[0x46] = val;
             }
@@ -1099,15 +1109,23 @@ impl Gb {
             return;
         }
         let height: i32 = if lcdc & 0x04 != 0 { 16 } else { 8 };
-        let mut sprites: Vec<usize> = Vec::new();
+        // Sem Vec por linha: array fixo de até 10 sprites.
+        let mut sprites = [0usize; 10];
+        let mut n = 0;
         for i in 0..40 {
             let sy = self.oam[i * 4] as i32 - 16;
             if ly as i32 >= sy && (ly as i32) < sy + height {
-                sprites.push(i);
-                if sprites.len() == 10 { break; }
+                sprites[n] = i;
+                n += 1;
+                if n == 10 { break; }
             }
         }
-        for &i in sprites.iter().rev() {
+        if !self.cgb {
+            // DMG: menor X fica na frente; empate mantém ordem da OAM
+            // (sort estável). Desenhamos de trás pra frente abaixo.
+            sprites[..n].sort_by_key(|&i| self.oam[i * 4 + 1]);
+        }
+        for &i in sprites[..n].iter().rev() {
             let sy = self.oam[i * 4] as i32 - 16;
             let sx = self.oam[i * 4 + 1] as i32 - 8;
             let mut tile = self.oam[i * 4 + 2];
@@ -1188,7 +1206,16 @@ impl System for Gb {
     }
     fn discard_audio(&mut self) { self.audio_buf.clear(); }
     fn take_audio(&mut self) -> Vec<i16> {
-        std::mem::take(&mut self.audio_buf)
+        // O buffer vazio guardado vira o próximo audio_buf; o cheio
+        // sai sem perder a capacidade quando reciclado.
+        std::mem::swap(&mut self.audio_buf, &mut self.audio_spare);
+        std::mem::take(&mut self.audio_spare)
+    }
+    fn recycle_audio(&mut self, mut buf: Vec<i16>) {
+        buf.clear();
+        if buf.capacity() > self.audio_spare.capacity() {
+            self.audio_spare = buf;
+        }
     }
     fn save_ram(&self) -> &[u8] { &self.cart_ram }
     fn load_save_ram(&mut self, data: &[u8]) {
@@ -1236,11 +1263,11 @@ impl System for Gb {
         out.push(self.halt_bug as u8);
         out.push(self.stat_int_line as u8);
         out.extend_from_slice(&self.access_cycles.to_le_bytes());
-        crate::seal_state(&mut out, &self.rom);
+        crate::seal_state(&mut out, self.rom_fingerprint);
         out
     }
     fn load_state(&mut self, data: &[u8]) -> bool {
-        let Some(data) = crate::verify_state(data, &self.rom, b"CAPGB004") else { return false };
+        let Some(data) = crate::verify_state(data, self.rom_fingerprint, b"CAPGB004") else { return false };
         // O decodificador não lê a ROM. Evite duplicá-la no portátil.
         let rom = std::mem::take(&mut self.rom);
         let mut staged = self.clone();
@@ -1402,6 +1429,31 @@ mod tests {
         gb.run_frame();
         assert_eq!(gb.serial_out, vec![0x22]);
         assert_eq!(gb.save_ram()[0], 0x5A);
+    }
+
+    #[test]
+    fn dmg_sprite_menor_x_fica_na_frente() {
+        // DMG: prioridade por menor X, não pela ordem da OAM.
+        // Sprite 0 (OAM primeiro) em x=12 paleta 0; sprite 1 em
+        // x=8 paleta 1. Na sobreposição (x=12..16) vence o de x=8.
+        let mut gb = Gb::new(rom_with(&[0x18, 0xFE]));
+        assert!(!gb.cgb);
+        gb.io[0x40] = 0x93; // LCD + BG + sprites, tiles 8000
+        gb.io[0x47] = 0xE4; // BGP identidade
+        gb.io[0x48] = 0xE4; // OBP0: idx1 -> tom 1
+        gb.io[0x49] = 0x1B; // OBP1: idx1 -> tom 2 (invertida)
+        // Tile 1 sólido idx=1 (lo=FF, hi=00)
+        for row in 0..8 {
+            gb.vram[0][16 + row * 2] = 0xFF;
+        }
+        // OAM: y=16 (linha 0), x, tile 1, attr (bit4 = paleta)
+        gb.oam[0..4].copy_from_slice(&[16, 20, 1, 0x00]); // tela x=12
+        gb.oam[4..8].copy_from_slice(&[16, 16, 1, 0x10]); // tela x=8
+        gb.render_scanline(0);
+        // x=13 está nos dois: menor X (paleta 1, tom 2) na frente.
+        assert_eq!(gb.fb[13], DMG_SHADES[2]);
+        // x=18 só no sprite 0 (paleta 0, tom 1).
+        assert_eq!(gb.fb[18], DMG_SHADES[1]);
     }
 
     #[test]

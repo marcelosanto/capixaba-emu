@@ -71,13 +71,18 @@ impl Battery {
     }
 
     fn commit(&mut self, sys: &dyn System, bytes: &[u8]) -> io::Result<()> {
+        let old_ok = self.disk.as_ref().map(|old| sys.accepts_save_size(old.len()));
+        self.commit_checked(bytes, old_ok)
+    }
+
+    fn commit_checked(&mut self, bytes: &[u8], old_ok: Option<bool>) -> io::Result<()> {
         if self.blocked || read_optional(&self.path)? != self.disk {
             return Err(io::Error::other(
                 "save protegido ou alterado fora da sessão",
             ));
         }
         if let Some(old) = &self.disk {
-            let ext = if sys.accepts_save_size(old.len()) {
+            let ext = if old_ok.unwrap_or(false) {
                 "sav.bak"
             } else {
                 "sav.invalid"
@@ -93,16 +98,28 @@ impl Battery {
         Ok(())
     }
 
+    pub(super) fn disk_len(&self) -> Option<usize> {
+        self.disk.as_ref().map(|d| d.len())
+    }
+
     pub(super) fn has_current_save(&self) -> bool {
         self.disk.is_some() && !self.blocked
     }
 
     pub(super) fn flush(&mut self, sys: &dyn System) -> io::Result<()> {
-        let data = sys.save_ram();
+        let data = sys.save_ram().to_vec();
+        let old_ok = self.disk.as_ref().map(|old| sys.accepts_save_size(old.len()));
+        self.flush_bytes(&data, old_ok)
+    }
+
+    /// Grava um snapshot já copiado (save periódico em thread, sem
+    /// travar o loop no sync_all do cartão SD). Mesma atomicidade e
+    /// backup do caminho síncrono.
+    pub(super) fn flush_bytes(&mut self, data: &[u8], old_ok: Option<bool>) -> io::Result<()> {
         if data.is_empty() || data == self.baseline {
             return Ok(());
         }
-        self.commit(sys, data)
+        self.commit_checked(data, old_ok)
     }
 
     pub(super) fn restore(&mut self, sys: &dyn System) -> io::Result<Vec<u8>> {

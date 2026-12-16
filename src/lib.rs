@@ -5,6 +5,15 @@
 //! Este crate é só o core + CLI headless; o frontend gráfico vem depois,
 //! consumindo `framebuffer()` (RGB888) e `set_input()`.
 
+// Lints que pedem APIs novas (is_multiple_of/div_ceil/as_chunks)
+// ficam liberados pra não subir o Rust mínimo do projeto; loops
+// por índice em registradores/FIFO são o formato natural aqui.
+#![allow(clippy::manual_is_multiple_of)]
+#![allow(clippy::manual_div_ceil)]
+#![allow(clippy::chunks_exact_to_as_chunks)]
+#![allow(clippy::needless_range_loop)]
+#![allow(clippy::too_many_arguments)]
+
 pub mod archive;
 pub mod apu;
 pub mod font;
@@ -77,6 +86,9 @@ pub trait System {
     fn load_state(&mut self, data: &[u8]) -> bool;
     /// Descarta as amostras mantendo a capacidade do buffer quando possível.
     fn discard_audio(&mut self) { drop(self.take_audio()); }
+    /// Devolve o buffer de `take_audio` pro core reutilizar a
+    /// capacidade no próximo quadro (evita alocação por quadro).
+    fn recycle_audio(&mut self, _buf: Vec<i16>) {}
     /// Amostras de áudio estéreo i16 intercaladas a 44,1 kHz geradas
     /// desde a última chamada (vazio se o core ainda não tem som).
     fn take_audio(&mut self) -> Vec<i16> {
@@ -151,29 +163,37 @@ impl<'a> Reader<'a> {
 
 /// Cria o core certo pro tipo detectado (usado pela CLI e pelo lab).
 pub fn make_system(rom: Vec<u8>, kind: Kind) -> Box<dyn System> {
+    make_system_arc(rom.into(), kind)
+}
+
+/// Igual a `make_system`, mas compartilhando a ROM via `Arc` (sem
+/// clonar os bytes ao reiniciar/trocar de sistema).
+pub fn make_system_arc(rom: std::sync::Arc<[u8]>, kind: Kind) -> Box<dyn System> {
     match kind {
-        Kind::Gba => Box::new(gba::Gba::new(rom)),
-        _ => Box::new(gb::Gb::new(rom)),
+        Kind::Gba => Box::new(gba::Gba::new_arc(rom)),
+        _ => Box::new(gb::Gb::new_arc(rom)),
     }
 }
 
 // FNV-1a detecta corrupção acidental e evita misturar traduções da mesma ROM.
-fn fingerprint(bytes: &[u8]) -> u64 {
+// Calculado uma vez na abertura do core e guardado (ROM de 32 MB
+// custava dezenas de ms a cada salvar/carregar estado).
+pub(crate) fn fingerprint(bytes: &[u8]) -> u64 {
     bytes.iter().fold(0xcbf29ce484222325, |h, &b| {
         (h ^ u64::from(b)).wrapping_mul(0x100000001b3)
     })
 }
 
-fn seal_state(out: &mut Vec<u8>, rom: &[u8]) {
-    out.extend_from_slice(&fingerprint(rom).to_le_bytes());
+pub(crate) fn seal_state(out: &mut Vec<u8>, rom_fingerprint: u64) {
+    out.extend_from_slice(&rom_fingerprint.to_le_bytes());
     out.extend_from_slice(&fingerprint(out).to_le_bytes());
 }
 
-fn verify_state<'a>(data: &'a [u8], rom: &[u8], magic: &[u8; 8]) -> Option<&'a [u8]> {
+pub(crate) fn verify_state<'a>(data: &'a [u8], rom_fingerprint: u64, magic: &[u8; 8]) -> Option<&'a [u8]> {
     if !data.starts_with(magic) { return Some(data); } // formatos legados
     let n = data.len().checked_sub(16)?;
     if data[n+8..] != fingerprint(&data[..n+8]).to_le_bytes()
-        || data[n..n+8] != fingerprint(rom).to_le_bytes() {
+        || data[n..n+8] != rom_fingerprint.to_le_bytes() {
         return None;
     }
     Some(&data[..n])
