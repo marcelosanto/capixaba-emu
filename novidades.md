@@ -1,0 +1,38 @@
+# Novidades do Capixaba Emu
+
+## 0.9.0 — 2026-12-15
+
+- Prefetch de instruções da ROM (WAITCNT) implementado: código sequencial em ROM fica mais rápido e fiel ao hardware quando o jogo habilita o buffer.
+
+## 0.8.0 — 2026-12-15
+
+- Relógio em tempo real (GPIO RTC) nos jogos de GBA que usam, como Pokémon Ruby, Sapphire e Emerald: data e hora do sistema, alarme e persistência no estado salvo.
+
+## 0.7.0 — 2026-12-15
+
+- PSG fiel: envelope, length, sweep, duty, canal wave com dois bancos e ruído com clock real, com frame sequencer de 512 Hz
+
+## 0.6.0 — 2026-12-15
+
+- Temporização do GBA mais fiel: waitstates do WAITCNT, custo por região de memória e DMA ocupando o barramento enquanto transfere.
+- Gráficos do GBA revisados: limite de sprites por linha como no hardware e transparências corretas quando uma janela esconde a camada de cima.
+- Sincronização de áudio e vídeo melhorada, com correção automática de deriva conforme a fila de áudio.
+- Log de desempenho mais completo: tempo real do quadro, travamentos, memória do processo e fila de áudio.
+- GB/GBC mais precisos: timer por borda do DIV (com os glitches de escrita), bug do HALT e quirks de áudio do hardware.
+- Desempenho: leituras de memória e paleta de cores otimizadas no GBA.
+
+## 0.5.0 — 2026-12-15
+
+- Ao carregar um estado antigo pelo menu ou por F8, o emulador mantém o save atual do cartucho.
+- O emulador guarda uma cópia do save anterior. No menu de pausa, escolha **Restaurar backup** e confirme para voltar a essa cópia e reiniciar o jogo.
+- Se o save estiver ausente ou tiver tamanho inválido, o emulador tenta recuperar o backup na abertura.
+- Os novos estados de GB, GBC e GBA identificam a ROM e verificam a integridade dos dados antes de carregar.
+- Melhoramos a leitura e a gravação de cartuchos GBA com EEPROM de 512 bytes e 8 KiB.
+- Agora você pode ativar e desativar cheats de RAM por jogo no menu de pausa. O suporte inclui códigos simples de GameShark no GB e GBC e escritas diretas no GBA.
+- A versão aparece no menu de pausa e no comando `--version`.
+
+## 0.4.0 — 2026-12-15
+
+- Corrigimos o travamento de Dragon Ball Z — The Legacy of Goku II nos créditos iniciais e a sobreposição de prédios em Batman — Vengeance.
+- Melhoramos a temporização no modo de velocidade dupla do GBC e a retomada de transferências HDMA.
+- Aprimoramos a restauração dos estados de GBA, a geração de áudio a 44,1 kHz e o uso de memória durante os testes de desempenho.
