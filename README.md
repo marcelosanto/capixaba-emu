@@ -1,8 +1,11 @@
 # Capixaba Emu — GB/GBC/GBA em Rust pro R36S (Arch-R)
 
 Emulador standalone, sem RetroArch, pensado pro R36S: menu grande em
-PT-BR, controles no padrão do Arch-R, save/savestate/rewind/fast-forward
-do nosso jeito.
+PT-BR, controles no padrão do Arch-R, save, savestate e fast-forward
+do nosso jeito. GB/GBC roda uma CPU SM83 a 4–8 MHz e o GBA um
+ARM7TDMI a 16,78 MHz: um interpretador Rust bem feito roda isso com
+folga num Cortex-A35, sem precisar de JIT. Sem crates externas —
+FFI direto pra SDL2 do sistema.
 
 ## Estado atual — GB, GBC e GBA
 - **Frontend SDL2** (`capixaba-emu play <rom> [--fullscreen] [--fit]`):
@@ -35,16 +38,16 @@ do nosso jeito.
   GameShark/CodeBreaker com **WRITE_32** (bug dos probes corrigido),
   savestate próprio. Test ROMs do jsmolka/gba-tests: **arm ✅, thumb ✅,
   memory ✅, bios ✅, save sram/flash64/flash128 ✅, ppu hello ✅**
-  (todas "All tests passed"). Timing de waitstate ainda aproximado.
-- CLI: `play|info|run|bench|diag`; play aceita `--menu --frames N
+  (todas "All tests passed"). WAITCNT com waitstates por região e buffer de prefetch de ROM; ciclos internos de multiplicação e transferência em bloco ainda aproximados.
+- CLI: `play|info|run|bench|diag|test`; play aceita `--menu --frames N
   --screenshot arq.ppm --perf-log arq.csv --frameskip auto|0|1|2`
   (frameskip desligado por padrão; auto pula só a renderização
   quando atrasado, mantendo timing e áudio; também no menu).
-- ROM dentro de `.zip`/`.7z` abre direto: extrai a primeira
-  `.gb/.gbc/.gba` pra pasta temporária e apaga ao sair. Saves,
-  estados e cheats ficam ao lado do compactado com o nome dele
-  (`Jogo.gba.zip` -> `Jogo.gba.sav`). ZIP é lido sem dependência;
-  7z precisa do comando `7z` instalado.
+- ROM dentro de `.zip`/`.7z` abre direto: a primeira
+  `.gb/.gbc/.gba` é descompactada **só em memória**, sem arquivo
+  temporário. Saves, estados e cheats ficam ao lado do compactado
+  com o nome dele (`Jogo.gba.zip` -> `Jogo.gba.sav`). ZIP é lido sem
+  dependência; 7z precisa do comando `7z` instalado.
 - Testes automatizados com `cargo test --release`. Para medir a capacidade
   de cada core use `cargo build --release && scripts/diagnostico.sh`.
   O teste sintético não mede o desempenho de jogos no R36S.
@@ -88,22 +91,19 @@ O script incrementa a versão minor, sincroniza os dois arquivos Cargo
 e acrescenta as notas no topo. Compilar não altera a versão.
 
 ## Roadmap
-1. **Testar no R36S**: compilar aarch64 (cross ou no aparelho via SSH),
-   conferir mapeamento do controle no Arch-R e o Wayland/SDL2.
-2. **Quirks GB/GBC**: dmg_sound/halt_bug, Mooneye, link cable.
-3. **GBA completo**: porte do core Kotlin + DirectSound + DMA/timers/IRQ.
-4. **Empacotamento Arch-R**: binário aarch64 em `/storage`, entrada no
-   `systems.cfg` do usuário como emulador alternativo de gb/gbc/gba
-   (sem apagar o RetroArch — rollback é só trocar a seleção).
-5. Extras: rewind, fast-forward, shaders simples (LCD grid), capas,
-   netplay/link por rede (o multiplayer do app Android pode inspirar).
+
+1. **Quirks GB/GBC**: dmg_sound/halt_bug, Mooneye, link cable.
+2. **GBA**: link/serial, SWIs de som, GPIO de sensor solar/giroscópio/
+   vibração, rasterização no meio da linha.
+3. **Frontend**: navegador de ROMs, remapeamento de controles,
+   filtros LCD, rewind.
 
 ## Build
 ```sh
 cargo test --release
 cargo build --release
-# pro R36S (depois): rustup target add aarch64-unknown-linux-gnu
-# + linker cruzado, ou compilar no próprio aparelho via SSH
+# pro R36S: scripts/build-r36s.sh (alvo aarch64-unknown-linux-gnu,
+# linker aarch64-linux-gnu-gcc; veja a seção do R36S abaixo)
 ```
 
 ### Teste opcional com ROM local
@@ -112,32 +112,37 @@ Para repetir o teste de SRAM e de retomada com Ária da Tristeza BR-USA T2.4,
 use `CAPIXABA_ARIA_ROM="/caminho/jogo.gba" cargo test --release aria_real_sram_and_slot_restart -- --ignored`.
 O teste lê somente a ROM e cria os saves em um diretório temporário isolado.
 
-## R36S com Arch-R • 0.13.0
+## R36S com Arch-R
 
 Compile com `scripts/build-r36s.sh`. O perfil herda as otimizações de release e o script seleciona Cortex-A35. Em PC Linux, instale o alvo Rust `aarch64-unknown-linux-gnu` e o linker `aarch64-linux-gnu-gcc`. Se a SDL2 ARM64 estiver fora do caminho do linker, defina `SDL2_STUB_DIR` como o diretório absoluto com `libSDL2-2.0.so.0` ARM64. O aparelho precisa da SDL2 real. O executável fica em `target/aarch64-unknown-linux-gnu/r36s/capixaba-emu`.
 
 No portátil, use uma cópia da ROM em uma pasta separada para manter saves, configurações e estados de teste isolados. Compare a mesma fase em 1x, com som ligado.
 
 ```sh
-SDL_VIDEODRIVER=kmsdrm ./capixaba-emu play "teste.gba" --fullscreen --frames 3600 --perf-log desempenho-013.csv
+SDL_VIDEODRIVER=kmsdrm ./capixaba-emu play "teste.gba" --fullscreen --frames 3600 --perf-log desempenho.csv
 ```
 
 O CSV agrupa 60 iterações por linha. A primeira coluna se chama `bloco` (antes `segundo`). Use `tempo_s` para localizar a cena e `fps_real` para a cadência observada. Filtre `quadros_jogo=60` para excluir blocos com menu. Uma fração final de bloco fica fora do CSV. A meta de 59,73 fps exige cerca de 16,74 ms por quadro, incluindo apresentação e espera.
 
 - `frame_ms_medio` cobre trabalho antes da apresentação. `fps_capacidade` é seu inverso em quadros por segundo.
-- `core_ms` inclui entrada e emulação. No GBA, `ppu_ms`, `timers_ms`, `dma_ms` e `som_rtc_ms` medem regiões instrumentadas. `cpu_bus_outros_ms` é o restante, incluindo o custo do próprio diagnóstico. Em GB e GBC todo o núcleo aparece nesse restante.
+- `core_ms` inclui entrada e emulação. No GBA, `cpu_ms`, `bus_ms`, `irq_ms`, `ppu_ms`, `timers_ms`, `dma_ms` e `som_rtc_ms` repartem o custo por subsistema (estimativa por contadores, não cronômetro por acesso). Em GB e GBC todo o núcleo aparece no restante. `frameskip_pulados` conta os quadros sem renderização no bloco.
 - `audio_sdl_ms`, `overlay_ms` e `apresentacao_ms` são médias por iteração. A apresentação inclui eventual bloqueio do driver. `audio_underruns` conta observações de fila vazia por bloco após o aquecimento.
 
 Para jogar sem o custo de instrumentação, omita `--perf-log`.
 
 ## Instalação no R36S (Arch-R)
 
-Copie a pasta do pacote para `/storage/capixaba-emu-r36s` e rode uma
-vez `sh scripts/instalar-archr.sh` (no pacote pronto, o script fica na
-raiz da pasta): ele faz backup do `es_systems.cfg` e registra o
-capixaba-emu como emulador extra em GB/GBC/GBA no EmulationStation,
-sem remover o RetroArch.
+Baixe o pacote da release, copie a pasta para
+`/storage/capixaba-emu-r36s` e rode `sh instalar-archr.sh` dentro
+dela (no repositório, o script fica em `scripts/instalar-archr.sh`):
+ele faz backup do `es_systems.cfg`, registra o capixaba-emu como
+emulador extra em GB/GBC/GBA no EmulationStation — nas opções
+`capixaba-emu` e `capixaba-emu (frameskip auto)` — e garante
+`.zip`/`.7z` nas extensões, sem remover o RetroArch. Ao atualizar de
+versão, copie o pacote novo por cima e rode o instalador de novo:
+ele substitui o registro antigo sem duplicar. Depois reinicie o
+EmulationStation e escolha o capixaba-emu nas opções do jogo.
 
 ## Licença
 
-MIT — veja [LICENSE](LICENSE).
+MIT © Marcelo Santos — veja [LICENSE](LICENSE).

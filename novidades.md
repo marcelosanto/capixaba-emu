@@ -1,5 +1,9 @@
 # Novidades do Capixaba Emu
 
+## 0.17.0 — 2026-12-16
+
+- Organização interna: cores GB/GBC e GBA divididos em módulos (CPU, barramento, PPU, áudio, DMA) para facilitar a manutenção, sem mudança de comportamento.
+
 ## 0.16.0 — 2026-12-16
 
 - Correção: no Game Boy clássico, o sprite mais à esquerda agora fica na frente como no hardware.

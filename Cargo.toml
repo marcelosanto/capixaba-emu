@@ -4,6 +4,7 @@ version = "0.17.0"
 edition = "2021"
 description = "Emulador GB/GBC/GBA em Rust, standalone, pensado pro R36S (Arch-R) — sem RetroArch"
 license = "MIT"
+authors = ["Marcelo Santos"]
 
 [features]
 default = ["frontend"]
