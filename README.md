@@ -4,11 +4,6 @@ Emulador standalone, sem RetroArch, pensado pro R36S: menu grande em
 PT-BR, controles no padrão do Arch-R, save/savestate/rewind/fast-forward
 do nosso jeito. Nome provisório — troca fácil.
 
-## Por que é viável (diferente do DS)
-GB/GBC: CPU SM83 a 4–8 MHz. GBA: um ARM7TDMI a 16,78 MHz. Um
-interpretador Rust bem feito roda isso com folga enorme num Cortex-A35
-— **não precisa de JIT**. O DS é que exigia recompilador.
-
 ## Estado atual — GB, GBC e GBA
 - **Frontend SDL2** (`capixaba-emu play <rom> [--fullscreen] [--fit]`):
   menu grande PT-BR em 640x480 (L3, Guide/FN, Select+X, Select+Start
