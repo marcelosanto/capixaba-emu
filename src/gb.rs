@@ -171,7 +171,8 @@ impl Gb {
                     .duration_since(std::time::UNIX_EPOCH)
                     .map(|d| d.as_secs())
                     .unwrap_or(0);
-                let local = secs + 21 * 3600; // UTC-3 (mod 24h abaixo)
+                // Fuso local do sistema (task 37), não mais UTC-3 fixo.
+                let local = (secs as i64 + crate::local_offset_secs()).rem_euclid(86400);
                 [
                     (local % 60) as u8,
                     ((local / 60) % 60) as u8,
@@ -1213,6 +1214,12 @@ impl System for Gb {
         out.extend_from_slice(&self.rtc_cycle_acc.to_le_bytes());
         out.push(self.rtc_latch_prev);
         out.extend_from_slice(&self.apu.sample_phase().to_le_bytes());
+        // Extensão TIM1 (0.11.0, task 36): temporização que faltava.
+        out.extend_from_slice(b"TIM1");
+        out.push(self.ime_delay);
+        out.push(self.halt_bug as u8);
+        out.push(self.stat_int_line as u8);
+        out.extend_from_slice(&self.access_cycles.to_le_bytes());
         crate::seal_state(&mut out, &self.rom);
         out
     }
@@ -1289,7 +1296,7 @@ impl Gb {
         self.load_save_ram(v);
         let apu_size = self.apu.to_bytes().len();
         let tail = r.remaining();
-        if v3 && tail != apu_size + 28 { return false; }
+        if v3 && tail != apu_size + 28 && tail != apu_size + 28 + 11 { return false; }
         if magic == Some(b"CAPGB002".as_slice()) && tail != apu_size + 10 { return false; }
         if tail > 0 || v3 {
             let Some(apu) = r.take(apu_size) else { return false };
@@ -1307,7 +1314,7 @@ impl Gb {
         self.rtc_latch_prev = 0;
         self.apu.set_sample_phase(0);
         if v3 {
-            if r.remaining() != 18 { return false; }
+            if r.remaining() != 18 && r.remaining() != 29 { return false; }
             let h = r.take(5).unwrap();
             self.hdma_src = u16::from_le_bytes([h[0], h[1]]);
             self.hdma_dst = u16::from_le_bytes([h[2], h[3]]);
@@ -1319,6 +1326,20 @@ impl Gb {
             self.rtc_cycle_acc = r.u32().unwrap() % 4_194_304;
             self.rtc_latch_prev = r.take(1).unwrap()[0];
             self.apu.set_sample_phase(r.u32().unwrap());
+            // TIM1 opcional: estado antigo termina aqui (task 36).
+            self.ime_delay = 0;
+            self.halt_bug = false;
+            self.stat_int_line = false;
+            self.access_cycles = 0;
+            if r.remaining() == 11 {
+                if r.take(4).unwrap() != b"TIM1" { return false; }
+                let f = r.take(3).unwrap();
+                if f[0] > 2 || f[1] > 1 || f[2] > 1 { return false; }
+                self.ime_delay = f[0];
+                self.halt_bug = f[1] != 0;
+                self.stat_int_line = f[2] != 0;
+                self.access_cycles = r.u32().unwrap();
+            }
         }
         self.audio_buf.clear();
         r.remaining() == 0
@@ -1522,7 +1543,7 @@ mod tests {
         state.truncate(state.len() - 16);
         state[..8].copy_from_slice(b"CAPGB003");
         assert!(restored.load_state(&state));
-        state.truncate(state.len() - 18);
+        state.truncate(state.len() - 29); // 18 da v3 + 11 do TIM1
         for magic in [b"CAPGB002", b"CAPGB001"] {
             state[..8].copy_from_slice(magic);
             assert!(restored.load_state(&state));
@@ -1569,6 +1590,18 @@ mod tests {
         assert_eq!(gb.a, 0x3E, "byte após HALT repetido");
     }
 
+    #[test]
+    fn estado_tim1_gb_roundtrip_e_antigo() {
+        let mut gb = Gb::new(rom_with(&[0x00]));
+        gb.ime_delay = 1;
+        gb.halt_bug = true;
+        gb.stat_int_line = true;
+        let state = gb.save_state();
+        let mut gb2 = Gb::new(rom_with(&[0x00]));
+        assert!(gb2.load_state(&state));
+        assert_eq!(gb2.ime_delay, 1);
+        assert!(gb2.halt_bug && gb2.stat_int_line);
+    }
     #[test]
     fn timer_borda_de_descida_e_glitches() {
         let mut gb = Gb::new(rom_with(&[0x18, 0xFE]));

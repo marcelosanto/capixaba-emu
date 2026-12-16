@@ -188,6 +188,15 @@ impl Bus {
         words!(r.data, r.direction, r.control, r.status, r.cycle_acc);
         out.extend_from_slice(&r.datetime);
         out.extend_from_slice(&r.alarm);
+        // Extensão TIM1 (0.11.0, task 36): temporização do barramento.
+        out.extend_from_slice(b"TIM1");
+        words!(
+            self.last_access,
+            self.prefetch_start,
+            self.prefetch_halfwords,
+            self.access_cycles,
+            self.dma_cycles
+        );
     }
 
     fn read_devices(&mut self, r: &mut Reader<'_>) -> Option<()> {
@@ -304,6 +313,17 @@ impl Bus {
                 self.rtc.alarm.copy_from_slice(r.take(2)?);
                 if self.rtc.datetime.iter().any(|&v| v > 99) {
                     return None;
+                }
+                if r.remaining() > 0 {
+                    // TIM1 opcional: estado 0.10.0 e anterior acaba aqui.
+                    if r.take(4)? != b"TIM1" {
+                        return None;
+                    }
+                    self.last_access = r.u32()?;
+                    self.prefetch_start = r.u32()?;
+                    self.prefetch_halfwords = word!(8) as u8;
+                    self.access_cycles = r.u32()?;
+                    self.dma_cycles = r.u32()?;
                 }
             }
         } else {

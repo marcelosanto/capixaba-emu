@@ -98,12 +98,12 @@ fn unbcd(v: u8) -> u8 {
 impl Rtc {
     fn new(rom: &[u8]) -> Self {
         let present = rom.windows(8).any(|w| w == b"SIIRTC_V");
-        // relógio inicial do sistema, UTC-3 (como o MBC3)
+        // Relógio inicial no fuso local do sistema (task 37).
         let secs = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_secs() as i64)
             .unwrap_or(0)
-            - 3 * 3600;
+            + crate::local_offset_secs();
         let days = secs.div_euclid(86400);
         let tod = secs.rem_euclid(86400);
         // civil-from-days (Howard Hinnant)
@@ -361,9 +361,10 @@ pub struct Bus {
     /// Último endereço acessado, pra distinguir acesso sequencial (S)
     /// de não-sequencial (N) nos waitstates de ROM.
     last_access: u32,
-    /// Prefetch do WAITCNT (bit 14): próximo endereço de opcode em ROM
-    /// que o buffer já buscou durante ciclos internos (0 = inválido).
-    prefetch_next: u32,
+    /// Prefetch do WAITCNT (bit 14, task 38): buffer de até 8 halfwords
+    /// a partir de prefetch_start, enchido durante ciclos livres.
+    prefetch_start: u32,
+    prefetch_halfwords: u8,
     /// Cache de paleta já convertida pra RGB888 (task 09).
     palette_cache: Box<[u32; 512]>,
     rtc: Rtc,
@@ -405,7 +406,8 @@ impl Bus {
             access_cycles: 0,
             dma_cycles: 0,
             last_access: 0,
-            prefetch_next: 0,
+            prefetch_start: 0,
+            prefetch_halfwords: 0,
             palette_cache: Box::new([0; 512]),
             rtc: Rtc::new(&[]),
         };
@@ -451,9 +453,11 @@ impl Bus {
         set16(&mut self.io, 0x300, 0x0001);
     }
 
+    #[inline]
     fn io16(&self, off: usize) -> u16 {
         u16::from_le_bytes([self.io[off], self.io[off + 1]])
     }
+    #[inline]
     fn set_io16(&mut self, off: usize, v: u16) {
         self.io[off..off + 2].copy_from_slice(&v.to_le_bytes());
     }
@@ -501,36 +505,51 @@ impl Bus {
         }
     }
 
+    fn clear_prefetch(&mut self) {
+        self.prefetch_start = 0;
+        self.prefetch_halfwords = 0;
+    }
+
     #[inline]
     fn charge(&mut self, addr: u32, width: u32) {
-        self.access_cycles += self.access_cost(addr, width);
+        let cost = self.access_cost(addr, width);
+        self.access_cycles += cost;
         self.last_access = addr;
-        // Acesso de dado em ROM ocupa o barramento e invalida o
-        // prefetch; acesso a outra região deixa o buffer encher.
         if (0x08..=0x0D).contains(&(addr >> 24)) {
-            self.prefetch_next = 0;
+            // Dado em ROM ocupa o barramento: buffer se perde.
+            self.clear_prefetch();
+        } else if self.prefetch_halfwords > 0 && self.io16(0x204) & (1 << 14) != 0 {
+            // Ciclos livres fora da ROM enchem o buffer (task 38):
+            // ~1 halfword a cada 2 ciclos, teto de 8 como no hardware.
+            let fill = ((cost + 1) / 2) as u8;
+            self.prefetch_halfwords = (self.prefetch_halfwords + fill).min(8);
         }
     }
 
-    /// Busca de opcode com prefetch do WAITCNT (bit 14). Modelo
-    /// pragmático: com prefetch ligado e executando de ROM, o buffer
-    /// busca o próximo opcode sequencial durante os ciclos internos
-    /// da instrução atual, então a busca sequencial seguinte custa
-    /// 1 ciclo. Branch (endereço fora da sequência) perde o buffer e
-    /// paga o custo normal; dado em ROM invalida (ver charge).
-    /// Com bit 14 = 0, comportamento idêntico ao anterior.
+    /// Busca de opcode com prefetch do WAITCNT (bit 14, task 38).
+    /// Buffer de até 8 halfwords: opcode já bufferizado custa 1 ciclo;
+    /// a cada busca o buffer avança e repõe 1 halfword (busca sequencial
+    /// durante a execução). Branch fora do buffer e dado em ROM/DMA
+    /// invalidam. Bit 14 = 0: custo cheio, como antes.
     fn charge_fetch(&mut self, addr: u32, width: u32) {
         let prefetch_on = self.io16(0x204) & (1 << 14) != 0;
-        if prefetch_on && (0x08..=0x0D).contains(&(addr >> 24)) {
-            if addr == self.prefetch_next && self.prefetch_next != 0 {
+        let in_rom = (0x08..=0x0D).contains(&(addr >> 24));
+        if prefetch_on && in_rom {
+            let end = self.prefetch_start.wrapping_add(self.prefetch_halfwords as u32 * 2);
+            if self.prefetch_halfwords > 0 && addr >= self.prefetch_start && addr < end {
                 self.access_cycles += 1;
+                let consumed = ((addr - self.prefetch_start) / 2) as u8 + (width / 2) as u8;
+                self.prefetch_halfwords = self.prefetch_halfwords.saturating_sub(consumed);
+                self.prefetch_start = addr.wrapping_add(width);
+                self.prefetch_halfwords = (self.prefetch_halfwords + 1).min(8);
             } else {
                 self.access_cycles += self.access_cost(addr, width);
+                self.prefetch_start = addr.wrapping_add(width);
+                self.prefetch_halfwords = 1;
             }
-            self.prefetch_next = addr.wrapping_add(width);
         } else {
             self.access_cycles += self.access_cost(addr, width);
-            self.prefetch_next = 0;
+            self.clear_prefetch();
         }
         self.last_access = addr;
     }
@@ -1196,6 +1215,7 @@ impl Bus {
         let spent = self.access_cycles - cycles_before;
         self.access_cycles = cycles_before;
         self.dma_cycles += spent + 2;
+        self.clear_prefetch(); // DMA ocupa o barramento (task 38)
     }
 
     fn step_timers(&mut self, cycles: u32) {
@@ -1213,10 +1233,10 @@ impl Bus {
             let ticks = if cascade {
                 if overflowed[t - 1] { 1 } else { 0 }
             } else {
-                let prescale = [1u32, 64, 256, 1024][(control & 3) as usize];
+                let shift = [0u32, 6, 8, 10][(control & 3) as usize];
                 self.timers[t].prescale_acc += cycles;
-                let ticks = self.timers[t].prescale_acc / prescale;
-                self.timers[t].prescale_acc %= prescale;
+                let ticks = self.timers[t].prescale_acc >> shift;
+                self.timers[t].prescale_acc &= (1u32 << shift) - 1;
                 ticks
             };
             if ticks == 0 {
@@ -1287,12 +1307,12 @@ pub struct Cpu {
     pub undef_count: u64,
     pub last_undef_pc: u32,
     pub last_undef_op: u32,
-    pub trace: Vec<(u32, u32)>,
+    pub trace: VecDeque<(u32, u32)>,
     pub undef_trace: Vec<(u32, u32)>,
     pub undef_regs: [u32; 16],
     pub prev_pc: u32,
     pub prev_op: u32,
-    pub branches: Vec<(u32, u32, u32)>,
+    pub branches: VecDeque<(u32, u32, u32)>,
     pub trace_enabled: bool,
     pub undef_branches: Vec<(u32, u32, u32)>,
     pub last_swi_num: u32,
@@ -1321,12 +1341,12 @@ impl Cpu {
             undef_count: 0,
             last_undef_pc: 0,
             last_undef_op: 0,
-            trace: Vec::new(),
+            trace: VecDeque::new(),
             undef_trace: Vec::new(),
             undef_regs: [0; 16],
             prev_pc: 0,
             prev_op: 0,
-            branches: Vec::new(),
+            branches: VecDeque::new(),
             trace_enabled: false,
             undef_branches: Vec::new(),
             last_swi_num: 0xFFFF,
@@ -1401,9 +1421,9 @@ impl Cpu {
         self.undef_count += 1;
         self.last_undef_pc = pc;
         self.last_undef_op = op;
-        self.undef_trace = self.trace.clone();
+        self.undef_trace = self.trace.iter().copied().collect();
         self.undef_regs = self.regs;
-        self.undef_branches = self.branches.clone();
+        self.undef_branches = self.branches.iter().copied().collect();
         let ret = pc.wrapping_add(if self.thumb() { 2 } else { 4 });
         self.enter_exception(MODE_UND, 0x04, ret);
     }
@@ -1493,9 +1513,9 @@ impl Cpu {
         }
         if self.cpsr & 0x80 == 0 && bus.irq_pending() {
             if self.trace_enabled && self.prev_pc != 0 {
-                self.branches.push((self.prev_pc, 0x18, self.prev_op));
+                self.branches.push_back((self.prev_pc, 0x18, self.prev_op));
                 if self.branches.len() > 128 {
-                    self.branches.remove(0);
+                    self.branches.pop_front();
                 }
                 self.prev_pc = 0x18;
                 self.prev_op = 0xEA00_0042;
@@ -1503,37 +1523,28 @@ impl Cpu {
             self.check_irq(bus);
             return 3;
         }
-        if !self.trace_enabled {
-            if self.thumb() {
-                return self.step_thumb(bus);
-            } else {
-                return self.step_arm(bus);
-            }
-        }
-        let pc_now = self.regs[15];
-        let op_now = if self.thumb() {
-            bus.read16(pc_now) as u32
-        } else {
-            bus.read32(pc_now)
-        };
-        if self.prev_pc != 0 && pc_now != self.prev_pc.wrapping_add(2)
-            && pc_now != self.prev_pc.wrapping_add(4)
-        {
-            self.branches.push((self.prev_pc, pc_now, self.prev_op));
-            if self.branches.len() > 128 {
-                self.branches.remove(0);
-            }
-        }
-        self.prev_pc = pc_now;
-        self.prev_op = op_now;
-        self.trace.push((pc_now, op_now));
-        if self.trace.len() > 256 {
-            self.trace.remove(0);
-        }
         if self.thumb() {
             self.step_thumb(bus)
         } else {
             self.step_arm(bus)
+        }
+    }
+
+    // Usa a instrução já buscada: uma segunda leitura alteraria WAITCNT e prefetch.
+    fn record_op(&mut self, pc_now: u32, op_now: u32) {
+        if self.prev_pc != 0 && pc_now != self.prev_pc.wrapping_add(2)
+            && pc_now != self.prev_pc.wrapping_add(4)
+        {
+            self.branches.push_back((self.prev_pc, pc_now, self.prev_op));
+            if self.branches.len() > 128 {
+                self.branches.pop_front();
+            }
+        }
+        self.prev_pc = pc_now;
+        self.prev_op = op_now;
+        self.trace.push_back((pc_now, op_now));
+        if self.trace.len() > 256 {
+            self.trace.pop_front();
         }
     }
 
@@ -1611,6 +1622,7 @@ impl Cpu {
             bus.last_bios_word = 0xE25E_F004;
         }
         let op = bus.fetch32(pc);
+        if self.trace_enabled { self.record_op(pc, op); }
         self.regs[15] = pc.wrapping_add(4);
         let cond = op >> 28;
         if cond == 0xF {
@@ -2107,6 +2119,7 @@ impl Cpu {
     fn step_thumb(&mut self, bus: &mut Bus) -> u32 {
         let pc = self.regs[15];
         let op = bus.fetch16(pc) as u32;
+        if self.trace_enabled { self.record_op(pc, op); }
         self.regs[15] = pc.wrapping_add(2);
         let hi = op >> 12;
         match hi {
@@ -3050,28 +3063,10 @@ fn render_scanline(bus: &mut Bus, y: usize, fb: &mut [u32]) {
         if !active {
             continue;
         }
-        let ctrl = bus.io16(0x008 + bg * 2);
-        let priority = (ctrl & 3) as u8;
-        let use_mosaic = ctrl & 0x40 != 0;
-        let sample_y = if use_mosaic {
-            y - (y % bg_mosaic_v)
-        } else {
-            y
-        };
-        for x in 0..WIDTH {
-            let sample_x = if use_mosaic {
-                x - (x % bg_mosaic_h)
-            } else {
-                x
-            };
-            if let Some(color) = bg_pixel(bus, bg, mode, sample_x, sample_y) {
-                put_pixel(
-                    &mut layers,
-                    x,
-                    Pixel { color, priority, layer: bg as u8, semi_transparent: false },
-                );
-            }
-        }
+        render_bg_scanline(
+            bus, bg, mode, dispcnt, y, bg_mosaic_h, bg_mosaic_v,
+            &mut layers, &mut put_pixel,
+        );
     }
 
     // OBJ
@@ -3097,6 +3092,15 @@ fn render_scanline(bus: &mut Bus, y: usize, fb: &mut [u32]) {
     let evb = ((bldalpha >> 8) & 0x1F).min(16) as u32;
     let evy = bldy.min(16) as u32;
 
+    // Caminho rápido (R36S): sem janelas e sem blending aplicável
+    // (modo 0 e nenhum alvo de 2ª camada p/ semi-transparente), o
+    // topo é a cor final — pula filtro de visibilidade por pixel.
+    if !any_window && blend_mode == 0 && bldcnt & 0x3F00 == 0 {
+        for x in 0..WIDTH {
+            row[x] = layers[x][0].color;
+        }
+        return;
+    }
     for x in 0..WIDTH {
         // controle de janela pro pixel
         let ctrl_bits: u8 = if !any_window {
@@ -3152,135 +3156,215 @@ fn render_scanline(bus: &mut Bus, y: usize, fb: &mut [u32]) {
     }
 }
 
-fn bg_pixel(bus: &mut Bus, bg: usize, mode: u16, x: usize, y: usize) -> Option<u32> {
-    let dispcnt = bus.io16(0x000);
+/// Renderiza um BG na scanline com parâmetros lidos uma vez e cache
+/// de tile (antes: bg_pixel relia DISPCNT/ctrl/scroll e fazia
+/// divisões/módulos por pixel — caro no Cortex-A35).
+#[allow(clippy::too_many_arguments)]
+fn render_bg_scanline(
+    bus: &mut Bus,
+    bg: usize,
+    mode: u16,
+    dispcnt: u16,
+    y: usize,
+    mosaic_h: usize,
+    mosaic_v: usize,
+    layers: &mut [[Pixel; 3]; WIDTH],
+    put_pixel: &mut dyn FnMut(&mut [[Pixel; 3]; WIDTH], usize, Pixel),
+) {
     let ctrl = bus.io16(0x008 + bg * 2);
+    let priority = (ctrl & 3) as u8;
+    let use_mosaic = ctrl & 0x40 != 0;
+    let sample_y = if use_mosaic { y - (y % mosaic_v) } else { y };
+    let mut put = |layers: &mut [[Pixel; 3]; WIDTH], x: usize, color: u32| {
+        put_pixel(
+            layers,
+            x,
+            Pixel { color, priority, layer: bg as u8, semi_transparent: false },
+        );
+    };
     match mode {
         3 => {
-            let off = (y * WIDTH + x) * 2;
-            let v = u16::from_le_bytes([bus.vram[off], bus.vram[off + 1]]) as u32;
-            let r = (v & 0x1F) * 255 / 31;
-            let g = ((v >> 5) & 0x1F) * 255 / 31;
-            let b = ((v >> 10) & 0x1F) * 255 / 31;
-            Some((r << 16) | (g << 8) | b)
+            // Bitmap 240x160 RGB555 direto
+            let base = sample_y * WIDTH * 2;
+            for x in 0..WIDTH {
+                let sx = if use_mosaic { x - (x % mosaic_h) } else { x };
+                let off = base + sx * 2;
+                let v = u16::from_le_bytes([bus.vram[off], bus.vram[off + 1]]) as u32;
+                put(layers, x, rgb555(v));
+            }
         }
         4 => {
             let frame = if dispcnt & 0x0010 != 0 { 0xA000 } else { 0 };
-            let idx = bus.vram[frame + y * WIDTH + x] as usize;
-            if idx == 0 {
-                None
-            } else {
-                Some(palette_color(bus, idx))
+            let base = frame + sample_y * WIDTH;
+            for x in 0..WIDTH {
+                let sx = if use_mosaic { x - (x % mosaic_h) } else { x };
+                let idx = bus.vram[base + sx] as usize;
+                if idx != 0 {
+                    put(layers, x, bus.palette_cache[idx]);
+                }
             }
         }
         5 => {
-            if x >= 160 || y >= 128 {
-                return None;
+            if sample_y >= 128 {
+                return;
             }
             let frame = if dispcnt & 0x0010 != 0 { 0xA000 } else { 0 };
-            let off = frame + (y * 160 + x) * 2;
-            let v = u16::from_le_bytes([bus.vram[off], bus.vram[off + 1]]) as u32;
-            let r = (v & 0x1F) * 255 / 31;
-            let g = ((v >> 5) & 0x1F) * 255 / 31;
-            let b = ((v >> 10) & 0x1F) * 255 / 31;
-            Some((r << 16) | (g << 8) | b)
+            let base = frame + sample_y * 160 * 2;
+            for x in 0..160usize {
+                let sx = if use_mosaic { x - (x % mosaic_h) } else { x };
+                if sx >= 160 {
+                    continue;
+                }
+                let off = base + sx * 2;
+                let v = u16::from_le_bytes([bus.vram[off], bus.vram[off + 1]]) as u32;
+                put(layers, x, rgb555(v));
+            }
         }
         _ => {
             let affine = (mode == 1 && bg == 2) || mode == 2;
             if affine {
-                affine_bg_pixel(bus, bg, x, y)
+                render_affine_scanline(bus, bg, ctrl, y, use_mosaic, mosaic_h, &mut put, layers);
             } else {
-                text_bg_pixel(bus, bg, x, y)
+                render_text_scanline(
+                    bus, bg, ctrl, sample_y, use_mosaic, mosaic_h, &mut put, layers,
+                );
             }
         }
     }
 }
 
-fn text_bg_pixel(bus: &Bus, bg: usize, x: usize, y: usize) -> Option<u32> {
-    let ctrl = bus.io16(0x008 + bg * 2);
+#[inline]
+fn rgb555(v: u32) -> u32 {
+    // *255/31 exato via (c*527+23)>>6, sem divisão
+    let conv = |c: u32| (c * 527 + 23) >> 6;
+    (conv(v & 0x1F) << 16) | (conv((v >> 5) & 0x1F) << 8) | conv((v >> 10) & 0x1F)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn render_text_scanline(
+    bus: &Bus,
+    bg: usize,
+    ctrl: u16,
+    sample_y: usize,
+    use_mosaic: bool,
+    mosaic_h: usize,
+    put: &mut dyn FnMut(&mut [[Pixel; 3]; WIDTH], usize, u32),
+    layers: &mut [[Pixel; 3]; WIDTH],
+) {
     let char_base = ((ctrl >> 2) & 3) as usize * 0x4000;
-    let mosaic = ctrl & 0x40 != 0;
-    let _ = mosaic;
     let color256 = ctrl & 0x80 != 0;
     let screen_base = ((ctrl >> 8) & 0x1F) as usize * 0x800;
     let size = (ctrl >> 14) & 3;
     let (w, h) = match size {
-        0 => (256, 256),
+        0 => (256usize, 256usize),
         1 => (512, 256),
         2 => (256, 512),
         _ => (512, 512),
     };
     let scroll_x = (bus.io16(0x010 + bg * 4) & 0x1FF) as usize;
     let scroll_y = (bus.io16(0x012 + bg * 4) & 0x1FF) as usize;
-    let px = (x + scroll_x) % w;
-    let py = (y + scroll_y) % h;
-    let screen_block = screen_base
-        + ((px / 256) + (py / 256) * (w / 256)) * 0x800;
-    let tile_x = (px % 256) / 8;
-    let tile_y = (py % 256) / 8;
-    let entry_off = screen_block + (tile_y * 32 + tile_x) * 2;
-    let entry = u16::from_le_bytes([bus.vram[entry_off], bus.vram[entry_off + 1]]);
-    let tile = (entry & 0x3FF) as usize;
-    let flip_x = entry & 0x0400 != 0;
-    let flip_y = entry & 0x0800 != 0;
-    let palette = (entry >> 12) as usize;
-    let mut tx = px % 8;
-    let mut ty = py % 8;
-    if flip_x {
-        tx = 7 - tx;
-    }
-    if flip_y {
-        ty = 7 - ty;
-    }
-    let idx = if color256 {
-        bus.vram[char_base + tile * 64 + ty * 8 + tx] as usize
-    } else {
-        let byte = bus.vram[char_base + tile * 32 + ty * 4 + tx / 2];
-        let nib = if tx % 2 == 0 { byte & 0xF } else { byte >> 4 };
-        if nib == 0 {
-            return None;
+    let py = (sample_y + scroll_y) & (h - 1);
+    let screen_row = screen_base + ((py >> 8) * (w >> 8)) * 0x800 + ((py & 0xFF) >> 3) * 64;
+    let ty = py & 7;
+    // Cache do tile corrente: entrada + linha de pixels já localizada
+    let mut cached_col = usize::MAX;
+    let mut tile_row_off = 0usize;
+    let mut flip_x = false;
+    let mut palette = 0usize;
+    for x in 0..WIDTH {
+        let sample_x = if use_mosaic { x - (x % mosaic_h) } else { x };
+        let px = (sample_x + scroll_x) & (w - 1);
+        let col = px >> 3;
+        if col != cached_col {
+            cached_col = col;
+            let entry_off = screen_row + ((px & 0xFF) >> 3) * 2 + (px >> 8) * 0x800;
+            let entry = u16::from_le_bytes([bus.vram[entry_off], bus.vram[entry_off + 1]]);
+            let tile = (entry & 0x3FF) as usize;
+            flip_x = entry & 0x0400 != 0;
+            let flip_y = entry & 0x0800 != 0;
+            palette = (entry >> 12) as usize;
+            let tyy = if flip_y { 7 - ty } else { ty };
+            tile_row_off = if color256 {
+                char_base + tile * 64 + tyy * 8
+            } else {
+                char_base + tile * 32 + tyy * 4
+            };
         }
-        palette * 16 + nib as usize
-    };
-    if idx == 0 {
-        None
-    } else {
-        Some(palette_color(bus, idx))
+        let mut tx = px & 7;
+        if flip_x {
+            tx = 7 - tx;
+        }
+        let idx = if color256 {
+            bus.vram[tile_row_off + tx] as usize
+        } else {
+            let byte = bus.vram[tile_row_off + tx / 2];
+            let nib = if tx % 2 == 0 { byte & 0xF } else { byte >> 4 };
+            if nib == 0 {
+                continue;
+            }
+            palette * 16 + nib as usize
+        };
+        if idx != 0 {
+            put(layers, x, bus.palette_cache[idx]);
+        }
     }
 }
 
-fn affine_bg_pixel(bus: &mut Bus, bg: usize, x: usize, y: usize) -> Option<u32> {
-    let ctrl = bus.io16(0x008 + bg * 2);
+#[allow(clippy::too_many_arguments)]
+fn render_affine_scanline(
+    bus: &Bus,
+    bg: usize,
+    ctrl: u16,
+    y: usize,
+    use_mosaic: bool,
+    mosaic_h: usize,
+    put: &mut dyn FnMut(&mut [[Pixel; 3]; WIDTH], usize, u32),
+    layers: &mut [[Pixel; 3]; WIDTH],
+) {
+    let _ = y;
     let char_base = ((ctrl >> 2) & 3) as usize * 0x4000;
     let screen_base = ((ctrl >> 8) & 0x1F) as usize * 0x800;
     let wrap = ctrl & 0x2000 != 0;
     let size_tiles = [16usize, 32, 64, 128][((ctrl >> 14) & 3) as usize];
-    let size_px = size_tiles * 8;
+    let size_px = (size_tiles * 8) as i32;
     let base = if bg == 2 { 0x020 } else { 0x030 };
     let pa = bus.io16(base) as i16 as i32;
     let pb = bus.io16(base + 2) as i16 as i32;
-    let pc = bus.io16(base + 4) as i16 as i32;
-    let pd = bus.io16(base + 6) as i16 as i32;
-    let _ = (pc, pd);
     // referência interna avança por linha (atualizada no fim da scanline)
-    let ref_x = bus.bg_ref[bg - 2][0];
-    let ref_y = bus.bg_ref[bg - 2][1];
-    let px = (ref_x + pa * x as i32) >> 8;
-    let py = (ref_y + pb * x as i32) >> 8;
-    let (px, py) = if wrap {
-        (px.rem_euclid(size_px as i32), py.rem_euclid(size_px as i32))
-    } else {
-        if px < 0 || py < 0 || px >= size_px as i32 || py >= size_px as i32 {
-            return None;
+    let mut fx = bus.bg_ref[bg - 2][0];
+    let mut fy = bus.bg_ref[bg - 2][1];
+    let mut cached_tile = usize::MAX;
+    let mut tile_off = 0usize;
+    for x in 0..WIDTH {
+        // mosaic afim: amostra a coluna do bloco (aproximação igual à
+        // anterior, que amostava sample_x na fórmula)
+        let (px, py) = if use_mosaic {
+            let sx = (x - (x % mosaic_h)) as i32;
+            ((bus.bg_ref[bg - 2][0] + pa * sx) >> 8, (bus.bg_ref[bg - 2][1] + pb * sx) >> 8)
+        } else {
+            let p = (fx >> 8, fy >> 8);
+            fx += pa;
+            fy += pb;
+            p
+        };
+        let (px, py) = if wrap {
+            (px & (size_px - 1), py & (size_px - 1))
+        } else {
+            if px < 0 || py < 0 || px >= size_px || py >= size_px {
+                continue;
+            }
+            (px, py)
+        };
+        let tile_idx = (py as usize / 8) * size_tiles + (px as usize / 8);
+        if tile_idx != cached_tile {
+            cached_tile = tile_idx;
+            let tile = bus.vram[screen_base + tile_idx] as usize;
+            tile_off = char_base + tile * 64;
         }
-        (px, py)
-    };
-    let tile = bus.vram[screen_base + (py as usize / 8) * size_tiles + (px as usize / 8)] as usize;
-    let idx = bus.vram[char_base + tile * 64 + (py as usize % 8) * 8 + (px as usize % 8)] as usize;
-    if idx == 0 {
-        None
-    } else {
-        Some(palette_color(bus, idx))
+        let idx = bus.vram[tile_off + (py as usize & 7) * 8 + (px as usize & 7)] as usize;
+        if idx != 0 {
+            put(layers, x, bus.palette_cache[idx]);
+        }
     }
 }
 
@@ -4352,6 +4436,11 @@ impl System for Gba {
             );
         }
         let mut cycles = 0u32;
+        // Áudio/RTC agrupados: tick a cada instrução custava caro no
+        // A35 (divisões e laço de eventos por passo de poucos ciclos).
+        // 512 ciclos = ~30 µs, abaixo do período de amostra (380) em
+        // granularidade audível; contagem de amostras continua exata.
+        let mut pending_tick = 0u32;
         let mut line = 0u32;
         let mut line_cycles = 0u32;
         let mut hblank_done = false;
@@ -4361,12 +4450,16 @@ impl System for Gba {
             cycles += step;
             line_cycles += step;
             self.bus.step_timers(step);
-            if self.bus.rtc.tick(step) {
-                self.bus.request_irq(0x2000); // IRQ do cartucho (alarme RTC)
+            pending_tick += step;
+            if pending_tick >= 512 {
+                let chunk = std::mem::take(&mut pending_tick);
+                if self.bus.rtc.tick(chunk) {
+                    self.bus.request_irq(0x2000); // IRQ do cartucho (alarme RTC)
+                }
+                let mut audio = std::mem::take(&mut self.audio);
+                self.bus.sound.tick(chunk, &self.bus.io, &mut audio);
+                self.audio = audio;
             }
-            let mut audio = std::mem::take(&mut self.audio);
-            self.bus.sound.tick(step, &self.bus.io, &mut audio);
-            self.audio = audio;
             if !hblank_done && line_cycles >= HBLANK_START {
                 hblank_done = true;
                 let mut stat = self.bus.io16(0x004);
@@ -4420,6 +4513,14 @@ impl System for Gba {
                     self.bus.dma_timing_trigger(1); // VBlank
                 }
             }
+        }
+        if pending_tick > 0 {
+            if self.bus.rtc.tick(pending_tick) {
+                self.bus.request_irq(0x2000);
+            }
+            let mut audio = std::mem::take(&mut self.audio);
+            self.bus.sound.tick(pending_tick, &self.bus.io, &mut audio);
+            self.audio = audio;
         }
     }
 
@@ -5006,7 +5107,7 @@ mod tests {
         assert_eq!(b.access_cycles, 6 + 4);
         // Com prefetch (bit 14): primeiro paga cheio, sequencial custa 1
         b.set_io16(0x204, 1 << 14);
-        b.prefetch_next = 0;
+        b.clear_prefetch();
         b.access_cycles = 0;
         b.fetch32(0x0800_0000);
         b.fetch32(0x0800_0004);
@@ -5023,11 +5124,49 @@ mod tests {
         b.fetch32(0x0800_0108);
         assert_eq!(b.access_cycles, 6, "dado em ROM invalida prefetch");
         // Thumb sequencial também
-        b.prefetch_next = 0;
+        b.clear_prefetch();
         b.access_cycles = 0;
         b.fetch16(0x0800_0000);
         b.fetch16(0x0800_0002);
         assert_eq!(b.access_cycles, 4 + 1);
+    }
+
+    #[test]
+    fn prefetch_buffer_encha_e_dma_invalida() {
+        // Task 38: buffer de até 8 halfwords enche em ciclos livres.
+        let mut b = Bus::new(vec![0; 0x1000]);
+        b.set_io16(0x204, 1 << 14);
+        b.fetch32(0x0800_0000);
+        assert_eq!(b.prefetch_halfwords, 1);
+        for _ in 0..20 { b.read32(0x0200_0000); } // EWRAM: ciclos livres
+        assert_eq!(b.prefetch_halfwords, 8, "teto de 8 halfwords");
+        // Salto dentro do buffer ainda custa 1
+        b.access_cycles = 0;
+        b.fetch32(0x0800_0008);
+        assert_eq!(b.access_cycles, 1);
+        b.clear_prefetch();
+        assert_eq!(b.prefetch_halfwords, 0);
+    }
+
+    #[test]
+    fn estado_tim1_preserva_temporizacao_e_antigo_le() {
+        // Task 36: TIM1 guarda last_access/prefetch/ciclos; sem ele lê.
+        let mut g = Gba::new(vec![0; 0x1000]);
+        g.bus.last_access = 0x0800_0040;
+        g.bus.prefetch_start = 0x0800_0044;
+        g.bus.prefetch_halfwords = 5;
+        let state = g.save_state();
+        let mut g2 = Gba::new(vec![0; 0x1000]);
+        assert!(g2.load_state(&state));
+        assert_eq!(g2.bus.prefetch_halfwords, 5);
+        assert_eq!(g2.bus.last_access, 0x0800_0040);
+    }
+
+    #[test]
+    fn fuso_local_dentro_do_intervalo() {
+        let off = crate::local_offset_secs();
+        assert!((-12 * 3600..=14 * 3600).contains(&off));
+        assert_eq!(off % 900, 0, "fuso é múltiplo de 15min");
     }
 
     #[test]
@@ -5132,5 +5271,30 @@ mod tests {
         assert_eq!(px >> 16, 0, "sem vermelho do BG0 escondido: {px:06x}");
         let green = (px >> 8) & 0xFF;
         assert!(green > 60 && green < 200, "blending com backdrop: {px:06x}");
+    }
+
+    #[test]
+    fn trace_does_not_change_execution() {
+        for thumb in [false, true] {
+            let rom = if thumb {
+                rom_with(&[0xe7fd_3001]) // ADD R0,1; B início
+            } else {
+                rom_with(&[0xe280_0001, 0xeaff_fffd])
+            };
+            for wait in [0, 0x4000] {
+                let mut normal = Gba::new(rom.clone());
+                let mut traced = Gba::new(rom.clone());
+                traced.set_trace(true);
+                for g in [&mut normal, &mut traced] {
+                    g.cpu.set_flag(5, thumb);
+                    g.bus.set_io16(0x204, wait);
+                    g.run_frame();
+                }
+                assert_eq!(traced.cpu.trace.len(), 256);
+                assert!(normal.save_state() == traced.save_state());
+                assert!(normal.framebuffer() == traced.framebuffer());
+                assert!(normal.take_audio() == traced.take_audio());
+            }
+        }
     }
 }

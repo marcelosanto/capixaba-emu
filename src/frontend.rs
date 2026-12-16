@@ -1,8 +1,11 @@
 //! Frontend SDL2 com menu grande em PT-BR (640x480, pensado pro R36S).
 //!
 //! Sem crate externa: FFI direto pra libSDL2, que já existe no Arch-R.
-//! A tela é desenhada num canvas software 640x480 e enviada como textura
-//! — simples, previsível e rápido o bastante pra GB/GBC/GBA.
+//! O jogo vai numa textura em tamanho nativo (240x160 / 160x144) e a
+//! GPU escala pro dst rect — no Cortex-A35 do R36S, escalar 640x480 por
+//! software a cada quadro custava vários ms. Menu/FPS/mensagem vão num
+//! overlay 640x480 transparente, reenviado só quando muda. O canvas
+//! software 640x480 continua existindo pra screenshot.
 //!
 //! Controles:
 //! - Menu: L3, Guide, Select+X, Select+Start ou Esc
@@ -51,6 +54,7 @@ extern "C" {
     ) -> c_int;
     fn SDL_RenderPresent(r: *mut c_void);
     fn SDL_SetTextureBlendMode(t: *mut c_void, mode: c_int) -> c_int;
+    fn SDL_SetTextureScaleMode(t: *mut c_void, mode: c_int) -> c_int;
     fn SDL_PollEvent(event: *mut u8) -> c_int;
     fn SDL_NumJoysticks() -> c_int;
     fn SDL_IsGameController(index: c_int) -> c_int;
@@ -79,6 +83,15 @@ struct AudioSpec {
     size: u32,
     callback: *mut c_void,
     userdata: *mut c_void,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct SdlRect {
+    x: c_int,
+    y: c_int,
+    w: c_int,
+    h: c_int,
 }
 
 const SDL_INIT_AUDIO: u32 = 0x10;
@@ -155,13 +168,16 @@ fn ajustar_audio(samples: &[i16], fila_ms: f64) -> Vec<i16> {
 struct Sdl {
     window: *mut c_void,
     renderer: *mut c_void,
-    texture: *mut c_void,
+    game_texture: *mut c_void,
+    overlay_texture: *mut c_void,
+    game_w: usize,
+    game_h: usize,
     controller: *mut c_void,
     audio_device: u32,
 }
 
 impl Sdl {
-    fn new(fullscreen: bool) -> Result<Self, String> {
+    fn new(fullscreen: bool, game_w: usize, game_h: usize) -> Result<Self, String> {
         unsafe {
             if SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_JOYSTICK | SDL_INIT_GAMECONTROLLER) != 0 {
                 return Err(format!("SDL_Init: {}", sdl_error()));
@@ -183,16 +199,25 @@ impl Sdl {
             if renderer.is_null() {
                 return Err(format!("SDL_CreateRenderer: {}", sdl_error()));
             }
-            let texture = SDL_CreateTexture(
+            let game_texture = SDL_CreateTexture(
+                renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING,
+                game_w as c_int, game_h as c_int,
+            );
+            if game_texture.is_null() {
+                return Err(format!("SDL_CreateTexture jogo: {}", sdl_error()));
+            }
+            // Framebuffer é RGB888 (alfa=0): sem isto, renderer acelerado
+            // mistura com o fundo preto e a tela fica preta.
+            SDL_SetTextureBlendMode(game_texture, 0); // SDL_BLENDMODE_NONE
+            SDL_SetTextureScaleMode(game_texture, 0); // nearest
+            let overlay_texture = SDL_CreateTexture(
                 renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING,
                 SCREEN_W as c_int, SCREEN_H as c_int,
             );
-            if texture.is_null() {
-                return Err(format!("SDL_CreateTexture: {}", sdl_error()));
+            if overlay_texture.is_null() {
+                return Err(format!("SDL_CreateTexture overlay: {}", sdl_error()));
             }
-            // Canvas é RGB888 (alfa=0): sem isto, renderer acelerado
-            // mistura com o fundo preto e a tela fica preta.
-            SDL_SetTextureBlendMode(texture, 0); // SDL_BLENDMODE_NONE
+            SDL_SetTextureBlendMode(overlay_texture, 1); // SDL_BLENDMODE_BLEND
             SDL_ShowCursor(0);
             let spec = AudioSpec {
                 freq: 44_100, format: 0x8010, channels: 2, silence: 0,
@@ -206,7 +231,7 @@ impl Sdl {
                 SDL_PauseAudioDevice(audio_device, 0);
             }
             let mut sdl = Self {
-                window, renderer, texture,
+                window, renderer, game_texture, overlay_texture, game_w, game_h,
                 controller: std::ptr::null_mut(), audio_device,
             };
             sdl.open_controller();
@@ -260,14 +285,38 @@ impl Sdl {
         }
     }
 
-    fn present(&self, canvas: &[u32]) {
+    /// Sobe o framebuffer nativo e apresenta escalado pela GPU.
+    /// `overlay` Some(canvas) reenvia o overlay; None reutiliza a
+    /// textura anterior (menu/FPS/mensagem não mudaram).
+    fn present_frame(
+        &self,
+        fb: &[u32],
+        dst: SdlRect,
+        overlay: Option<&[u32]>,
+        show_overlay: bool,
+    ) {
         unsafe {
             SDL_UpdateTexture(
-                self.texture, std::ptr::null(),
-                canvas.as_ptr() as *const c_void, (SCREEN_W * 4) as c_int,
+                self.game_texture, std::ptr::null(),
+                fb.as_ptr() as *const c_void, (self.game_w * 4) as c_int,
             );
+            if let Some(canvas) = overlay {
+                SDL_UpdateTexture(
+                    self.overlay_texture, std::ptr::null(),
+                    canvas.as_ptr() as *const c_void, (SCREEN_W * 4) as c_int,
+                );
+            }
             SDL_RenderClear(self.renderer);
-            SDL_RenderCopy(self.renderer, self.texture, std::ptr::null(), std::ptr::null());
+            SDL_RenderCopy(
+                self.renderer, self.game_texture,
+                std::ptr::null(), &dst as *const SdlRect as *const c_void,
+            );
+            if show_overlay {
+                SDL_RenderCopy(
+                    self.renderer, self.overlay_texture,
+                    std::ptr::null(), std::ptr::null(),
+                );
+            }
             SDL_RenderPresent(self.renderer);
         }
     }
@@ -278,7 +327,8 @@ impl Drop for Sdl {
         unsafe {
             if self.audio_device != 0 { SDL_CloseAudioDevice(self.audio_device); }
             if !self.controller.is_null() { SDL_GameControllerClose(self.controller); }
-            if !self.texture.is_null() { SDL_DestroyTexture(self.texture); }
+            if !self.game_texture.is_null() { SDL_DestroyTexture(self.game_texture); }
+            if !self.overlay_texture.is_null() { SDL_DestroyTexture(self.overlay_texture); }
             if !self.renderer.is_null() { SDL_DestroyRenderer(self.renderer); }
             if !self.window.is_null() { SDL_DestroyWindow(self.window); }
             SDL_Quit();
@@ -289,33 +339,48 @@ impl Drop for Sdl {
 // ---------- Canvas / desenho ----------
 struct Canvas {
     px: Vec<u32>,
+    /// Overlay transparente: pixels carregam alfa (ARGB) pra textura
+    /// com blend. Canvas de screenshot continua RGB opaco.
+    alpha_mode: bool,
 }
 
 impl Canvas {
     fn new() -> Self {
-        Self { px: vec![0x101418; SCREEN_W * SCREEN_H] }
+        Self { px: vec![0x101418; SCREEN_W * SCREEN_H], alpha_mode: false }
     }
     fn fill(&mut self, color: u32) {
-        self.px.iter_mut().for_each(|p| *p = color);
+        let v = if self.alpha_mode && color != 0 { color | 0xFF00_0000 } else { color };
+        self.px.iter_mut().for_each(|p| *p = v);
     }
     fn rect(&mut self, x: i32, y: i32, w: i32, h: i32, color: u32) {
+        let color = if self.alpha_mode { color | 0xFF00_0000 } else { color };
+        let (x0, x1) = (x.max(0) as usize, (x + w).min(SCREEN_W as i32).max(0) as usize);
+        if x1 <= x0 {
+            return;
+        }
         for yy in y.max(0)..(y + h).min(SCREEN_H as i32) {
-            for xx in x.max(0)..(x + w).min(SCREEN_W as i32) {
-                self.px[yy as usize * SCREEN_W + xx as usize] = color;
-            }
+            let base = yy as usize * SCREEN_W;
+            self.px[base + x0..base + x1].fill(color);
         }
     }
     fn blend_rect(&mut self, x: i32, y: i32, w: i32, h: i32, color: u32, alpha: u32) {
         // alpha 0..=255 do color sobre o fundo
         let (r, g, b) = ((color >> 16) & 0xFF, (color >> 8) & 0xFF, color & 0xFF);
+        let inv = 255 - alpha;
         for yy in y.max(0)..(y + h).min(SCREEN_H as i32) {
             for xx in x.max(0)..(x + w).min(SCREEN_W as i32) {
                 let i = yy as usize * SCREEN_W + xx as usize;
                 let bg = self.px[i];
-                let mix = |fg: u32, bgc: u32| (fg * alpha + bgc * (255 - alpha)) / 255;
-                self.px[i] = (mix(r, (bg >> 16) & 0xFF) << 16)
+                let mix = |fg: u32, bgc: u32| (fg * alpha + bgc * inv) / 255;
+                let mut v = (mix(r, (bg >> 16) & 0xFF) << 16)
                     | (mix(g, (bg >> 8) & 0xFF) << 8)
                     | mix(b, bg & 0xFF);
+                if self.alpha_mode {
+                    let ba = bg >> 24;
+                    let out_a = alpha + ba * inv / 255;
+                    v |= out_a << 24;
+                }
+                self.px[i] = v;
             }
         }
     }
@@ -373,6 +438,23 @@ impl Default for PlayOptions {
     }
 }
 
+#[derive(PartialEq, Clone)]
+struct OverlayKey {
+    menu_open: bool,
+    selected: usize,
+    slot: u8,
+    speed: u32,
+    fit_screen: bool,
+    palette_gray: bool,
+    sound_on: bool,
+    cheat_index: usize,
+    confirm_restore: bool,
+    show_fps: bool,
+    fps_bits: u64,
+    message: String,
+    message_visible: bool,
+}
+
 const ITEMS: usize = 13;
 // 0 Continuar, 1 Salvar estado, 2 Carregar estado, 3 Slot,
 // 4 Velocidade, 5 Tela, 6 Paleta GB, 7 Som, 8 Foto, 9 Reiniciar, 10 Cheats, 11 Backup, 12 Sair
@@ -404,6 +486,11 @@ struct App {
     quit: bool,
     frames: u64,
     show_fps: bool,
+    /// Framebuffer convertido (paleta cinza) em tamanho nativo.
+    fb_scratch: Vec<u32>,
+    /// Assinatura do overlay desenhado por último (evita redesenhar/
+    /// reenviar 640x480 quando nada mudou).
+    overlay_key: Option<OverlayKey>,
     fps_value: f64,
     fps_count: u32,
     fps_since: Instant,
@@ -472,6 +559,8 @@ impl App {
             fast_forward: false,
             quit: false,
             show_fps: true,
+            fb_scratch: Vec::new(),
+            overlay_key: None,
             fps_value: 0.0,
             fps_count: 0,
             fps_since: Instant::now(),
@@ -548,7 +637,10 @@ impl App {
         }
     }
 
-    fn screenshot(&mut self, canvas: &Canvas) {
+    fn screenshot(&mut self) {
+        let mut canvas = Canvas::new();
+        self.draw(&mut canvas);
+        let canvas = &canvas;
         let path = self.rom_path.with_extension(format!("foto{}.ppm", self.frames));
         let mut ppm = format!("P6\n{SCREEN_W} {SCREEN_H}\n255\n").into_bytes();
         for px in &canvas.px {
@@ -621,7 +713,7 @@ impl App {
             1 => self.save_state(),
             2 => self.load_state(),
             3 | 4 | 5 | 6 | 7 => self.menu_adjust(1),
-            8 => self.screenshot(canvas),
+            8 => { let _ = canvas; self.screenshot() }
             9 => self.reset(),
             10 => {
                 if let Some((_,on)) = self.cheats.get_mut(self.cheat_index) {
@@ -646,6 +738,75 @@ impl App {
         i
     }
 
+    /// Retângulo de destino do jogo (escala inteira ou preencher);
+    /// quem escala é a GPU via SDL_RenderCopy.
+    fn dst_rect(&self) -> SdlRect {
+        let (gw, gh) = (self.sys.width(), self.sys.height());
+        let scale = if self.fit_screen {
+            (SCREEN_W as f32 / gw as f32).min(SCREEN_H as f32 / gh as f32)
+        } else {
+            ((SCREEN_W / gw).min(SCREEN_H / gh)).max(1) as f32
+        };
+        let (dw, dh) = ((gw as f32 * scale) as usize, (gh as f32 * scale) as usize);
+        SdlRect {
+            x: ((SCREEN_W - dw) / 2) as c_int,
+            y: ((SCREEN_H - dh) / 2) as c_int,
+            w: dw as c_int,
+            h: dh as c_int,
+        }
+    }
+
+    /// Framebuffer nativo pronto pra textura (converte paleta cinza
+    /// num scratch reutilizado; sem conversão, empresta o do core).
+    fn native_fb(&mut self) -> &[u32] {
+        if !self.palette_gray {
+            return self.sys.framebuffer();
+        }
+        let fb = self.sys.framebuffer();
+        self.fb_scratch.clear();
+        self.fb_scratch.extend(fb.iter().map(|&px| match px {
+            0xE0F8D0 => 0xF8F8F8,
+            0x88C070 => 0xA8A8A8,
+            0x346856 => 0x585858,
+            0x081820 => 0x080808,
+            other => other,
+        }));
+        &self.fb_scratch
+    }
+
+    fn overlay_visible(&self) -> bool {
+        self.menu_open || self.show_fps || (self.message_frames > 0 && !self.message.is_empty())
+    }
+
+    /// Redesenha o overlay só se algo visível mudou; devolve true se
+    /// a textura precisa ser reenviada.
+    fn draw_overlay(&mut self, canvas: &mut Canvas) -> bool {
+        let key = OverlayKey {
+            menu_open: self.menu_open,
+            selected: self.selected,
+            slot: self.slot,
+            speed: self.speed,
+            fit_screen: self.fit_screen,
+            palette_gray: self.palette_gray,
+            sound_on: self.sound_on,
+            cheat_index: self.cheat_index,
+            confirm_restore: self.confirm_restore,
+            show_fps: self.show_fps,
+            fps_bits: self.fps_value.to_bits(),
+            message: self.message.clone(),
+            message_visible: self.message_frames > 0,
+        };
+        if self.overlay_key.as_ref() == Some(&key) {
+            return false;
+        }
+        self.overlay_key = Some(key);
+        canvas.alpha_mode = true;
+        canvas.fill(0);
+        self.draw_ui(canvas);
+        true
+    }
+
+    /// Composição completa 640x480 (screenshot).
     fn draw(&self, canvas: &mut Canvas) {
         canvas.fill(0x101418);
         // Jogo escalado (inteiro ou preencher), vizinho mais próximo
@@ -680,7 +841,10 @@ impl App {
                 canvas.px[dst_base + x] = px;
             }
         }
+        self.draw_ui(canvas);
+    }
 
+    fn draw_ui(&self, canvas: &mut Canvas) {
         if self.menu_open {
             canvas.blend_rect(0, 0, SCREEN_W as i32, SCREEN_H as i32, 0x000000, 150);
             let (x, y, w, h) = (60, 14, 520, 452);
@@ -753,7 +917,7 @@ impl App {
                 }
                 Action::Save => self.save_state(),
                 Action::Load => self.load_state(),
-                Action::Shot => self.screenshot(canvas),
+                Action::Shot => { let _ = canvas; self.screenshot() }
                 _ => {}
             }
         }
@@ -846,8 +1010,8 @@ impl App {
 }
 
 pub fn play(rom: Vec<u8>, kind: Kind, rom_path: PathBuf, opts: PlayOptions) -> Result<(), String> {
-    let mut sdl = Sdl::new(opts.fullscreen)?;
     let mut app = App::new(rom, kind, rom_path, &opts).map_err(|e| format!("Erro ao abrir save: {e}"))?;
+    let mut sdl = Sdl::new(opts.fullscreen, app.sys.width(), app.sys.height())?;
     let mut canvas = Canvas::new();
     let frame_time = Duration::from_secs_f64(1.0 / 59.73);
     let mut next_frame = Instant::now();
@@ -923,9 +1087,21 @@ pub fn play(rom: Vec<u8>, kind: Kind, rom_path: PathBuf, opts: PlayOptions) -> R
             let _ = app.sys.take_audio();
             sdl.clear_audio();
         }
-        app.draw(&mut canvas);
+        let overlay_dirty = app.draw_overlay(&mut canvas);
         let work_ms = work_start.elapsed().as_secs_f64() * 1000.0;
-        sdl.present(&canvas.px);
+        let dst = app.dst_rect();
+        let show_overlay = app.overlay_visible();
+        // fb emprestado do core/scratch: apresentar antes de voltar a
+        // mutar o app (fps/message abaixo).
+        let fb_ptr = app.native_fb().as_ptr();
+        let fb_len = app.sys.width() * app.sys.height();
+        let fb = unsafe { std::slice::from_raw_parts(fb_ptr, fb_len) };
+        sdl.present_frame(
+            fb,
+            dst,
+            if overlay_dirty { Some(&canvas.px) } else { None },
+            show_overlay,
+        );
         app.frames += 1;
         app.fps_count += 1;
         let fps_elapsed = app.fps_since.elapsed().as_secs_f64();
@@ -1011,6 +1187,8 @@ pub fn play(rom: Vec<u8>, kind: Kind, rom_path: PathBuf, opts: PlayOptions) -> R
     }
 
     if let Some(path) = &opts.screenshot {
+        canvas.alpha_mode = false;
+        app.draw(&mut canvas);
         let mut ppm = format!("P6\n{SCREEN_W} {SCREEN_H}\n255\n").into_bytes();
         for px in &canvas.px {
             ppm.extend_from_slice(&[(px >> 16) as u8, (px >> 8) as u8, *px as u8]);

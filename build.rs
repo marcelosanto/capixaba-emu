@@ -3,6 +3,19 @@
 use std::path::Path;
 
 fn main() {
+    // Cross-compile (ex.: x86_64 -> aarch64 R36S): não usar SDL2 do host.
+    // Aponte SDL2_STUB_DIR para um stub aarch64 libSDL2-2.0.so.0 (só para
+    // linkar); em runtime vale a SDL2 do aparelho.
+    let target = std::env::var("TARGET").unwrap_or_default();
+    let host = std::env::var("HOST").unwrap_or_default();
+    if target != host {
+        if let Ok(dir) = std::env::var("SDL2_STUB_DIR") {
+            println!("cargo:rustc-link-search=native={dir}");
+        }
+        println!("cargo:rustc-link-lib=dylib:+verbatim=libSDL2-2.0.so.0");
+        println!("cargo:rerun-if-env-changed=SDL2_STUB_DIR");
+        return;
+    }
     let dirs = [
         "/usr/lib",
         "/usr/lib64",

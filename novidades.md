@@ -1,5 +1,24 @@
 # Novidades do Capixaba Emu
 
+## 0.12.0 — 2026-12-16
+
+- Desempenho no R36S: a imagem do jogo agora é escalada pela GPU (textura em tamanho nativo), sem escala por software a cada quadro.
+- Menu de pausa mais leve: a tela do menu só é redesenhada quando algo muda.
+- PPU do GBA otimizado: parâmetros lidos uma vez por linha, cache de tiles e caminho rápido sem janelas/transparências.
+- Áudio agrupado em blocos, reduzindo o custo por instrução sem mudar a contagem de amostras.
+
+## 0.11.0 — 2026-12-16
+
+- Diagnóstico mede só o tempo de emulação e aperta Start/A sozinho pra passar de telas de título.
+- Estados salvos guardam a temporização completa dos cores; estados antigos continuam legíveis.
+- Relógio dos jogos (GBA e MBC3) usa o fuso horário local do sistema.
+- Buffer de prefetch da ROM aprimorado: até 8 halfwords, enche nos ciclos livres e o DMA o invalida.
+
+## 0.10.0 — 2026-12-15
+
+- O diagnóstico do GBA usa a instrução já lida e mantém o histórico sem deslocar a fila a cada passo. A coleta não altera mais a temporização da CPU.
+- A compilação de desenvolvimento agora inclui otimizações. O comando diag respeita a quantidade exata de quadros e informa a velocidade medida.
+
 ## 0.9.0 — 2026-12-15
 
 - Prefetch de instruções da ROM (WAITCNT) implementado: código sequencial em ROM fica mais rápido e fiel ao hardware quando o jogo habilita o buffer.

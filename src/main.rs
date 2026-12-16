@@ -127,13 +127,26 @@ fn main() {
             let frames: u32 = args.get(3).and_then(|s| s.parse().ok()).unwrap_or(600);
             let mut gba = Gba::new(rom);
             gba.set_trace(true);
-            for chunk in 0..(frames / 60).max(1) {
-                for _ in 0..60 {
-                    gba.run_frame();
+            // Task 35: mede só a emulação (diag/println fora do relógio)
+            // e aperta Start/A alternando pra passar de telas de título.
+            let mut elapsed = std::time::Duration::ZERO;
+            for frame in 1..=frames {
+                let input = capixaba_emu::Input {
+                    start: (frame / 60) % 2 == 0,
+                    a: (frame / 60) % 2 == 1,
+                    ..Default::default()
+                };
+                gba.set_input(input);
+                let t = Instant::now();
+                gba.run_frame();
+                elapsed += t.elapsed();
+                gba.discard_audio();
+                if frame % 60 == 0 || frame == frames {
+                    println!("frame {frame}: {}", gba.diag());
                 }
-                let _ = gba.take_audio();
-                println!("frame {}: {}", (chunk + 1) * 60, gba.diag());
             }
+            eprintln!("{frames} quadros em {:.2?} ({:.1} fps de diagnóstico)",
+                elapsed, frames as f64 / elapsed.as_secs_f64().max(1e-9));
         }
         "run" | "bench" => {
             let frames: u32 = args.get(3).and_then(|s| s.parse().ok()).unwrap_or(60);

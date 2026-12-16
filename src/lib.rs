@@ -12,6 +12,27 @@ pub mod frontend;
 pub mod gb;
 pub mod gba;
 
+/// Deslocamento do fuso horário local do sistema em segundos (task 37).
+/// Usa localtime_r da libc (respeita TZ e /etc/localtime, inclusive
+/// horário de verão); sem libc utilizável, cai para UTC-3.
+pub fn local_offset_secs() -> i64 {
+    #[repr(C)]
+    struct Tm {
+        sec: i32, min: i32, hour: i32, mday: i32, mon: i32, year: i32,
+        wday: i32, yday: i32, isdst: i32,
+        gmtoff: i64,
+        zone: *const u8,
+    }
+    extern "C" { fn localtime_r(timep: *const i64, result: *mut Tm) -> *mut Tm; }
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0);
+    let mut tm = Tm { sec:0,min:0,hour:0,mday:0,mon:0,year:0,wday:0,yday:0,isdst:0,gmtoff:0,zone:std::ptr::null() };
+    let ok = unsafe { !localtime_r(&now, &mut tm).is_null() };
+    if ok && (-12*3600..=14*3600).contains(&tm.gmtoff) { tm.gmtoff } else { -3*3600 }
+}
+
 /// Botões compartilhados entre GB/GBC/GBA (L/R só existem no GBA).
 #[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
 pub struct Input {
