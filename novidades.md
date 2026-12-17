@@ -1,5 +1,11 @@
 # Novidades do Capixaba Emu
 
+## 0.18.4 — 2026-12-16
+
+- Desempenho: busca de instruções e acessos à IWRAM/ROM mais rápidos e sprites/fundos comuns desenhados por trechos de tile, sem mudar precisão, ciclos nem imagem.
+- Build do R36S sem stub manual: o script gera a libSDL2 de linkedição sozinho, então cargo clean não quebra mais a compilação cruzada.
+- Releases automáticas no GitHub: ao enviar uma tag de versão, os pacotes do R36S e do PC Linux são montados e publicados com as novidades e SHA-256.
+
 ## 0.18.3 — 2026-12-16
 
 - Corrigida a inicialização pelo menu do Arch-R. O instalador cria os atalhos que o runemu.sh usa para o modo normal, frameskip automático e treinamento PGO.

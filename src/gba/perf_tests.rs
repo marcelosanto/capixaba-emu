@@ -179,7 +179,7 @@ fn text_tiles_match_pixel_reference_across_wrap_flip_and_mosaic() {
     for (i, color) in b.palette_cache.iter_mut().enumerate() {
         *color = i as u32;
     }
-    let blank = ppu::Pixel { color: 0, priority: 0, layer: 0, semi_transparent: false };
+    let blank = ppu::Pixel::new(0, 0, 0, false);
     for wide in [false, true] {
         for depth in [4, 8] {
             let ctrl = 0x1000 | if wide { 0x4000 } else { 0 } | if depth == 8 { 128 } else { 0 };
@@ -208,4 +208,68 @@ fn text_tiles_match_pixel_reference_across_wrap_flip_and_mosaic() {
             }
         }
     }
+}
+
+/// Bench manual (0.18.4): cargo test --release bench_hot_paths -- --ignored --nocapture
+#[test]
+#[ignore]
+fn bench_hot_paths() {
+    use std::time::Instant;
+    let mut rom = vec![0u8; 0x100000];
+    for (i, b) in rom.iter_mut().enumerate() { *b = ((i * 37) >> 3) as u8; }
+    let mut b = Bus::new(rom.into());
+    let med = |mut v: Vec<f64>| { v.sort_by(|a, b| a.partial_cmp(b).unwrap()); v[v.len() / 2] };
+    // IWRAM read32/write32/read16 (região dominante nos CSVs do R36S)
+    let mut ts = Vec::new();
+    for _ in 0..5 {
+        let t = Instant::now();
+        let mut acc = 0u32;
+        for i in 0..2_000_000u32 {
+            let a = 0x0300_0000 + (i & 0x3ffc);
+            acc = acc.wrapping_add(b.read32(a));
+            b.write32(a, acc);
+            acc = acc.wrapping_add(b.read16(a + 2) as u32);
+        }
+        ts.push(t.elapsed().as_secs_f64() * 1e3);
+        std::hint::black_box(acc);
+    }
+    println!("iwram r32/w32/r16 2M: {:.2} ms", med(ts));
+    // Fetch ARM em ROM e IWRAM (icache quente)
+    for (name, base) in [("rom", 0x0800_1000u32), ("iwram", 0x0300_1000)] {
+        let mut ts = Vec::new();
+        for _ in 0..5 {
+            let t = Instant::now();
+            let mut acc = 0u32;
+            for i in 0..2_000_000u32 {
+                acc = acc.wrapping_add(b.fetch32_decoded(base + (i & 0xffc)).0);
+            }
+            ts.push(t.elapsed().as_secs_f64() * 1e3);
+            std::hint::black_box(acc);
+        }
+        println!("fetch32 {name} 2M: {:.2} ms", med(ts));
+    }
+    // PPU densa: 4 BG texto + 64 OBJ 16x16 semitransparentes desligados
+    for i in 0..b.vram.len() { b.vram[i] = ((i * 37) >> 3) as u8; }
+    for i in 0..512 { b.palette_cache[i] = i as u32 * 0x010101; }
+    for i in 0..64usize {
+        let off = i * 8;
+        let y = (i % 8) * 16;
+        let x = (i / 8) * 28;
+        b.oam[off..off + 2].copy_from_slice(&(y as u16).to_le_bytes());
+        b.oam[off + 2..off + 4].copy_from_slice(&((x as u16) | (1 << 14)).to_le_bytes());
+        b.oam[off + 4..off + 6].copy_from_slice(&((i as u16) | ((i as u16 & 3) << 10)).to_le_bytes());
+    }
+    b.obj_list_dirty = true;
+    b.set_io16(0, 0x1f00); // BG0-3 + OBJ, modo 0, sem janela/blending
+    let mut fb = vec![0u32; WIDTH * HEIGHT];
+    let mut ts = Vec::new();
+    for _ in 0..5 {
+        let t = Instant::now();
+        for _ in 0..2000 {
+            for y in 0..HEIGHT { render_scanline(&mut b, y, &mut fb); }
+        }
+        ts.push(t.elapsed().as_secs_f64() * 1e3);
+    }
+    println!("ppu densa 2000 frames: {:.2} ms (hash {:#x})", med(ts),
+        fb.iter().fold(0u32, |a, p| a.wrapping_add(*p).rotate_left(1)));
 }

@@ -114,7 +114,7 @@ O teste lê somente a ROM e cria os saves em um diretório temporário isolado.
 
 ## R36S com Arch-R
 
-Compile com `scripts/build-r36s.sh`. O perfil herda as otimizações de release e o script seleciona Cortex-A35. Em PC Linux, instale o alvo Rust `aarch64-unknown-linux-gnu` e o linker `aarch64-linux-gnu-gcc`. Se a SDL2 ARM64 estiver fora do caminho do linker, defina `SDL2_STUB_DIR` como o diretório absoluto com `libSDL2-2.0.so.0` ARM64. O aparelho precisa da SDL2 real. O executável fica em `target/aarch64-unknown-linux-gnu/r36s/capixaba-emu`.
+Compile com `scripts/build-r36s.sh`. O perfil herda as otimizações de release e o script seleciona Cortex-A35. Em PC Linux, instale o alvo Rust `aarch64-unknown-linux-gnu` e o linker `aarch64-linux-gnu-gcc`. O script gera sozinho a stub `libSDL2-2.0.so.0` aarch64 só para linkar (task 18); se você tiver uma SDL2 ARM64 de verdade, defina `SDL2_STUB_DIR` para o diretório dela. Em runtime vale a SDL2 real do aparelho. O executável fica em `target/aarch64-unknown-linux-gnu/r36s/capixaba-emu`.
 
 No portátil, use uma cópia da ROM em uma pasta separada para manter saves, configurações e estados de teste isolados. Compare a mesma fase em 1x, com som ligado.
 
@@ -178,6 +178,21 @@ O modo usa uma cópia da ROM por caminho em `/storage/teste-emu/jogos-pgo/`
 e conserva o progresso de treinamento separado. Reserve espaço no cartão.
 Confira `/storage/teste-emu/pgo.log` e `/storage/teste-emu/perfis-0183/`
 na versão 0.18.3. Não misture perfis de versões diferentes.
+
+## Publicar uma release
+
+O GitHub Actions monta os pacotes R36S e PC Linux e cria a release
+sozinho a partir de uma tag que bata com a versão do `Cargo.toml`
+(use `scripts/nova-versao.py` antes, com as novidades do lote):
+
+```sh
+git tag v0.18.4
+git push origin v0.18.4
+```
+
+As notas saem da seção da versão em `novidades.md`, com SHA-256 dos
+zips. Empacotamento local equivalente:
+`sh scripts/empacotar-release.sh 0.18.4 <bin-r36s> <bin-pc> dist`.
 
 ## Licença
 

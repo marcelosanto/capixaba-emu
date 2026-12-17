@@ -611,7 +611,7 @@ impl Bus {
     /// match de região, sem repetir a decodificação em access_cost,
     /// note_write e *_inner. Custo, last_access, profiler e prefetch
     /// ficam idênticos aos de charge().
-    #[inline]
+    #[inline(always)]
     pub(super) fn account(&mut self, addr: u32, cost: u32, in_rom: bool) {
         self.access_cycles += cost;
         self.last_access = addr;
@@ -640,13 +640,33 @@ impl Bus {
         if width == 4 { half + costs[1] } else { half }
     }
 
+    #[inline]
+    fn account_fetch(&mut self, addr: u32, width: u32, cost: u32) {
+        self.clear_prefetch();
+        self.access_cycles += cost;
+        self.last_access = addr;
+        if self.profile.enabled {
+            if width == 2 { self.profile.fetch_thumb += 1; } else { self.profile.fetch_arm += 1; }
+            self.profile.count_region(addr, 1);
+            self.profile.bus_accesses += 1;
+            self.profile.bus_cycles += cost as u64;
+        }
+    }
+
     /// Busca de opcode com prefetch do WAITCNT (bit 14, task 38).
     /// Buffer de até 8 halfwords: opcode já bufferizado custa 1 ciclo;
     /// a cada busca o buffer avança e repõe 1 halfword (busca sequencial
     /// durante a execução). Branch fora do buffer e dado em ROM/DMA
     /// invalidam. Bit 14 = 0: custo cheio, como antes.
-    #[inline]
+    #[inline(always)]
     pub(super) fn charge_fetch(&mut self, addr: u32, width: u32) {
+        // 0.18.4: fetch de RAM interna (dominante nos CSVs: IWRAM) sem
+        // passar pelo match geral de access_cost/prefetch de ROM.
+        match addr >> 24 {
+            0x03 => return self.account_fetch(addr, width, 1),
+            0x02 => return self.account_fetch(addr, width, if width == 4 { 6 } else { 3 }),
+            _ => {}
+        }
         let in_rom = (0x08..=0x0D).contains(&(addr >> 24));
         let cost = if self.prefetch_on && in_rom {
             let end = self.prefetch_start.wrapping_add(self.prefetch_halfwords as u32 * 2);
@@ -677,20 +697,6 @@ impl Bus {
         }
     }
 
-    /// Geração da sub-região de RAM do endereço (invalidação do icache,
-    /// task 48). ROM/BIOS: geração fixa 0 (imutáveis). None = não cacheia
-    /// (IO, VRAM, OAM, GPIO, EEPROM, save).
-    #[inline]
-    pub(super) fn code_gen(&self, addr: u32) -> Option<u32> {
-        match addr >> 24 {
-            0x00 if addr < 0x4000 => Some(0),
-            0x02 => Some(self.ewram_gen[((addr >> 14) & 0xF) as usize]),
-            0x03 => Some(self.iwram_gen[((addr >> 11) & 0xF) as usize]),
-            0x08..=0x0C if !(0x0800_00C4..=0x0800_00C9).contains(&addr) => Some(0),
-            _ => None,
-        }
-    }
-
     /// Escrita em RAM invalida o bloco cacheado daquela sub-região
     /// (task 48); escrita em OAM marca a lista de OBJ pra reparsear.
     #[inline]
@@ -716,9 +722,16 @@ impl Bus {
     /// região cacheável, pré-busca o bloco sequencial seguinte
     /// (4 instruções) sem cobrar nada — a cobrança acontece na busca
     /// de cada uma, exatamente como sem cache.
-    #[inline]
+    #[inline(always)]
     pub(super) fn fetch_cached(&mut self, addr: u32, thumb: bool) -> Option<(u32, u8)> {
-        let gen = self.code_gen(addr)?;
+        // 0.18.4: geração direto por região, sem Option/match geral.
+        let gen = match addr >> 24 {
+            0x02 => self.ewram_gen[((addr >> 14) & 0xF) as usize],
+            0x03 => self.iwram_gen[((addr >> 11) & 0xF) as usize],
+            0x08..=0x0C if !(0x0800_00C4..=0x0800_00C9).contains(&addr) => 0,
+            0x00 if addr < 0x4000 => 0,
+            _ => return None,
+        };
         let tag = addr | thumb as u32;
         let entry = self.icache[Self::icache_index(tag)];
         if entry.tag == tag && entry.gen == gen {
@@ -773,7 +786,7 @@ impl Bus {
     }
 
     /// Busca Thumb: (opcode, hi nibble pré-decodificado).
-    #[inline]
+    #[inline(always)]
     pub fn fetch16_decoded(&mut self, addr: u32) -> (u16, u8) {
         let addr = addr & !1;
         self.charge_fetch(addr, 2);
@@ -785,7 +798,7 @@ impl Bus {
     }
 
     /// Busca ARM: (opcode, cond<<3 | grupo pré-decodificado).
-    #[inline]
+    #[inline(always)]
     pub fn fetch32_decoded(&mut self, addr: u32) -> (u32, u8) {
         let addr = addr & !3;
         self.charge_fetch(addr, 4);
@@ -811,7 +824,7 @@ impl Bus {
         }
     }
 
-    #[inline]
+    #[inline(always)]
     pub fn read8(&mut self, addr: u32) -> u8 {
         // Caminho quente fundido (0.15.0): um match só.
         match addr >> 24 {
@@ -863,7 +876,7 @@ impl Bus {
         }
     }
 
-    #[inline]
+    #[inline(always)]
     pub fn read16(&mut self, addr: u32) -> u16 {
         let addr = addr & !1;
         match addr >> 24 {
@@ -918,7 +931,7 @@ impl Bus {
         u16::from_le_bytes([self.read8_inner(addr), self.read8_inner(addr + 1)])
     }
 
-    #[inline]
+    #[inline(always)]
     pub fn read32(&mut self, addr: u32) -> u32 {
         let addr = addr & !3;
         match addr >> 24 {
@@ -1006,7 +1019,7 @@ impl Bus {
         }
     }
 
-    #[inline]
+    #[inline(always)]
     pub fn write8(&mut self, addr: u32, val: u8) {
         match addr >> 24 {
             0x02 => {
@@ -1064,7 +1077,7 @@ impl Bus {
         }
     }
 
-    #[inline]
+    #[inline(always)]
     pub fn write16(&mut self, addr: u32, val: u16) {
         let a = addr & !1;
         match a >> 24 {
@@ -1146,7 +1159,7 @@ impl Bus {
         }
     }
 
-    #[inline]
+    #[inline(always)]
     pub fn write32(&mut self, addr: u32, val: u32) {
         // Caminho quente fundido (0.15.0) pra RAM/ROM.
         let a = addr & !3;
