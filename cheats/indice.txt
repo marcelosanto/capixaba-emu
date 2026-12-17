@@ -1,0 +1,2 @@
+# Banco vazio: gere com scripts/converter-cheats.py (ver README.md).
+# Formato: chave<TAB>arquivo — gba:AXVE, gb:TITULO:XX, crc:1a2b3c4d, nome:jogo
