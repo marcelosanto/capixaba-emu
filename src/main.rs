@@ -3,7 +3,9 @@
 
 use capixaba_emu::gb::Gb;
 use capixaba_emu::gba::Gba;
-use capixaba_emu::frontend::{play, Frameskip, PlayOptions};
+use capixaba_emu::frontend::{
+    play, Frameskip, PlayOptions, TAB_AUDIO, TAB_CONTROLES, TAB_JOGO, TAB_SISTEMA, TAB_VIDEO,
+};
 use capixaba_emu::{detect, title_of, Kind, System};
 use std::path::PathBuf;
 use std::time::Instant;
@@ -35,7 +37,7 @@ fn main() {
         println!("capixaba-emu {}", env!("CARGO_PKG_VERSION"));
         return;
     }
-    let usage = "uso: capixaba-emu <play|info|run|bench|diag|test> <rom[.zip|.7z]> [opções]\n  play: --fullscreen --menu --fit --frames N --screenshot arq.ppm --perf-log arq.csv --frameskip auto|0|1|2\n  test: roda test ROM GB (Blargg/Mooneye) [frames]";
+    let usage = "uso: capixaba-emu <play|info|run|bench|diag|test> <rom[.zip|.7z]> [opções]\n  play: --fullscreen --menu[=video|audio|controles|jogo|sistema] --fit --frames N --screenshot arq.ppm --perf-log arq.csv --frameskip auto|0|1|2\n  test: roda test ROM GB (Blargg/Mooneye) [frames]";
     if args.len() < 3 {
         eprintln!("{usage}");
         std::process::exit(2);
@@ -50,6 +52,16 @@ fn main() {
                 match args[i].as_str() {
                     "--fullscreen" => opts.fullscreen = true,
                     "--menu" => opts.start_in_menu = true,
+                    other if other.starts_with("--menu=") => {
+                        opts.start_in_menu = true;
+                        opts.start_tab = match &other["--menu=".len()..] {
+                            "video" | "vídeo" => TAB_VIDEO,
+                            "audio" | "áudio" => TAB_AUDIO,
+                            "controles" => TAB_CONTROLES,
+                            "sistema" => TAB_SISTEMA,
+                            _ => TAB_JOGO,
+                        };
+                    }
                     "--fit" => opts.fit_screen = true,
                     "--frames" => {
                         i += 1;
@@ -66,7 +78,7 @@ fn main() {
                     "--frameskip" => {
                         i += 1;
                         match args.get(i).and_then(|s| Frameskip::parse(s)) {
-                            Some(f) => opts.frameskip = f,
+                            Some(f) => { opts.frameskip = f; opts.frameskip_set = true; }
                             None => {
                                 eprintln!("--frameskip espera auto, 0, 1 ou 2");
                                 std::process::exit(2);

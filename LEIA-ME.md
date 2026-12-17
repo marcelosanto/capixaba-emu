@@ -21,7 +21,11 @@ SDL_VIDEODRIVER=kmsdrm ./capixaba-emu play "/caminho/jogo.gba.zip" --fullscreen 
 ```
 
 Saves, estados e cheats ficam ao lado da ROM (ou do .zip/.7z).
-Menu de pausa: L3, Guide/FN, Select+X, Select+Start ou Esc.
+Menu de pausa: L3, Guide/FN, Select+X, Select+Start ou Esc. Abas
+Vídeo/Áudio/Controles/Jogo/Sistema com L/R; ajustes de vídeo (escala,
+filtro LCD, scanlines, cor) e demais persistem por jogo em
+`Jogo.gba.cfg` ao lado da ROM, ou no global `capixaba-emu.cfg` nesta
+pasta (aba Sistema escolhe onde salvar).
 
 ## Desinstalar
 

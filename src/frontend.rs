@@ -13,10 +13,16 @@
 //!   pra A/B), L/R, Select, Start
 //! - Teclado: setas, X=A, Z=B, Q/W=L/R, Enter=Start, Shift=Select,
 //!   Tab segurado = fast-forward, F5/F8 = salvar/carregar estado
-//! - No menu: cima/baixo navega, A/Enter confirma, B/Esc volta,
-//!   esquerda/direita ajusta slot/velocidade/tela/paleta
+//! - No menu (abas Vídeo/Áudio/Controles/Jogo/Sistema): cima/baixo
+//!   navega, esquerda/direita ajusta, L/R (ou Q/W) troca de aba,
+//!   A/Enter confirma, B/Esc volta. Ajustes persistem por jogo
+//!   (`<rom>.cfg`) ou no global, conforme a aba Sistema.
 
+mod color;
+mod config;
 mod storage;
+use color::{filter_pixels, ColorLut};
+use config::{ScaleMode, Scope, Settings, Smoothing};
 use storage::{Battery, write_atomic};
 use crate::font;
 use crate::{make_system_arc, title_of, Input, Kind, System};
@@ -184,6 +190,11 @@ struct Sdl {
     renderer: *mut c_void,
     game_texture: *mut c_void,
     overlay_texture: *mut c_void,
+    /// Grade LCD/scanlines (task 60): textura ARGB do tamanho do
+    /// destino, recriada só quando destino/intensidade mudam.
+    filter_texture: *mut c_void,
+    filter_size: (usize, usize),
+    smoothing: Smoothing,
     game_w: usize,
     controller: *mut c_void,
     audio_device: u32,
@@ -243,7 +254,11 @@ impl Sdl {
                 std::ptr::null(), 0, &spec, std::ptr::null_mut(), 0,
             );
             let mut sdl = Self {
-                window, renderer, game_texture, overlay_texture, game_w,
+                window, renderer, game_texture, overlay_texture,
+                filter_texture: std::ptr::null_mut(),
+                filter_size: (0, 0),
+                smoothing: Smoothing::Nearest,
+                game_w,
                 controller: std::ptr::null_mut(), audio_device,
                 audio_scratch: Vec::new(),
                 audio_priming: true,
@@ -323,6 +338,42 @@ impl Sdl {
         }
     }
 
+    /// Suavização da escala (task 59): nearest ou bilinear na GPU.
+    fn set_smoothing(&mut self, smoothing: Smoothing) {
+        if self.smoothing != smoothing {
+            self.smoothing = smoothing;
+            unsafe { SDL_SetTextureScaleMode(self.game_texture, smoothing.sdl_mode()) };
+        }
+    }
+
+    /// Sobe o padrão do filtro LCD/scanlines (task 60). Chamado só
+    /// quando destino ou intensidade mudam; por quadro é um
+    /// RenderCopy extra na GPU.
+    fn set_filter(&mut self, px: &[u32], w: usize, h: usize) {
+        unsafe {
+            if self.filter_size != (w, h) {
+                if !self.filter_texture.is_null() {
+                    SDL_DestroyTexture(self.filter_texture);
+                }
+                self.filter_texture = SDL_CreateTexture(
+                    self.renderer, SDL_PIXELFORMAT_ARGB8888,
+                    SDL_TEXTUREACCESS_STREAMING, w as c_int, h as c_int,
+                );
+                if !self.filter_texture.is_null() {
+                    SDL_SetTextureBlendMode(self.filter_texture, 1); // BLEND
+                    SDL_SetTextureScaleMode(self.filter_texture, 0); // nearest
+                }
+                self.filter_size = (w, h);
+            }
+            if !self.filter_texture.is_null() {
+                SDL_UpdateTexture(
+                    self.filter_texture, std::ptr::null(),
+                    px.as_ptr() as *const c_void, (w * 4) as c_int,
+                );
+            }
+        }
+    }
+
     /// Sobe o framebuffer nativo e apresenta escalado pela GPU.
     /// `overlay` Some(canvas) reenvia o overlay; None reutiliza a
     /// textura anterior (menu/FPS/mensagem não mudaram).
@@ -332,6 +383,7 @@ impl Sdl {
         dst: SdlRect,
         overlay: Option<&[u32]>,
         show_overlay: bool,
+        show_filter: bool,
     ) {
         unsafe {
             SDL_UpdateTexture(
@@ -349,6 +401,12 @@ impl Sdl {
                 self.renderer, self.game_texture,
                 std::ptr::null(), &dst as *const SdlRect as *const c_void,
             );
+            if show_filter && !self.filter_texture.is_null() {
+                SDL_RenderCopy(
+                    self.renderer, self.filter_texture,
+                    std::ptr::null(), &dst as *const SdlRect as *const c_void,
+                );
+            }
             if show_overlay {
                 SDL_RenderCopy(
                     self.renderer, self.overlay_texture,
@@ -367,6 +425,7 @@ impl Drop for Sdl {
             if !self.controller.is_null() { SDL_GameControllerClose(self.controller); }
             if !self.game_texture.is_null() { SDL_DestroyTexture(self.game_texture); }
             if !self.overlay_texture.is_null() { SDL_DestroyTexture(self.overlay_texture); }
+            if !self.filter_texture.is_null() { SDL_DestroyTexture(self.filter_texture); }
             if !self.renderer.is_null() { SDL_DestroyRenderer(self.renderer); }
             if !self.window.is_null() { SDL_DestroyWindow(self.window); }
             SDL_Quit();
@@ -390,17 +449,6 @@ impl Canvas {
         let v = if self.alpha_mode && color != 0 { color | 0xFF00_0000 } else { color };
         self.px.iter_mut().for_each(|p| *p = v);
     }
-    fn rect(&mut self, x: i32, y: i32, w: i32, h: i32, color: u32) {
-        let color = if self.alpha_mode { color | 0xFF00_0000 } else { color };
-        let (x0, x1) = (x.max(0) as usize, (x + w).min(SCREEN_W as i32).max(0) as usize);
-        if x1 <= x0 {
-            return;
-        }
-        for yy in y.max(0)..(y + h).min(SCREEN_H as i32) {
-            let base = yy as usize * SCREEN_W;
-            self.px[base + x0..base + x1].fill(color);
-        }
-    }
     fn blend_rect(&mut self, x: i32, y: i32, w: i32, h: i32, color: u32, alpha: u32) {
         // alpha 0..=255 do color sobre o fundo
         let (r, g, b) = ((color >> 16) & 0xFF, (color >> 8) & 0xFF, color & 0xFF);
@@ -422,34 +470,106 @@ impl Canvas {
             }
         }
     }
-    fn border(&mut self, x: i32, y: i32, w: i32, h: i32, thickness: i32, color: u32) {
-        self.rect(x, y, w, thickness, color);
-        self.rect(x, y + h - thickness, w, thickness, color);
-        self.rect(x, y, thickness, h, color);
-        self.rect(x + w - thickness, y, thickness, h, color);
+    /// Mistura `color` com alfa 0..=255 num pixel (texto antialiasado).
+    fn blend_pixel(&mut self, x: i32, y: i32, color: u32, alpha: u32) {
+        if alpha == 0 || x < 0 || y < 0 || x >= SCREEN_W as i32 || y >= SCREEN_H as i32 {
+            return;
+        }
+        let i = y as usize * SCREEN_W + x as usize;
+        let bg = self.px[i];
+        let inv = 255 - alpha;
+        let mix = |fg: u32, bgc: u32| (fg * alpha + bgc * inv) / 255;
+        let mut v = (mix((color >> 16) & 0xFF, (bg >> 16) & 0xFF) << 16)
+            | (mix((color >> 8) & 0xFF, (bg >> 8) & 0xFF) << 8)
+            | mix(color & 0xFF, bg & 0xFF);
+        if self.alpha_mode {
+            let ba = bg >> 24;
+            v |= (alpha + ba * inv / 255) << 24;
+        }
+        self.px[i] = v;
     }
-    fn text(&mut self, x: i32, y: i32, scale: usize, color: u32, text: &str) {
-        let mut cx = x;
+    /// Retângulo de cantos arredondados (painel/pílula do menu),
+    /// com preenchimento translúcido opcional e borda.
+    fn rounded(&mut self, x: i32, y: i32, w: i32, h: i32, r: i32, fill: Option<(u32, u32)>, border: Option<u32>) {
+        for yy in y..y + h {
+            for xx in x..x + w {
+                // Distância ao retângulo interno (centros dos cantos).
+                let cx = xx.clamp(x + r, x + w - r - 1);
+                let cy = yy.clamp(y + r, y + h - r - 1);
+                let d2 = (xx - cx) * (xx - cx) + (yy - cy) * (yy - cy);
+                if d2 > r * r {
+                    continue;
+                }
+                if let Some((color, alpha)) = fill {
+                    self.blend_pixel(xx, yy, color, alpha);
+                }
+                if let Some(color) = border {
+                    if d2 > (r - 3) * (r - 3)
+                        || xx < x + 3 || xx >= x + w - 3 || yy < y + 3 || yy >= y + h - 3
+                    {
+                        self.blend_pixel(xx, yy, color, 255);
+                    }
+                }
+            }
+        }
+    }
+    /// Texto com a fonte bitmap proporcional nova: `height` é a
+    /// altura da célula em px; o alfa do glifo é amostrado bilinear.
+    /// Só roda quando o overlay muda (cacheado), custo fora do loop.
+    fn text_h(&mut self, x: i32, y: i32, height: usize, color: u32, text: &str) {
+        let scale = height as f32 / font::CELL_H as f32;
+        let mut pen = x as f32;
         for ch in text.chars() {
-            if let Some(rows) = font::glyph(ch) {
-                for (ry, row) in rows.iter().enumerate() {
-                    for (rx, bit) in row.bytes().enumerate() {
-                        if bit == b'1' {
-                            self.rect(
-                                cx + (rx * scale) as i32,
-                                y + (ry * scale) as i32,
-                                scale as i32, scale as i32, color,
+            let Some(g) = font::glyph(ch) else {
+                pen += 9.0 * scale;
+                continue;
+            };
+            if g.width > 0 {
+                let gw = (g.width as f32 * scale).ceil() as i32;
+                let gh = (g.height as f32 * scale).ceil() as i32;
+                let gx = pen + g.x_off as f32 * scale;
+                let gy = y as f32 + g.y_off as f32 * scale;
+                for dy in 0..gh {
+                    // Centro do pixel de destino no espaço do glifo.
+                    let sy = (dy as f32 + 0.5) / scale - 0.5;
+                    let y0 = sy.floor();
+                    let fy = sy - y0;
+                    for dx in 0..gw {
+                        let sx = (dx as f32 + 0.5) / scale - 0.5;
+                        let x0 = sx.floor();
+                        let fx = sx - x0;
+                        let sample = |xx: i32, yy: i32| -> f32 {
+                            if xx < 0 || yy < 0 || xx >= g.width as i32 || yy >= g.height as i32 {
+                                0.0
+                            } else {
+                                g.alpha_at(xx as usize, yy as usize) as f32 / 15.0
+                            }
+                        };
+                        let a = sample(x0 as i32, y0 as i32) * (1.0 - fx) * (1.0 - fy)
+                            + sample(x0 as i32 + 1, y0 as i32) * fx * (1.0 - fy)
+                            + sample(x0 as i32, y0 as i32 + 1) * (1.0 - fx) * fy
+                            + sample(x0 as i32 + 1, y0 as i32 + 1) * fx * fy;
+                        if a > 0.02 {
+                            self.blend_pixel(
+                                gx as i32 + dx,
+                                gy as i32 + dy,
+                                color,
+                                (a * 255.0) as u32,
                             );
                         }
                     }
                 }
             }
-            cx += (6 * scale) as i32;
+            pen += g.advance as f32 * scale;
         }
     }
-    fn text_centered(&mut self, y: i32, scale: usize, color: u32, text: &str) {
-        let w = font::text_width(text, scale) as i32;
-        self.text((SCREEN_W as i32 - w) / 2, y, scale, color, text);
+    fn text_centered_h(&mut self, y: i32, height: usize, color: u32, text: &str) {
+        let w = font::text_width(text, height) as i32;
+        self.text_h((SCREEN_W as i32 - w) / 2, y, height, color, text);
+    }
+    fn text_right_h(&mut self, x_right: i32, y: i32, height: usize, color: u32, text: &str) {
+        let w = font::text_width(text, height) as i32;
+        self.text_h(x_right - w, y, height, color, text);
     }
 }
 
@@ -478,8 +598,8 @@ impl Frameskip {
     }
     fn label(self) -> &'static str {
         match self {
-            Self::Off => "DESLIGADO",
-            Self::Auto => "AUTO",
+            Self::Off => "Desligado",
+            Self::Auto => "Auto",
             Self::Fixed(1) => "1",
             _ => "2",
         }
@@ -494,11 +614,17 @@ impl Frameskip {
 pub struct PlayOptions {
     pub fullscreen: bool,
     pub start_in_menu: bool,
+    /// Aba inicial do menu: 0 Vídeo, 1 Áudio, 2 Controles, 3 Jogo, 4 Sistema.
+    pub start_tab: usize,
     pub max_frames: Option<u64>,
     pub screenshot: Option<PathBuf>,
     pub fit_screen: bool,
     pub perf_log: Option<PathBuf>,
     pub frameskip: Frameskip,
+    /// --frameskip foi passado explicitamente (sobrescreve o config).
+    pub frameskip_set: bool,
+    /// Pasta do config global (testes); None = resolução padrão.
+    pub config_dir: Option<PathBuf>,
 }
 
 impl Default for PlayOptions {
@@ -506,11 +632,14 @@ impl Default for PlayOptions {
         Self {
             fullscreen: false,
             start_in_menu: false,
+            start_tab: TAB_JOGO,
             max_frames: None,
             screenshot: None,
             fit_screen: false,
             perf_log: None,
             frameskip: Frameskip::Off,
+            frameskip_set: false,
+            config_dir: None,
         }
     }
 }
@@ -518,24 +647,33 @@ impl Default for PlayOptions {
 #[derive(PartialEq, Clone)]
 struct OverlayKey {
     menu_open: bool,
-    selected: usize,
-    slot: u8,
-    speed: u32,
-    fit_screen: bool,
-    palette_gray: bool,
-    sound_on: bool,
-    frameskip: Frameskip,
+    tab: usize,
+    selected: [usize; 5],
+    settings: Settings,
+    scope: Scope,
     cheat_index: usize,
+    cheats_on: Vec<bool>,
     confirm_restore: bool,
-    show_fps: bool,
     fps_bits: u64,
     message: String,
     message_visible: bool,
 }
 
-const ITEMS: usize = 14;
-// 0 Continuar, 1 Salvar estado, 2 Carregar estado, 3 Slot,
-// 4 Velocidade, 5 Tela, 6 Paleta GB, 7 Som, 8 Foto, 9 Reiniciar, 10 Cheats, 11 Backup, 12 Frameskip, 13 Sair
+pub const TAB_VIDEO: usize = 0;
+pub const TAB_AUDIO: usize = 1;
+pub const TAB_CONTROLES: usize = 2;
+pub const TAB_JOGO: usize = 3;
+pub const TAB_SISTEMA: usize = 4;
+const TABS: [&str; 5] = ["VÍDEO", "ÁUDIO", "CONTROLES", "JOGO", "SISTEMA"];
+/// Linhas por aba (ver menu_row).
+const TAB_ROWS: [usize; 5] = [11, 1, 4, 10, 4];
+// Vídeo: Escala, Posição vertical, Suavização, Filtro LCD, Scanlines,
+// Correção de cor, Saturação, Brilho, Contraste, Gamma, Paleta GB
+// Áudio: Som
+// Controles: informações (remapeamento é a task 67)
+// Jogo: Continuar, Salvar estado, Carregar estado, Slot, Velocidade,
+// Frameskip, Cheats, Tirar foto, Reiniciar jogo, Restaurar backup
+// Sistema: Salvar ajustes em, Mostrar FPS, Restaurar padrões, Sair
 
 struct App {
     battery: Option<Battery>,
@@ -549,13 +687,12 @@ struct App {
     rom_path: PathBuf,
     game_title: String,
     menu_open: bool,
-    selected: usize,
-    slot: u8,
-    speed: u32,
-    fit_screen: bool,
-    palette_gray: bool,
-    sound_on: bool,
-    frameskip: Frameskip,
+    tab: usize,
+    selected: [usize; 5],
+    settings: Settings,
+    scope: Scope,
+    global_cfg: PathBuf,
+    lut: Option<ColorLut>,
     message: String,
     message_frames: u32,
     kb: Input,
@@ -566,8 +703,7 @@ struct App {
     resync: bool,
     quit: bool,
     frames: u64,
-    show_fps: bool,
-    /// Framebuffer convertido (paleta cinza) em tamanho nativo.
+    /// Framebuffer convertido (paleta cinza/LUT) em tamanho nativo.
     fb_scratch: Vec<u32>,
     /// Assinatura do overlay desenhado por último (evita redesenhar/
     /// reenviar 640x480 quando nada mudou).
@@ -590,6 +726,20 @@ impl App {
         };
         let mut sys = make_system_arc(rom.clone(), kind);
         let (battery, notice) = Battery::open(&rom_path, sys.as_mut())?;
+        // Ajustes: global, depois por jogo; CLI explícita por cima
+        // (sem gravar — só o menu persiste).
+        let global_cfg = match &opts.config_dir {
+            Some(dir) => dir.join("capixaba-emu.cfg"),
+            None => config::global_path(),
+        };
+        let mut settings = config::load(&rom_path, &global_cfg);
+        if opts.fit_screen {
+            settings.scale = ScaleMode::Preencher;
+        }
+        if opts.frameskip_set {
+            settings.frameskip = opts.frameskip;
+        }
+        let lut = settings.color_active().then(|| ColorLut::build(&settings));
         let mut cheats = Vec::new();
         match std::fs::read_to_string(rom_path.with_extension("cheats")) {
             Ok(file) => {
@@ -619,13 +769,12 @@ impl App {
             rom_path,
             game_title,
             menu_open: opts.start_in_menu,
-            selected: 0,
-            slot: 1,
-            speed: 1,
-            fit_screen: opts.fit_screen,
-            palette_gray: false,
-            sound_on: true,
-            frameskip: opts.frameskip,
+            tab: opts.start_tab.min(4),
+            selected: [0; 5],
+            settings,
+            scope: Scope::PorJogo,
+            global_cfg,
+            lut,
             message: notice.to_owned(),
             message_frames: 180,
             kb: Input::default(),
@@ -635,7 +784,6 @@ impl App {
             fast_forward: false,
             resync: false,
             quit: false,
-            show_fps: true,
             fb_scratch: Vec::new(),
             overlay_key: None,
             fps_value: 0.0,
@@ -651,7 +799,7 @@ impl App {
     }
 
     fn state_path(&self) -> PathBuf {
-        self.rom_path.with_extension(format!("state{}", self.slot))
+        self.rom_path.with_extension(format!("state{}", self.settings.slot))
     }
 
     /// Recolhe o save periódico em thread, se houver (espera ele
@@ -663,7 +811,7 @@ impl App {
                 self.battery = Some(battery);
                 if let Err(e) = result {
                     eprintln!("Save: {e}");
-                    self.say("ERRO AO GRAVAR SAVE");
+                    self.say("Erro ao gravar save");
                     return false;
                 }
                 true
@@ -671,7 +819,7 @@ impl App {
             Err(_) => {
                 // Thread morreu sem devolver a Battery: sem ela não
                 // dá pra gravar com segurança nesta sessão.
-                self.say("ERRO AO GRAVAR SAVE");
+                self.say("Erro ao gravar save");
                 false
             }
         }
@@ -684,7 +832,7 @@ impl App {
         let Some(battery) = &mut self.battery else { return false };
         if let Err(e) = battery.flush(self.sys.as_ref()) {
             eprintln!("Save: {e}");
-            self.say("ERRO AO GRAVAR SAVE");
+            self.say("Erro ao gravar save");
             return false;
         }
         true
@@ -718,7 +866,7 @@ impl App {
         if !self.confirm_restore {
             if !self.save_battery() { return; }
             self.confirm_restore = true;
-            self.say("A CONFIRMA RESTAURAR E REINICIAR");
+            self.say("A confirma restaurar e reiniciar");
             return;
         }
         self.confirm_restore = false;
@@ -726,11 +874,11 @@ impl App {
         match battery.restore(self.sys.as_ref()) {
             Ok(bytes) => {
                 self.restart_with(&bytes);
-                self.say("BACKUP RESTAURADO");
+                self.say("Backup restaurado");
             }
             Err(e) => {
                 eprintln!("Backup: {e}");
-                self.say("BACKUP INDISPONIVEL");
+                self.say("Backup indisponível");
             }
         }
     }
@@ -738,8 +886,8 @@ impl App {
     fn save_state(&mut self) {
         let path = self.state_path();
         match write_atomic(&path, &self.sys.save_state()) {
-            Ok(()) => self.say(format!("ESTADO SALVO NO SLOT {}", self.slot)),
-            Err(e) => self.say(format!("ERRO AO SALVAR: {e}")),
+            Ok(()) => self.say(format!("Estado salvo no slot {}", self.settings.slot)),
+            Err(e) => self.say(format!("Erro ao salvar: {e}")),
         }
         self.save_battery();
     }
@@ -753,11 +901,11 @@ impl App {
                 // Restaurar CPU e periféricos sem reverter a bateria da sessão.
                 if let Some(bytes) = battery { self.sys.load_save_ram(&bytes); }
                 self.resync = true;
-                self.say(format!("ESTADO {} CARREGADO", self.slot));
+                self.say(format!("Estado {} carregado", self.settings.slot));
                 self.menu_open = false;
             }
-            Ok(_) => self.say("ARQUIVO DE ESTADO INVALIDO"),
-            Err(_) => self.say(format!("SLOT {} VAZIO", self.slot)),
+            Ok(_) => self.say("Arquivo de estado inválido"),
+            Err(_) => self.say(format!("Slot {} vazio", self.settings.slot)),
         }
     }
 
@@ -771,8 +919,8 @@ impl App {
             ppm.extend_from_slice(&[(px >> 16) as u8, (px >> 8) as u8, *px as u8]);
         }
         match std::fs::write(&path, ppm) {
-            Ok(()) => self.say("FOTO SALVA"),
-            Err(e) => self.say(format!("ERRO NA FOTO: {e}")),
+            Ok(()) => self.say("Foto salva"),
+            Err(e) => self.say(format!("Erro na foto: {e}")),
         }
     }
 
@@ -788,68 +936,185 @@ impl App {
         if !self.save_battery() { return; }
         let bytes = self.sys.save_ram().to_vec();
         self.restart_with(&bytes);
-        self.say("JOGO REINICIADO");
+        self.say("Jogo reiniciado");
     }
 
-    fn menu_label(&self, item: usize) -> String {
-        match item {
-            0 => "CONTINUAR".into(),
-            1 => "SALVAR ESTADO".into(),
-            2 => "CARREGAR ESTADO".into(),
-            3 => format!("SLOT: < {} >", self.slot),
-            4 => format!("VELOCIDADE: < {}X >", self.speed),
-            5 => format!("TELA: < {} >", if self.fit_screen { "PREENCHER" } else { "INTEIRA" }),
-            6 => format!("PALETA GB: < {} >", if self.palette_gray { "CINZA" } else { "VERDE" }),
-            7 => format!("SOM: < {} >", if self.sound_on { "LIGADO" } else { "DESLIGADO" }),
-            8 => "TIRAR FOTO".into(),
-            9 => "REINICIAR JOGO".into(),
-            10 => match self.cheats.get(self.cheat_index) {
-                Some((_,on)) => format!("CHEAT < {}/{} > {}", self.cheat_index+1, self.cheats.len(), if *on {"ON"} else {"OFF"}),
-                None => "CHEATS: SEM CODIGOS".into(),
-            },
-            11 => "RESTAURAR BACKUP".into(),
-            12 => format!("FRAMESKIP: < {} >", self.frameskip.label()),
-            _ => "SAIR".into(),
+    /// Linha do menu: (rótulo, valor). Valor vazio = ação/informação
+    /// sem ‹ ›; com valor, esquerda/direita ajusta.
+    fn menu_row(&self, tab: usize, row: usize) -> (String, String) {
+        let s = &self.settings;
+        let pct = |v: u8| {
+            if v == 0 { "Desligado".into() } else { format!("{v}%") }
+        };
+        match (tab, row) {
+            (TAB_VIDEO, 0) => ("Escala".into(), match s.scale {
+                ScaleMode::Inteira => {
+                    let n = (SCREEN_W / self.sys.width()).min(SCREEN_H / self.sys.height());
+                    format!("Inteira {n}×")
+                }
+                ScaleMode::Preencher => "Preencher".into(),
+                ScaleMode::Original => "Original 1×".into(),
+                ScaleMode::Esticar => "Esticar".into(),
+            }),
+            (TAB_VIDEO, 1) => ("Posição vertical".into(), match s.pos_y {
+                0 => "Centro".into(),
+                n if n > 0 => format!("+{n}"),
+                n => format!("{n}"),
+            }),
+            (TAB_VIDEO, 2) => ("Suavização".into(), s.smoothing.label().into()),
+            (TAB_VIDEO, 3) => ("Filtro LCD".into(),
+                if s.lcd_grid == 0 { "Desligado".into() } else { format!("Grid {}%", s.lcd_grid) }),
+            (TAB_VIDEO, 4) => ("Scanlines".into(), pct(s.scanlines)),
+            (TAB_VIDEO, 5) => ("Correção de cor".into(), s.color_profile.label().into()),
+            (TAB_VIDEO, 6) => ("Saturação".into(), format!("{}%", s.saturation)),
+            (TAB_VIDEO, 7) => ("Brilho".into(), format!("{}%", s.brightness)),
+            (TAB_VIDEO, 8) => ("Contraste".into(), format!("{}%", s.contrast)),
+            (TAB_VIDEO, 9) => ("Gamma".into(), format!("{}.{}", s.gamma_x10 / 10, s.gamma_x10 % 10)),
+            (TAB_VIDEO, _) => ("Paleta GB".into(),
+                if s.palette_gray { "Cinza".into() } else { "Verde".into() }),
+            (TAB_AUDIO, _) => ("Som".into(),
+                if s.sound_on { "Ligado".into() } else { "Desligado".into() }),
+            (TAB_CONTROLES, 0) => ("Menu: L3, Select+X ou Esc".into(), String::new()),
+            (TAB_CONTROLES, 1) => ("Abas: L/R ou Q/W".into(), String::new()),
+            (TAB_CONTROLES, 2) => ("Turbo: X/Y viram A/B".into(), String::new()),
+            (TAB_CONTROLES, _) => ("Teclado: setas, X, Z, Q/W, Enter".into(), String::new()),
+            (TAB_JOGO, 0) => ("Continuar".into(), String::new()),
+            (TAB_JOGO, 1) => ("Salvar estado".into(), String::new()),
+            (TAB_JOGO, 2) => ("Carregar estado".into(), String::new()),
+            (TAB_JOGO, 3) => ("Slot".into(), format!("{}", s.slot)),
+            (TAB_JOGO, 4) => ("Velocidade".into(), format!("{}×", s.speed)),
+            (TAB_JOGO, 5) => ("Frameskip".into(), s.frameskip.label().into()),
+            (TAB_JOGO, 6) => ("Cheats".into(), match self.cheats.get(self.cheat_index) {
+                Some((_, on)) => format!(
+                    "{}/{} • {}",
+                    self.cheat_index + 1,
+                    self.cheats.len(),
+                    if *on { "Ligado" } else { "Desligado" }
+                ),
+                None => "Sem códigos".into(),
+            }),
+            (TAB_JOGO, 7) => ("Tirar foto".into(), String::new()),
+            (TAB_JOGO, 8) => ("Reiniciar jogo".into(), String::new()),
+            (TAB_JOGO, _) => ("Restaurar backup".into(), String::new()),
+            (TAB_SISTEMA, 0) => ("Salvar ajustes em".into(), match self.scope {
+                Scope::PorJogo => "Por jogo".into(),
+                Scope::Global => "Global".into(),
+            }),
+            (TAB_SISTEMA, 1) => ("Mostrar FPS".into(),
+                if s.show_fps { "Sim".into() } else { "Não".into() }),
+            (TAB_SISTEMA, 2) => ("Restaurar padrões".into(), String::new()),
+            _ => ("Sair".into(), String::new()),
         }
     }
 
+    /// Grava os ajustes no escopo escolhido. No global, apaga o
+    /// arquivo por jogo pra ele não sobrescrever na próxima abertura.
+    fn persist_settings(&mut self) {
+        let result = match self.scope {
+            Scope::PorJogo => config::save(&config::per_game_path(&self.rom_path), &self.settings),
+            Scope::Global => config::save(&self.global_cfg, &self.settings).and_then(|()| {
+                match std::fs::remove_file(config::per_game_path(&self.rom_path)) {
+                    Ok(()) => Ok(()),
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+                    Err(e) => Err(e),
+                }
+            }),
+        };
+        if let Err(e) = result {
+            eprintln!("Ajustes: {e}");
+            self.say("Erro ao gravar ajustes");
+        }
+    }
+
+    fn refresh_lut(&mut self) {
+        self.lut = self.settings.color_active().then(|| ColorLut::build(&self.settings));
+    }
+
     fn menu_adjust(&mut self, dir: i32) {
-        match self.selected {
-            3 => {
-                self.slot = ((self.slot as i32 - 1 + dir).rem_euclid(4) + 1) as u8;
+        let row = self.selected[self.tab];
+        let s = &mut self.settings;
+        let step_pct = |v: &mut u8, dir: i32, min: i32, max: i32, step: i32| {
+            *v = (*v as i32 + dir * step).clamp(min, max) as u8;
+        };
+        let mut changed = true;
+        match (self.tab, row) {
+            (TAB_VIDEO, 0) => s.scale = s.scale.cycle(dir),
+            (TAB_VIDEO, 1) => s.pos_y = (s.pos_y + dir * 4).clamp(-60, 60),
+            (TAB_VIDEO, 2) => {
+                s.smoothing = match s.smoothing {
+                    Smoothing::Nearest => Smoothing::Bilinear,
+                    Smoothing::Bilinear => Smoothing::Nearest,
+                }
             }
-            4 => {
+            (TAB_VIDEO, 3) => step_pct(&mut s.lcd_grid, dir, 0, 60, 10),
+            (TAB_VIDEO, 4) => step_pct(&mut s.scanlines, dir, 0, 60, 10),
+            (TAB_VIDEO, 5) => s.color_profile = s.color_profile.cycle(dir),
+            (TAB_VIDEO, 6) => step_pct(&mut s.saturation, dir, 50, 150, 10),
+            (TAB_VIDEO, 7) => step_pct(&mut s.brightness, dir, 50, 150, 5),
+            (TAB_VIDEO, 8) => step_pct(&mut s.contrast, dir, 50, 150, 5),
+            (TAB_VIDEO, 9) => step_pct(&mut s.gamma_x10, dir, 6, 16, 1),
+            (TAB_VIDEO, _) => s.palette_gray = !s.palette_gray,
+            (TAB_AUDIO, _) => s.sound_on = !s.sound_on,
+            (TAB_JOGO, 3) => {
+                s.slot = ((s.slot as i32 - 1 + dir).rem_euclid(4) + 1) as u8;
+            }
+            (TAB_JOGO, 4) => {
                 let speeds = [1u32, 2, 4];
-                let i = speeds.iter().position(|&s| s == self.speed).unwrap_or(0) as i32;
-                self.speed = speeds[(i + dir).rem_euclid(3) as usize];
+                let i = speeds.iter().position(|&v| v == s.speed).unwrap_or(0) as i32;
+                s.speed = speeds[(i + dir).rem_euclid(3) as usize];
             }
-            5 => self.fit_screen = !self.fit_screen,
-            6 => self.palette_gray = !self.palette_gray,
-            7 => self.sound_on = !self.sound_on,
-            12 => self.frameskip = self.frameskip.cycle(dir),
-            10 if !self.cheats.is_empty() => {
-                self.cheat_index = (self.cheat_index as i32 + dir).rem_euclid(self.cheats.len() as i32) as usize;
+            (TAB_JOGO, 5) => s.frameskip = s.frameskip.cycle(dir),
+            (TAB_JOGO, 6) if !self.cheats.is_empty() => {
+                self.cheat_index =
+                    (self.cheat_index as i32 + dir).rem_euclid(self.cheats.len() as i32) as usize;
+                changed = false; // navegar cheat não é ajuste persistido
             }
-            _ => {}
+            (TAB_SISTEMA, 0) => {
+                self.scope = match self.scope {
+                    Scope::PorJogo => Scope::Global,
+                    Scope::Global => Scope::PorJogo,
+                };
+                changed = false; // o escopo vale pro próximo ajuste
+            }
+            (TAB_SISTEMA, 1) => s.show_fps = !s.show_fps,
+            _ => changed = false,
+        }
+        if changed {
+            self.refresh_lut();
+            self.persist_settings();
         }
     }
 
     fn menu_confirm(&mut self, canvas: &Canvas) {
-        match self.selected {
-            0 => self.menu_open = false,
-            1 => self.save_state(),
-            2 => self.load_state(),
-            3 | 4 | 5 | 6 | 7 | 12 => self.menu_adjust(1),
-            8 => { let _ = canvas; self.screenshot() }
-            9 => self.reset(),
-            10 => {
-                if let Some((_,on)) = self.cheats.get_mut(self.cheat_index) {
+        let row = self.selected[self.tab];
+        match (self.tab, row) {
+            (TAB_JOGO, 0) => self.menu_open = false,
+            (TAB_JOGO, 1) => self.save_state(),
+            (TAB_JOGO, 2) => self.load_state(),
+            (TAB_JOGO, 6) => {
+                if let Some((_, on)) = self.cheats.get_mut(self.cheat_index) {
                     *on = !*on;
                     self.apply_cheats();
-                } else { self.say("USE UM ARQUIVO .CHEATS JUNTO DA ROM"); }
+                } else {
+                    self.say("Use um arquivo .cheats junto da ROM");
+                }
             }
-            11 => self.restore_backup(),
-            _ => self.quit = true,
+            (TAB_JOGO, 7) => {
+                let _ = canvas;
+                self.screenshot()
+            }
+            (TAB_JOGO, 8) => self.reset(),
+            (TAB_JOGO, 9) => self.restore_backup(),
+            (TAB_SISTEMA, 2) => {
+                self.settings = Settings::default();
+                self.refresh_lut();
+                self.persist_settings();
+                self.say("Ajustes restaurados");
+            }
+            (TAB_SISTEMA, 3) => self.quit = true,
+            (TAB_CONTROLES, _) => {}
+            // Linhas ajustáveis: confirmar avança um passo.
+            _ => self.menu_adjust(1),
         }
     }
 
@@ -873,44 +1138,64 @@ impl App {
         i
     }
 
-    /// Retângulo de destino do jogo (escala inteira ou preencher);
-    /// quem escala é a GPU via SDL_RenderCopy.
+    /// Retângulo de destino do jogo (task 58); quem escala é a GPU.
     fn dst_rect(&self) -> SdlRect {
         let (gw, gh) = (self.sys.width(), self.sys.height());
-        let scale = if self.fit_screen {
-            (SCREEN_W as f32 / gw as f32).min(SCREEN_H as f32 / gh as f32)
-        } else {
-            ((SCREEN_W / gw).min(SCREEN_H / gh)).max(1) as f32
+        let (dw, dh) = match self.settings.scale {
+            ScaleMode::Inteira => {
+                let n = ((SCREEN_W / gw).min(SCREEN_H / gh)).max(1);
+                (gw * n, gh * n)
+            }
+            ScaleMode::Preencher => {
+                let scale = (SCREEN_W as f32 / gw as f32).min(SCREEN_H as f32 / gh as f32);
+                ((gw as f32 * scale) as usize, (gh as f32 * scale) as usize)
+            }
+            ScaleMode::Original => (gw, gh),
+            ScaleMode::Esticar => (SCREEN_W, SCREEN_H),
         };
-        let (dw, dh) = ((gw as f32 * scale) as usize, (gh as f32 * scale) as usize);
+        let y = ((SCREEN_H as i32 - dh as i32) / 2 + self.settings.pos_y)
+            .clamp(0, (SCREEN_H as i32 - dh as i32).max(0));
         SdlRect {
             x: ((SCREEN_W - dw) / 2) as c_int,
-            y: ((SCREEN_H - dh) / 2) as c_int,
+            y: y as c_int,
             w: dw as c_int,
             h: dh as c_int,
         }
     }
 
-    /// Framebuffer nativo pronto pra textura (converte paleta cinza
-    /// num scratch reutilizado; sem conversão, empresta o do core).
-    fn native_fb(&mut self) -> &[u32] {
-        if !self.palette_gray {
-            return self.sys.framebuffer();
-        }
-        let fb = self.sys.framebuffer();
-        self.fb_scratch.clear();
-        self.fb_scratch.extend(fb.iter().map(|&px| match px {
+    fn gray_pixel(px: u32) -> u32 {
+        match px {
             0xE0F8D0 => 0xF8F8F8,
             0x88C070 => 0xA8A8A8,
             0x346856 => 0x585858,
             0x081820 => 0x080808,
             other => other,
-        }));
+        }
+    }
+
+    /// Framebuffer nativo pronto pra textura. Sem paleta cinza nem
+    /// correção de cor, empresta o do core (custo zero); com ajuste,
+    /// converte num scratch reutilizado via LUT (tasks 61–62).
+    fn native_fb(&mut self) -> &[u32] {
+        if !self.settings.palette_gray && self.lut.is_none() {
+            return self.sys.framebuffer();
+        }
+        let fb = self.sys.framebuffer();
+        self.fb_scratch.clear();
+        match (&self.lut, self.settings.palette_gray) {
+            (Some(lut), true) => self
+                .fb_scratch
+                .extend(fb.iter().map(|&px| lut.map(Self::gray_pixel(px)))),
+            (Some(lut), false) => self.fb_scratch.extend(fb.iter().map(|&px| lut.map(px))),
+            (None, _) => self.fb_scratch.extend(fb.iter().map(|&px| Self::gray_pixel(px))),
+        }
         &self.fb_scratch
     }
 
     fn overlay_visible(&self) -> bool {
-        self.menu_open || self.show_fps || (self.message_frames > 0 && !self.message.is_empty())
+        self.menu_open
+            || self.settings.show_fps
+            || (self.message_frames > 0 && !self.message.is_empty())
     }
 
     /// Redesenha o overlay só se algo visível mudou; devolve true se
@@ -918,16 +1203,13 @@ impl App {
     fn draw_overlay(&mut self, canvas: &mut Canvas) -> bool {
         let key = OverlayKey {
             menu_open: self.menu_open,
+            tab: self.tab,
             selected: self.selected,
-            slot: self.slot,
-            speed: self.speed,
-            fit_screen: self.fit_screen,
-            palette_gray: self.palette_gray,
-            sound_on: self.sound_on,
-            frameskip: self.frameskip,
+            settings: self.settings.clone(),
+            scope: self.scope,
             cheat_index: self.cheat_index,
+            cheats_on: self.cheats.iter().map(|(_, on)| *on).collect(),
             confirm_restore: self.confirm_restore,
-            show_fps: self.show_fps,
             fps_bits: self.fps_value.to_bits(),
             message: self.message.clone(),
             message_visible: self.message_frames > 0,
@@ -942,39 +1224,75 @@ impl App {
         true
     }
 
-    /// Composição completa 640x480 (screenshot).
+    /// Composição completa 640x480 (screenshot), com a mesma escala,
+    /// suavização, filtro e cor da tela.
     fn draw(&self, canvas: &mut Canvas) {
         canvas.fill(0x101418);
-        // Jogo escalado (inteiro ou preencher), vizinho mais próximo
         let (gw, gh) = (self.sys.width(), self.sys.height());
-        let scale = if self.fit_screen {
-            (SCREEN_W as f32 / gw as f32).min(SCREEN_H as f32 / gh as f32)
-        } else {
-            ((SCREEN_W / gw).min(SCREEN_H / gh)).max(1) as f32
-        };
-        let (dw, dh) = ((gw as f32 * scale) as usize, (gh as f32 * scale) as usize);
-        let (ox, oy) = ((SCREEN_W - dw) / 2, (SCREEN_H - dh) / 2);
+        let dst = self.dst_rect();
+        let (dw, dh) = (dst.w as usize, dst.h as usize);
+        let (ox, oy) = (dst.x as usize, dst.y as usize);
         let fb = self.sys.framebuffer();
-        // mapas de amostragem pré-calculados (sem float por pixel)
-        let x_map: Vec<usize> = (0..dw)
-            .map(|x| ((x as f32 / scale) as usize).min(gw - 1))
-            .collect();
+        let convert = |px: u32| {
+            let px = if self.settings.palette_gray {
+                Self::gray_pixel(px)
+            } else {
+                px
+            };
+            match &self.lut {
+                Some(lut) => lut.map(px),
+                None => px,
+            }
+        };
+        let sample = |sx: f32, sy: f32| -> u32 {
+            if self.settings.smoothing == Smoothing::Nearest {
+                let x = (sx.floor() as usize).min(gw - 1);
+                let y = (sy.floor() as usize).min(gh - 1);
+                return convert(fb[y * gw + x]);
+            }
+            let x0 = sx.floor();
+            let y0 = sy.floor();
+            let (fx, fy) = (sx - x0, sy - y0);
+            let px = |x: i32, y: i32| {
+                convert(fb[y.clamp(0, gh as i32 - 1) as usize * gw
+                    + x.clamp(0, gw as i32 - 1) as usize])
+            };
+            let mix = |a: u32, b: u32, t: f32| (a as f32 + (b as f32 - a as f32) * t) as u32;
+            let chan = |shift: u32| {
+                let top = mix(
+                    (px(x0 as i32, y0 as i32) >> shift) & 0xFF,
+                    (px(x0 as i32 + 1, y0 as i32) >> shift) & 0xFF,
+                    fx,
+                );
+                let bottom = mix(
+                    (px(x0 as i32, y0 as i32 + 1) >> shift) & 0xFF,
+                    (px(x0 as i32 + 1, y0 as i32 + 1) >> shift) & 0xFF,
+                    fx,
+                );
+                mix(top, bottom, fy) << shift
+            };
+            chan(16) | chan(8) | chan(0)
+        };
         for y in 0..dh {
-            let sy = ((y as f32 / scale) as usize).min(gh - 1);
-            let src_row = &fb[sy * gw..sy * gw + gw];
-            let dst_base = (oy + y) * SCREEN_W + ox;
-            for (x, &sx) in x_map.iter().enumerate() {
-                let mut px = src_row[sx];
-                if self.palette_gray {
-                    px = match px {
-                        0xE0F8D0 => 0xF8F8F8,
-                        0x88C070 => 0xA8A8A8,
-                        0x346856 => 0x585858,
-                        0x081820 => 0x080808,
-                        other => other,
-                    };
+            let sy = (y as f32 + 0.5) * gh as f32 / dh as f32 - 0.5;
+            for x in 0..dw {
+                let sx = (x as f32 + 0.5) * gw as f32 / dw as f32 - 0.5;
+                canvas.px[(oy + y) * SCREEN_W + ox + x] = sample(sx, sy);
+            }
+        }
+        // Filtro LCD/scanlines por cima, igual à textura da GPU.
+        if self.settings.lcd_grid > 0 || self.settings.scanlines > 0 {
+            let filter = filter_pixels(
+                dw, dh, gw, gh,
+                self.settings.lcd_grid, self.settings.scanlines,
+            );
+            for y in 0..dh {
+                for x in 0..dw {
+                    let alpha = filter[y * dw + x] >> 24;
+                    if alpha > 0 {
+                        canvas.blend_pixel((ox + x) as i32, (oy + y) as i32, 0, alpha);
+                    }
                 }
-                canvas.px[dst_base + x] = px;
             }
         }
         self.draw_ui(canvas);
@@ -983,49 +1301,89 @@ impl App {
     fn draw_ui(&self, canvas: &mut Canvas) {
         if self.menu_open {
             canvas.blend_rect(0, 0, SCREEN_W as i32, SCREEN_H as i32, 0x000000, 150);
-            let (x, y, w, h) = (60, 14, 520, 452);
-            canvas.blend_rect(x, y, w, h, 0x14202A, 235);
-            canvas.border(x, y, w, h, 4, 0x2EC4B6);
-            canvas.text_centered(y + 18, 4, 0xFFFFFF, concat!("CAPIXABA EMU ", env!("CARGO_PKG_VERSION")));
-            let subtitle = format!("PAUSADO - {}", self.game_title.to_uppercase());
-            let subtitle: String = subtitle.chars().take(38).collect();
-            canvas.text_centered(y + 56, 2, 0x9AD1C8, &subtitle);
-            for item in 0..ITEMS {
-                let iy = y + 76 + item as i32 * 24;
-                if item == self.selected {
-                    canvas.rect(x + 24, iy - 5, w - 48, 26, 0x1D4A44);
-                    canvas.text(x + 36, iy, 3, 0x2EC4B6, ">");
+            let (x, y, w, h) = (44, 14, 552, 452);
+            canvas.rounded(x, y, w, h, 14, Some((0x14202A, 242)), Some(0x2EC4B6));
+            canvas.text_centered_h(
+                y + 14,
+                30,
+                0xFFFFFF,
+                concat!("CAPIXABA EMU ", env!("CARGO_PKG_VERSION")),
+            );
+            let scope = match self.scope {
+                Scope::PorJogo => "por jogo",
+                Scope::Global => "global",
+            };
+            let subtitle = format!("Configurações  •  {scope}  •  {}", self.game_title);
+            let subtitle: String = subtitle.chars().take(44).collect();
+            canvas.text_centered_h(y + 50, 16, 0x9AD1C8, &subtitle);
+            // Abas
+            let tab_y = y + 76;
+            let widths: Vec<i32> = TABS
+                .iter()
+                .map(|t| font::text_width(t, 16) as i32 + 24)
+                .collect();
+            let total: i32 = widths.iter().sum::<i32>() + 8 * 4;
+            let mut tx = x + (w - total) / 2;
+            for (i, tab) in TABS.iter().enumerate() {
+                if i == self.tab {
+                    canvas.rounded(tx, tab_y, widths[i], 28, 8, Some((0x1D4A44, 255)), Some(0x2EC4B6));
                 }
-                let color = if item == self.selected { 0xFFFFFF } else { 0xC8D6DA };
-                canvas.text(x + 72, iy, 3, color, &self.menu_label(item));
+                let color = if i == self.tab { 0xFFFFFF } else { 0x8FA8AE };
+                let tw = font::text_width(tab, 16) as i32;
+                canvas.text_h(tx + (widths[i] - tw) / 2, tab_y + 5, 16, color, tab);
+                tx += widths[i] + 8;
             }
-            let help = if self.selected == 10 {
-                self.cheats.get(self.cheat_index).map(|(code,_)| code.as_str()).unwrap_or("ARQUIVO .CHEATS JUNTO DA ROM")
-            } else { "A CONFIRMA   B VOLTA   L3 MENU" };
-            canvas.text_centered(y + h - 30, 2, 0x7FA8A0, help);
+            // Linhas da aba
+            for row in 0..TAB_ROWS[self.tab] {
+                let iy = y + 118 + row as i32 * 28;
+                let selected = row == self.selected[self.tab];
+                if selected {
+                    canvas.rounded(x + 20, iy - 4, w - 40, 27, 8, Some((0x1D4A44, 255)), None);
+                    canvas.text_h(x + 32, iy, 19, 0x2EC4B6, ">");
+                }
+                let (label, value) = self.menu_row(self.tab, row);
+                let color = if selected { 0xFFFFFF } else { 0xC8D6DA };
+                canvas.text_h(x + 64, iy, 19, color, &label);
+                if !value.is_empty() {
+                    let vcolor = if selected { 0x2EC4B6 } else { 0xDCE8EA };
+                    canvas.text_right_h(x + w - 64, iy, 19, vcolor, &value);
+                    let vw = font::text_width(&value, 19) as i32;
+                    canvas.text_h(x + w - 64 - vw - 26, iy, 19, 0x7FA8A0, "‹");
+                    canvas.text_h(x + w - 48, iy, 19, 0x7FA8A0, "›");
+                }
+            }
+            let help = if self.tab == TAB_JOGO && self.selected[TAB_JOGO] == 6 {
+                self.cheats
+                    .get(self.cheat_index)
+                    .map(|(code, _)| code.as_str())
+                    .unwrap_or("Arquivo .cheats junto da ROM")
+            } else {
+                "‹ › ajusta    A confirma    B volta    L3 fecha"
+            };
+            canvas.text_centered_h(y + h - 28, 15, 0x7FA8A0, help);
         }
 
-        if self.show_fps {
+        if self.settings.show_fps {
             let label = format!("FPS {:.1}", self.fps_value);
-            let w = font::text_width(&label, 2) as i32 + 16;
-            canvas.blend_rect(6, 6, w, 26, 0x000000, 180);
-            canvas.text(14, 11, 2, 0x2EC4B6, &label);
+            let w = font::text_width(&label, 15) as i32 + 16;
+            canvas.blend_rect(6, 6, w, 24, 0x000000, 180);
+            canvas.text_h(14, 10, 15, 0x2EC4B6, &label);
         }
 
         if self.message_frames > 0 && !self.message.is_empty() {
-            let w = font::text_width(&self.message, 2) as i32 + 24;
+            let w = font::text_width(&self.message, 16) as i32 + 28;
             let x = (SCREEN_W as i32 - w) / 2;
-            canvas.blend_rect(x, SCREEN_H as i32 - 44, w, 32, 0x14202A, 230);
-            canvas.border(x, SCREEN_H as i32 - 44, w, 32, 2, 0x2EC4B6);
-            canvas.text_centered(SCREEN_H as i32 - 36, 2, 0xFFFFFF, &self.message);
+            canvas.rounded(x, SCREEN_H as i32 - 46, w, 32, 8, Some((0x14202A, 235)), Some(0x2EC4B6));
+            canvas.text_centered_h(SCREEN_H as i32 - 38, 16, 0xFFFFFF, &self.message);
         }
     }
+
 }
 
 // ---------- Entrada e loop principal ----------
 #[derive(Clone, Copy, PartialEq)]
 enum Action {
-    Up, Down, Left, Right, Confirm, Back, Menu, Save, Load, Shot,
+    Up, Down, Left, Right, Confirm, Back, Menu, Save, Load, Shot, TabPrev, TabNext,
 }
 
 impl App {
@@ -1035,11 +1393,16 @@ impl App {
                 self.confirm_restore = false;
                 self.message_frames = 0;
             }
+            let rows = TAB_ROWS[self.tab];
             match action {
-                Action::Up => self.selected = (self.selected + ITEMS - 1) % ITEMS,
-                Action::Down => self.selected = (self.selected + 1) % ITEMS,
+                Action::Up => {
+                    self.selected[self.tab] = (self.selected[self.tab] + rows - 1) % rows
+                }
+                Action::Down => self.selected[self.tab] = (self.selected[self.tab] + 1) % rows,
                 Action::Left => self.menu_adjust(-1),
                 Action::Right => self.menu_adjust(1),
+                Action::TabPrev => self.tab = (self.tab + 4) % 5,
+                Action::TabNext => self.tab = (self.tab + 1) % 5,
                 Action::Confirm => self.menu_confirm(canvas),
                 Action::Back | Action::Menu => self.menu_open = false,
                 _ => {}
@@ -1048,7 +1411,8 @@ impl App {
             match action {
                 Action::Menu => {
                     self.menu_open = true;
-                    self.selected = 0;
+                    self.tab = TAB_JOGO;
+                    self.selected[TAB_JOGO] = 0;
                     self.save_battery();
                 }
                 Action::Save => self.save_state(),
@@ -1089,8 +1453,10 @@ impl App {
             1073741886 => Some(Action::Save),  // F5
             1073741889 => Some(Action::Load),  // F8
             1073741882 => Some(Action::Shot),  // F1
-            1073741883 => { self.show_fps = !self.show_fps; None } // F2
+            1073741883 => { self.settings.show_fps = !self.settings.show_fps; self.persist_settings(); None } // F2
             112 => Some(Action::Menu),
+            113 => Some(Action::TabPrev), // Q
+            119 => Some(Action::TabNext), // W
             _ => None,
         };
         if let Some(a) = action {
@@ -1134,6 +1500,8 @@ impl App {
                 12 => Some(Action::Down),
                 13 => Some(Action::Left),
                 14 => Some(Action::Right),
+                9 => Some(Action::TabPrev),
+                10 => Some(Action::TabNext),
                 0 => Some(Action::Confirm),
                 1 => Some(Action::Back),
                 _ => None,
@@ -1199,10 +1567,11 @@ pub fn play(rom: Arc<[u8]>, kind: Kind, rom_path: PathBuf, opts: PlayOptions) ->
     let mut counts = [0u64; 15];
     let mut parts = [0.0f64; 11];
     let mut playing = 0u32;
+    let mut filter_cache: Option<(i32, i32, u8, u8)> = None;
     let session_start = Instant::now();
 
     while !app.quit {
-        let before = (app.menu_open, app.fast_forward, app.speed, app.sound_on, app.frameskip);
+        let before = (app.menu_open, app.fast_forward, app.settings.speed, app.settings.sound_on, app.settings.frameskip);
         // Eventos
         loop {
             let mut event = [0u8; 56];
@@ -1239,7 +1608,7 @@ pub fn play(rom: Arc<[u8]>, kind: Kind, rom_path: PathBuf, opts: PlayOptions) ->
         }
 
         if std::mem::take(&mut app.resync)
-            || before != (app.menu_open, app.fast_forward, app.speed, app.sound_on, app.frameskip)
+            || before != (app.menu_open, app.fast_forward, app.settings.speed, app.settings.sound_on, app.settings.frameskip)
         {
             sdl.clear_audio();
             next_frame = Instant::now();
@@ -1249,7 +1618,7 @@ pub fn play(rom: Arc<[u8]>, kind: Kind, rom_path: PathBuf, opts: PlayOptions) ->
         }
         let logging = perf_file.is_some();
         // Sem perf-log, nenhum relógio por quadro além do pacing (52).
-        let work_start = (logging || app.frameskip == Frameskip::Auto).then(Instant::now);
+        let work_start = (logging || app.settings.frameskip == Frameskip::Auto).then(Instant::now);
         if !app.menu_open {
             app.sys.set_input(app.current_input());
             if logging {
@@ -1259,7 +1628,7 @@ pub fn play(rom: Arc<[u8]>, kind: Kind, rom_path: PathBuf, opts: PlayOptions) ->
                     profile.reset();
                 }
             }
-            let steps = app.speed * if app.fast_forward { 4 } else { 1 };
+            let steps = app.settings.speed * if app.fast_forward { 4 } else { 1 };
             for step_i in 0..steps {
                 // Frameskip: só o último passo do quadro pode desenhar;
                 // auto pula quando atrasado/estourado (máx. 2 seguidos).
@@ -1267,7 +1636,7 @@ pub fn play(rom: Arc<[u8]>, kind: Kind, rom_path: PathBuf, opts: PlayOptions) ->
                 let skip = if !last {
                     true
                 } else {
-                    match app.frameskip {
+                    match app.settings.frameskip {
                         Frameskip::Off => false,
                         Frameskip::Fixed(n) => {
                             fixed_counter += 1;
@@ -1335,7 +1704,7 @@ pub fn play(rom: Arc<[u8]>, kind: Kind, rom_path: PathBuf, opts: PlayOptions) ->
             }
             let audio = app.sys.take_audio();
             // Em fast-forward/velocidade alta, descarta (sem pitch maluco)
-            if app.sound_on && app.speed == 1 && !app.fast_forward {
+            if app.settings.sound_on && app.settings.speed == 1 && !app.fast_forward {
                 let (fila_ms, underrun) = sdl.queue_audio(&audio);
                 perf_audio_ms = fila_ms;
                 if underrun && app.frames > 60 {
@@ -1355,6 +1724,22 @@ pub fn play(rom: Arc<[u8]>, kind: Kind, rom_path: PathBuf, opts: PlayOptions) ->
         let work_ms = work_start.map(|t| t.elapsed().as_secs_f64() * 1000.0).unwrap_or(0.0);
         let dst = app.dst_rect();
         let show_overlay = app.overlay_visible();
+        // Suavização e filtro LCD/scanlines: só tocam a GPU quando
+        // mudam; por quadro é no máximo um RenderCopy extra.
+        sdl.set_smoothing(app.settings.smoothing);
+        let filter_key = (
+            dst.w, dst.h, app.settings.lcd_grid, app.settings.scanlines,
+        );
+        let show_filter = app.settings.lcd_grid > 0 || app.settings.scanlines > 0;
+        if show_filter && filter_cache != Some(filter_key) {
+            let px = filter_pixels(
+                dst.w as usize, dst.h as usize,
+                app.sys.width(), app.sys.height(),
+                app.settings.lcd_grid, app.settings.scanlines,
+            );
+            sdl.set_filter(&px, dst.w as usize, dst.h as usize);
+            filter_cache = Some(filter_key);
+        }
         // fb emprestado do core/scratch: apresentar antes de voltar a
         // mutar o app (fps/message abaixo).
         let fb_ptr = app.native_fb().as_ptr();
@@ -1365,10 +1750,11 @@ pub fn play(rom: Arc<[u8]>, kind: Kind, rom_path: PathBuf, opts: PlayOptions) ->
             dst,
             if overlay_dirty { Some(&canvas.px) } else { None },
             show_overlay,
+            show_filter,
         );
         if let Some(t) = display_start { parts[10] += t.elapsed().as_secs_f64() * 1000.0; }
         // Manter work_ms do CSV separado da apresentação por compatibilidade.
-        if !app.menu_open && app.frameskip == Frameskip::Auto {
+        if !app.menu_open && app.settings.frameskip == Frameskip::Auto {
             prev_work = work_start.unwrap().elapsed();
         }
         app.frames += 1;
@@ -1419,7 +1805,7 @@ pub fn play(rom: Arc<[u8]>, kind: Kind, rom_path: PathBuf, opts: PlayOptions) ->
                         avg,
                         p95,
                         max,
-                        app.speed * if app.fast_forward { 4 } else { 1 },
+                        app.settings.speed * if app.fast_forward { 4 } else { 1 },
                         app.menu_open as u8,
                         real_avg,
                         real_max,

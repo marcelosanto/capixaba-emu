@@ -10,17 +10,25 @@ FFI direto pra SDL2 do sistema.
 ## Estado atual — GB, GBC e GBA
 - **Frontend SDL2** (`capixaba-emu play <rom> [--fullscreen] [--fit]`):
   menu grande PT-BR em 640x480 (L3, Guide/FN, Select+X, Select+Start
-  ou Esc), continuar, savestate em 4 slots, velocidade 1x/2x/4x,
-  tela inteira/preencher, paleta GB verde/cinza, foto (PPM), reiniciar,
-  sair. Save de bateria (.sav) automático. FFI direto pra libSDL2
-  (sem crate, sem SDL_ttf — fonte bitmap embutida), gamepad SDL +
-  teclado. Testado com driver dummy + screenshot do menu.
+  ou Esc) em abas **Vídeo/Áudio/Controles/Jogo/Sistema** (L/R troca de
+  aba, ◀ ▶ ajusta), com fonte bitmap proporcional nova (minúsculas e
+  acentos). Vídeo: escala inteira/preencher/original/esticar, posição
+  vertical, suavização nearest/bilinear, filtro LCD (grade) e
+  scanlines com intensidade via textura na GPU, correção de cor
+  GBA/GBC, saturação, brilho, contraste e gamma por LUT, paleta GB
+  verde/cinza. Jogo: continuar, savestate em 4 slots, velocidade
+  1x/2x/4x, frameskip, cheats, foto (PPM), reiniciar, backup.
+  **Ajustes persistem** por jogo (`Jogo.gba.cfg` ao lado da ROM) ou no
+  global (`capixaba-emu.cfg` ao lado do executável), conforme a aba
+  Sistema; os arquivos são texto `chave=valor` editável à mão.
+  Save de bateria (.sav) automático. FFI direto pra libSDL2
+  (sem crate, sem SDL_ttf), gamepad SDL + teclado.
 - **GB/GBC**: CPU SM83 completa (incl. CB) com timing por acesso de
   memória, MBC1/MBC3(+RTC)/MBC5 + save RAM, PPU com BG/janela/sprites,
   paletas DMG e CGB, bancos VRAM/WRAM, timer, joypad, DMA OAM, HDMA,
   double-speed, **APU completa** (2 quadrados c/ sweep/envelope, onda,
   ruído, frame sequencer, mix estéreo 44,1 kHz) ligada no SDL2 com
-  item SOM no menu. Falta: link cable, quirks finos de APU/PPU.
+  item Som na aba Áudio. Falta: link cable, quirks finos de APU/PPU.
 - **Test ROMs** (`capixaba-emu test <rom>`): Blargg cpu_instrs ✅,
   instr_timing ✅, mem_timing ✅, mem_timing-2 ✅, dmg-acid2 ✅,
   cgb-acid2 ✅. Conhecidos falhando (quirks): halt_bug, dmg_sound
@@ -39,7 +47,7 @@ FFI direto pra SDL2 do sistema.
   savestate próprio. Test ROMs do jsmolka/gba-tests: **arm ✅, thumb ✅,
   memory ✅, bios ✅, save sram/flash64/flash128 ✅, ppu hello ✅**
   (todas "All tests passed"). WAITCNT com waitstates por região e buffer de prefetch de ROM; ciclos internos de multiplicação e transferência em bloco ainda aproximados.
-- CLI: `play|info|run|bench|diag|test`; play aceita `--menu --frames N
+- CLI: `play|info|run|bench|diag|test`; play aceita `--menu[=video|audio|controles|jogo|sistema] --frames N
   --screenshot arq.ppm --perf-log arq.csv --frameskip auto|0|1|2`
   (frameskip desligado por padrão; auto pula só a renderização
   quando atrasado, mantendo timing e áudio; também no menu).
@@ -53,6 +61,17 @@ FFI direto pra SDL2 do sistema.
   O teste sintético não mede o desempenho de jogos no R36S.
 
 ## Saves e estados
+
+**Vindo do RetroArch?** Se ao lado da ROM houver um `.srm` (ex.:
+`Sword of Mana.gba.7z` + `Sword of Mana.gba.srm`) e ainda não houver
+`.sav`, o capixaba-emu importa o progresso na primeira abertura, com
+proteção: nunca sobrescreve um `.sav` existente, nunca altera nem
+apaga o `.srm` original, valida o tamanho contra o tipo de save do
+cartucho (SRAM/Flash/EEPROM; rodapé RTC de 48 bytes do mGBA/VBA é
+descartado), copia de forma atômica deixando `.sav.bak` e confere a
+cópia byte a byte — se algo não bater, não importa e avisa na tela.
+O `.sav` resultante é o formato bruto padrão, compatível de volta
+com RetroArch/mGBA/VBA copiando com o nome esperado por eles.
 
 O menu e F8 preservam a RAM atual do cartucho ao retomar um slot.
 O jogo pode gravar novamente ao progredir. A cada alteração gravada no
@@ -71,7 +90,7 @@ a verificação de integridade. Versões antigas não abrem os novos estados.
 
 Para `Jogo.gba`, `Jogo.gb` ou `Jogo.gbc`, coloque `Jogo.cheats` na mesma
 pasta. Use uma linha por código hexadecimal. O texto após # é comentário.
-No menu, selecione CHEAT, navegue com esquerda/direita e use A ou Enter
+No menu, aba Jogo, selecione Cheats, navegue com esquerda/direita e use A ou Enter
 para ativar ou desativar o código exibido. Começam desligados a cada nova
 sessão. Desativar interrompe a escrita e não desfaz valores já alterados.
 Use apenas códigos da sua versão da ROM, de preferência com um backup.

@@ -14,13 +14,19 @@ impl Fixture {
         fs::create_dir(&dir).unwrap();
         Self(dir.join("teste.gba"))
     }
+    fn opts(&self) -> PlayOptions {
+        PlayOptions {
+            config_dir: Some(self.0.parent().unwrap().to_path_buf()),
+            ..PlayOptions::default()
+        }
+    }
     fn app(&self, kind: Kind) -> App {
         let mut rom = vec![0; 0x8000];
         rom[0x149] = 2;
         if kind == Kind::Gbc {
             rom[0x143] = 0x80;
         }
-        App::new(rom.into(), kind, self.0.clone(), &PlayOptions::default()).unwrap()
+        App::new(rom.into(), kind, self.0.clone(), &self.opts()).unwrap()
     }
 }
 impl Drop for Fixture {
@@ -40,7 +46,7 @@ fn older_slot_cannot_rewind_battery() {
         app.save_state();
         app.sys.load_save_ram(&vec![2; n]);
         app.load_state();
-        assert!(app.message.contains("CARREGADO"));
+        assert!(app.message.contains("carregado"));
         assert_eq!(app.sys.save_ram(), vec![2; n]);
         assert!(app.save_battery());
         assert_eq!(fs::read(f.0.with_extension("sav")).unwrap(), vec![2; n]);
@@ -108,7 +114,8 @@ fn cheats_are_opt_in_and_per_game() {
     let mut app = f.app(Kind::Gba);
     assert_eq!(app.cheats.len(), 2);
     assert!(!app.cheats[0].1);
-    app.selected = 10;
+    app.tab = TAB_JOGO;
+    app.selected[TAB_JOGO] = 6; // Cheats
     app.menu_adjust(1);
     app.menu_confirm(&Canvas::new());
     assert!(app.cheats[1].1);
@@ -140,7 +147,7 @@ fn aria_real_sram_and_slot_restart() {
             bytes.clone().into(),
             Kind::Gba,
             f.0.clone(),
-            &PlayOptions::default(),
+            &f.opts(),
         )
         .unwrap()
     };
@@ -166,7 +173,7 @@ fn aria_real_sram_and_slot_restart() {
     let mut reopened = open();
     assert!(reopened.sys.save_ram() == battery);
     reopened.load_state();
-    assert!(reopened.message.contains("CARREGADO"));
+    assert!(reopened.message.contains("carregado"));
     reopened.sys.run_frame();
     assert!(reopened.sys.framebuffer() == next);
     assert!(reopened.sys.take_audio() == sound);
@@ -285,4 +292,247 @@ fn auto_skip_needs_debt_and_limits_consecutive_skips() {
 fn audio_waits_for_two_stereo_buffers() {
     assert!(!audio_ready(8191));
     assert!(audio_ready(8192));
+}
+
+#[test]
+fn config_roundtrip_e_limites() {
+    let mut s = Settings::default();
+    s.apply_text(
+        "escala=esticar\nposicao_y=999\nsuavizacao=bilinear\nfiltro_lcd=30\n\
+         scanlines=-5\ncorrecao_cor=gba\nsaturacao=120\nbrilho=90\n\
+         contraste=110\ngamma=13\npaleta_cinza=sim\nsom=nao\n\
+         velocidade=4\nframeskip=auto\nslot=9\nmostrar_fps=nao\n\
+         chave_desconhecida=1\nlinha sem igual\n",
+    );
+    assert_eq!(s.scale, ScaleMode::Esticar);
+    assert_eq!(s.pos_y, 60); // limitado
+    assert_eq!(s.smoothing, Smoothing::Bilinear);
+    assert_eq!(s.lcd_grid, 30);
+    assert_eq!(s.scanlines, 0);
+    assert_eq!(s.color_profile, config::ColorProfile::Gba);
+    assert_eq!((s.saturation, s.brightness, s.contrast, s.gamma_x10), (120, 90, 110, 13));
+    assert!(s.palette_gray && !s.sound_on && !s.show_fps);
+    assert_eq!((s.speed, s.frameskip, s.slot), (4, Frameskip::Auto, 4));
+    // Ida e volta pelo texto preserva tudo.
+    let mut back = Settings::default();
+    back.apply_text(&s.to_text());
+    assert_eq!(back, s);
+}
+
+#[test]
+fn config_por_jogo_sobrescreve_global_e_persiste() {
+    let f = Fixture::new();
+    let global = f.0.parent().unwrap().join("capixaba-emu.cfg");
+    fs::write(&global, "filtro_lcd=10\nbrilho=80\n").unwrap();
+    fs::write(config::per_game_path(&f.0), "filtro_lcd=30\n").unwrap();
+    let mut app = f.app(Kind::Gba);
+    assert_eq!(app.settings.lcd_grid, 30); // por jogo vence
+    assert_eq!(app.settings.brightness, 80); // global completa
+    // Ajustar no menu grava no arquivo por jogo.
+    app.tab = TAB_VIDEO;
+    app.selected[TAB_VIDEO] = 3; // Filtro LCD
+    app.menu_adjust(1);
+    assert_eq!(app.settings.lcd_grid, 40);
+    let saved = fs::read_to_string(config::per_game_path(&f.0)).unwrap();
+    assert!(saved.contains("filtro_lcd=40"), "{saved}");
+    assert_eq!(f.app(Kind::Gba).settings.lcd_grid, 40);
+    // Escopo global: grava no global e apaga o por jogo.
+    app.scope = Scope::Global;
+    app.menu_adjust(1);
+    assert_eq!(app.settings.lcd_grid, 50);
+    assert!(!config::per_game_path(&f.0).exists());
+    assert!(fs::read_to_string(&global).unwrap().contains("filtro_lcd=50"));
+    assert_eq!(f.app(Kind::Gba).settings.lcd_grid, 50);
+}
+
+#[test]
+fn escala_destino_e_posicao() {
+    let f = Fixture::new();
+    let mut app = f.app(Kind::Gba); // 240x160
+    let dst = app.dst_rect();
+    assert_eq!((dst.x, dst.y, dst.w, dst.h), (80, 80, 480, 320)); // inteira 2x
+    app.settings.scale = ScaleMode::Preencher;
+    let dst = app.dst_rect();
+    assert_eq!((dst.w, dst.h), (640, 426));
+    app.settings.scale = ScaleMode::Original;
+    let dst = app.dst_rect();
+    assert_eq!((dst.x, dst.y, dst.w, dst.h), (200, 160, 240, 160));
+    app.settings.pos_y = 20;
+    assert_eq!(app.dst_rect().y, 180);
+    app.settings.pos_y = 60;
+    assert_eq!(app.dst_rect().y, 220);
+    app.settings.scale = ScaleMode::Esticar;
+    let dst = app.dst_rect();
+    assert_eq!((dst.x, dst.y, dst.w, dst.h), (0, 0, 640, 480)); // posição limitada
+}
+
+#[test]
+fn lut_de_cor_neutra_e_ajustes() {
+    // Neutro: identidade a menos da quantização RGB555.
+    let lut = ColorLut::build(&Settings::default());
+    assert_eq!(lut.map(0xFF0000), 0xFF0000);
+    assert_eq!(lut.map(0x00FF00), 0x00FF00);
+    assert_eq!(lut.map(0x808080), 0x848484);
+    // Brilho 50% escurece; gamma 1.6 clareia o meio-tom.
+    let mut s = Settings { brightness: 50, ..Settings::default() };
+    assert!(ColorLut::build(&s).map(0xFFFFFF) < 0x808080 + 0x010101);
+    s = Settings { gamma_x10: 16, ..Settings::default() };
+    assert!(ColorLut::build(&s).map(0x808080) > 0x808080);
+    // Saturação 50% aproxima os canais; perfil GBA escurece meios-tons.
+    s = Settings { saturation: 50, ..Settings::default() };
+    let px = ColorLut::build(&s).map(0xFF0000);
+    assert!((px >> 8) & 0xFF > 0x20 && px >> 16 < 0xFF, "{px:06x}");
+    s = Settings { color_profile: config::ColorProfile::Gba, ..Settings::default() };
+    let lut = ColorLut::build(&s);
+    assert_eq!(lut.map(0xFFFFFF), 0xFFFFFF); // branco preservado
+    let px = lut.map(0x808080);
+    assert!(px < 0x808080 && px > 0x606060, "{px:06x}"); // meio-tom escurece
+    assert!(!Settings::default().color_active());
+    assert!(s.color_active());
+}
+
+#[test]
+fn filtro_lcd_grade_e_scanlines() {
+    // Desligado: tudo transparente.
+    assert!(filter_pixels(480, 320, 240, 160, 0, 0).iter().all(|&p| p == 0));
+    // Grade 30% em 2x: borda do pixel escura, centro limpo.
+    let px = filter_pixels(480, 320, 240, 160, 30, 0);
+    assert_eq!(px[0] >> 24, 130); // canto: grade nos dois eixos combinados
+    assert_eq!(px[1] >> 24, 76); // linha horizontal da grade
+    assert_eq!(px[480] >> 24, 76); // linha vertical da grade continua
+    assert_eq!(px[481] >> 24, 0); // centro do pixel de origem, limpo
+    assert_eq!(px[2 * 480 + 1] >> 24, 76); // borda horizontal do próximo pixel
+    // Scanlines só no eixo horizontal.
+    let px = filter_pixels(480, 320, 240, 160, 0, 40);
+    assert_eq!(px[0] >> 24, 102);
+    assert_eq!(px[1] >> 24, 102);
+    assert_eq!(px[480] >> 24, 0);
+    // Escala 1x: sem espaço pra grade.
+    assert!(filter_pixels(240, 160, 240, 160, 60, 60).iter().all(|&p| p == 0));
+}
+
+#[test]
+fn menu_abas_e_ajuste_video() {
+    let f = Fixture::new();
+    let mut app = f.app(Kind::Gba);
+    let canvas = Canvas::new();
+    app.menu_open = true;
+    app.tab = TAB_JOGO;
+    app.handle_action(Action::TabNext, &canvas);
+    assert_eq!(app.tab, TAB_SISTEMA);
+    app.handle_action(Action::TabPrev, &canvas);
+    app.handle_action(Action::TabPrev, &canvas);
+    assert_eq!(app.tab, TAB_CONTROLES);
+    // Linha de informação não ajusta nem quebra.
+    app.handle_action(Action::Right, &canvas);
+    app.handle_action(Action::Confirm, &canvas);
+    // Vídeo: escala cicla e persiste; valor mostra o fator inteiro.
+    app.tab = TAB_VIDEO;
+    app.selected[TAB_VIDEO] = 0;
+    assert_eq!(app.menu_row(TAB_VIDEO, 0).1, "Inteira 2×");
+    app.menu_adjust(1);
+    assert_eq!(app.settings.scale, ScaleMode::Preencher);
+    assert_eq!(f.app(Kind::Gba).settings.scale, ScaleMode::Preencher);
+    // Restaurar padrões volta ao neutro e grava.
+    app.tab = TAB_SISTEMA;
+    app.selected[TAB_SISTEMA] = 2;
+    app.menu_confirm(&canvas);
+    assert_eq!(app.settings, Settings::default());
+    assert_eq!(f.app(Kind::Gba).settings, Settings::default());
+}
+
+#[test]
+#[ignore = "bench manual: cargo test --release -- --ignored bench_video --nocapture"]
+fn bench_video() {
+    // Custo por quadro dos ajustes de vídeo no caminho nativo:
+    // conversão LUT 240x160 e geração do filtro (só ao mudar).
+    let s = Settings {
+        color_profile: config::ColorProfile::Gba,
+        lcd_grid: 30,
+        scanlines: 20,
+        ..Settings::default()
+    };
+    let t = Instant::now();
+    let lut = ColorLut::build(&s);
+    println!("LUT build: {:?}", t.elapsed());
+    let fb: Vec<u32> = (0..240 * 160).map(|i| (i * 2654435761) & 0xFFFFFF).collect();
+    let mut out = Vec::with_capacity(fb.len());
+    let t = Instant::now();
+    for _ in 0..600 {
+        out.clear();
+        out.extend(fb.iter().map(|&px| lut.map(px)));
+        std::hint::black_box(&out);
+    }
+    println!("LUT 600 quadros: {:?} ({:.3} ms/quadro)", t.elapsed(), t.elapsed().as_secs_f64() * 1000.0 / 600.0);
+    assert_eq!(out.len(), fb.len());
+    let t = Instant::now();
+    let px = filter_pixels(480, 320, 240, 160, 30, 20);
+    println!("filtro 480x320 gerar: {:?} ({} px)", t.elapsed(), px.len());
+}
+
+#[test]
+fn importa_srm_do_retroarch_sem_tocar_no_original() {
+    // Caso Sword of Mana: ROM .gba.7z, save do RetroArch .gba.srm.
+    let f = Fixture::new();
+    let dir = f.0.parent().unwrap();
+    let rom_path = dir.join("Sword of Mana.gba.7z");
+    let srm = dir.join("Sword of Mana.gba.srm");
+    let sav = dir.join("Sword of Mana.gba.sav");
+    let data: Vec<u8> = (0..32768).map(|i| (i % 251) as u8).collect();
+    fs::write(&srm, &data).unwrap();
+    let rom = vec![0u8; 0x8000];
+    let app = App::new(rom.into(), Kind::Gba, rom_path, &f.opts()).unwrap();
+    assert!(app.message.contains("importado"), "{}", app.message);
+    assert_eq!(app.sys.save_ram(), &data[..]); // progresso carregado
+    assert_eq!(fs::read(&sav).unwrap(), data); // .sav criado idêntico
+    assert_eq!(fs::read(dir.join("Sword of Mana.gba.sav.bak")).unwrap(), data);
+    assert_eq!(fs::read(&srm).unwrap(), data); // original intacto
+    drop(app);
+    // Reabrir: agora há .sav, nada é reimportado nem alterado.
+    let rom = vec![0u8; 0x8000];
+    let app = App::new(rom.into(), Kind::Gba, dir.join("Sword of Mana.gba.7z"), &f.opts()).unwrap();
+    assert!(app.message.is_empty(), "{}", app.message);
+    assert_eq!(fs::read(&sav).unwrap(), data);
+    assert_eq!(fs::read(&srm).unwrap(), data);
+}
+
+#[test]
+fn srm_nunca_sobrescreve_sav_existente() {
+    let f = Fixture::new();
+    let sav = f.0.with_extension("sav");
+    let srm = f.0.with_extension("srm");
+    fs::write(&sav, vec![7u8; 32768]).unwrap();
+    fs::write(&srm, vec![9u8; 32768]).unwrap();
+    let app = f.app(Kind::Gba);
+    assert_eq!(app.sys.save_ram(), &vec![7u8; 32768][..]); // vale o .sav
+    assert_eq!(fs::read(&sav).unwrap(), vec![7u8; 32768]); // intacto
+    assert_eq!(fs::read(&srm).unwrap(), vec![9u8; 32768]); // intacto
+    assert!(!app.message.contains("importado"));
+}
+
+#[test]
+fn srm_tamanho_errado_e_recusado() {
+    let f = Fixture::new();
+    let sav = f.0.with_extension("sav");
+    let srm = f.0.with_extension("srm");
+    fs::write(&srm, vec![3u8; 1000]).unwrap(); // não é SRAM/Flash/EEPROM
+    let app = f.app(Kind::Gba);
+    assert!(app.message.contains("incompatível"), "{}", app.message);
+    assert!(!sav.exists(), "não pode criar .sav de save inválido");
+    assert_eq!(fs::read(&srm).unwrap(), vec![3u8; 1000]); // intacto
+    assert!(app.sys.save_ram().iter().all(|&b| b != 3)); // nada foi carregado
+}
+
+#[test]
+fn srm_com_rodape_rtc_importa_sem_o_rodape() {
+    let f = Fixture::new();
+    let sav = f.0.with_extension("sav");
+    let srm = f.0.with_extension("srm");
+    let mut data = vec![5u8; 32768];
+    data.extend_from_slice(&[0xEE; 48]); // rodapé RTC do mGBA/VBA
+    fs::write(&srm, &data).unwrap();
+    let app = f.app(Kind::Gba);
+    assert!(app.message.contains("importado"), "{}", app.message);
+    assert_eq!(fs::read(&sav).unwrap(), vec![5u8; 32768]);
+    assert_eq!(fs::read(&srm).unwrap(), data); // original intacto
 }

@@ -1,0 +1,365 @@
+//! Configuração persistente (task 56): arquivo texto `chave=valor`,
+//! sem crate. Dois escopos: global (`capixaba-emu.cfg` ao lado do
+//! executável, ou em CAPIXABA_CONFIG_DIR/XDG/HOME) e por jogo
+//! (`<rom>.cfg` ao lado da ROM, que sobrescreve o global).
+//! Linha inválida é ignorada; valor fora da faixa é limitado.
+
+use super::Frameskip;
+use std::path::{Path, PathBuf};
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum ScaleMode {
+    #[default]
+    Inteira,
+    Preencher,
+    Original,
+    Esticar,
+}
+
+impl ScaleMode {
+    pub fn cycle(self, dir: i32) -> Self {
+        let all = [Self::Inteira, Self::Preencher, Self::Original, Self::Esticar];
+        let i = all.iter().position(|&s| s == self).unwrap_or(0) as i32;
+        all[(i + dir).rem_euclid(4) as usize]
+    }
+    fn key(self) -> &'static str {
+        match self {
+            Self::Inteira => "inteira",
+            Self::Preencher => "preencher",
+            Self::Original => "original",
+            Self::Esticar => "esticar",
+        }
+    }
+    fn parse(s: &str) -> Option<Self> {
+        match s {
+            "inteira" => Some(Self::Inteira),
+            "preencher" => Some(Self::Preencher),
+            "original" => Some(Self::Original),
+            "esticar" => Some(Self::Esticar),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum Smoothing {
+    #[default]
+    Nearest,
+    Bilinear,
+}
+
+impl Smoothing {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Nearest => "Nearest",
+            Self::Bilinear => "Bilinear",
+        }
+    }
+    /// SDL_ScaleMode: 0 nearest, 1 linear.
+    pub fn sdl_mode(self) -> i32 {
+        match self {
+            Self::Nearest => 0,
+            Self::Bilinear => 1,
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum ColorProfile {
+    #[default]
+    Desligada,
+    Gba,
+    Gbc,
+}
+
+impl ColorProfile {
+    pub fn cycle(self, dir: i32) -> Self {
+        let all = [Self::Desligada, Self::Gba, Self::Gbc];
+        let i = all.iter().position(|&s| s == self).unwrap_or(0) as i32;
+        all[(i + dir).rem_euclid(3) as usize]
+    }
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Desligada => "Desligada",
+            Self::Gba => "GBA",
+            Self::Gbc => "GBC",
+        }
+    }
+    fn key(self) -> &'static str {
+        match self {
+            Self::Desligada => "desligada",
+            Self::Gba => "gba",
+            Self::Gbc => "gbc",
+        }
+    }
+    fn parse(s: &str) -> Option<Self> {
+        match s {
+            "desligada" => Some(Self::Desligada),
+            "gba" => Some(Self::Gba),
+            "gbc" => Some(Self::Gbc),
+            _ => None,
+        }
+    }
+}
+
+/// Onde os ajustes feitos no menu são gravados.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum Scope {
+    #[default]
+    PorJogo,
+    Global,
+}
+
+#[derive(Clone, PartialEq, Debug)]
+pub struct Settings {
+    pub scale: ScaleMode,
+    /// Deslocamento vertical da imagem em px (-60..=60).
+    pub pos_y: i32,
+    pub smoothing: Smoothing,
+    /// Intensidade da grade LCD em % (0..=60).
+    pub lcd_grid: u8,
+    /// Intensidade das scanlines em % (0..=60).
+    pub scanlines: u8,
+    pub color_profile: ColorProfile,
+    /// Saturação em % (50..=150).
+    pub saturation: u8,
+    /// Brilho em % (50..=150).
+    pub brightness: u8,
+    /// Contraste em % (50..=150).
+    pub contrast: u8,
+    /// Gamma x10 (6..=16, 10 = 1.0).
+    pub gamma_x10: u8,
+    pub palette_gray: bool,
+    pub sound_on: bool,
+    pub speed: u32,
+    pub frameskip: Frameskip,
+    pub slot: u8,
+    pub show_fps: bool,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            scale: ScaleMode::Inteira,
+            pos_y: 0,
+            smoothing: Smoothing::Nearest,
+            lcd_grid: 0,
+            scanlines: 0,
+            color_profile: ColorProfile::Desligada,
+            saturation: 100,
+            brightness: 100,
+            contrast: 100,
+            gamma_x10: 10,
+            palette_gray: false,
+            sound_on: true,
+            speed: 1,
+            frameskip: Frameskip::Off,
+            slot: 1,
+            show_fps: true,
+        }
+    }
+}
+
+impl Settings {
+    /// Aplica as linhas `chave=valor` de um arquivo sobre os valores
+    /// atuais (o por jogo é aplicado depois do global).
+    pub fn apply_text(&mut self, text: &str) {
+        for line in text.lines() {
+            let line = line.split('#').next().unwrap_or("").trim();
+            let Some((key, value)) = line.split_once('=') else { continue };
+            let (key, value) = (key.trim(), value.trim());
+            let num = |v: &str| v.parse::<i64>().ok();
+            match key {
+                "escala" => {
+                    if let Some(s) = ScaleMode::parse(value) {
+                        self.scale = s;
+                    }
+                }
+                "posicao_y" => {
+                    if let Some(n) = num(value) {
+                        self.pos_y = n.clamp(-60, 60) as i32;
+                    }
+                }
+                "suavizacao" => match value {
+                    "nearest" => self.smoothing = Smoothing::Nearest,
+                    "bilinear" => self.smoothing = Smoothing::Bilinear,
+                    _ => {}
+                },
+                "filtro_lcd" => {
+                    if let Some(n) = num(value) {
+                        self.lcd_grid = n.clamp(0, 60) as u8;
+                    }
+                }
+                "scanlines" => {
+                    if let Some(n) = num(value) {
+                        self.scanlines = n.clamp(0, 60) as u8;
+                    }
+                }
+                "correcao_cor" => {
+                    if let Some(p) = ColorProfile::parse(value) {
+                        self.color_profile = p;
+                    }
+                }
+                "saturacao" => {
+                    if let Some(n) = num(value) {
+                        self.saturation = n.clamp(50, 150) as u8;
+                    }
+                }
+                "brilho" => {
+                    if let Some(n) = num(value) {
+                        self.brightness = n.clamp(50, 150) as u8;
+                    }
+                }
+                "contraste" => {
+                    if let Some(n) = num(value) {
+                        self.contrast = n.clamp(50, 150) as u8;
+                    }
+                }
+                "gamma" => {
+                    if let Some(n) = num(value) {
+                        self.gamma_x10 = n.clamp(6, 16) as u8;
+                    }
+                }
+                "paleta_cinza" => self.palette_gray = value == "sim",
+                "som" => self.sound_on = value != "nao",
+                "velocidade" => {
+                    if let Some(n) = num(value) {
+                        self.speed = match n {
+                            2 => 2,
+                            4 => 4,
+                            _ => 1,
+                        };
+                    }
+                }
+                "frameskip" => {
+                    if let Some(f) = Frameskip::parse(value) {
+                        self.frameskip = f;
+                    }
+                }
+                "slot" => {
+                    if let Some(n) = num(value) {
+                        self.slot = n.clamp(1, 4) as u8;
+                    }
+                }
+                "mostrar_fps" => self.show_fps = value != "nao",
+                _ => {}
+            }
+        }
+    }
+
+    pub fn to_text(&self) -> String {
+        let sim_nao = |b: bool| if b { "sim" } else { "nao" };
+        format!(
+            "# Capixaba Emu — ajustes (editável à mão; o menu grava aqui)\n\
+             escala={}\n\
+             posicao_y={}\n\
+             suavizacao={}\n\
+             filtro_lcd={}\n\
+             scanlines={}\n\
+             correcao_cor={}\n\
+             saturacao={}\n\
+             brilho={}\n\
+             contraste={}\n\
+             gamma={}\n\
+             paleta_cinza={}\n\
+             som={}\n\
+             velocidade={}\n\
+             frameskip={}\n\
+             slot={}\n\
+             mostrar_fps={}\n",
+            self.scale.key(),
+            self.pos_y,
+            match self.smoothing {
+                Smoothing::Nearest => "nearest",
+                Smoothing::Bilinear => "bilinear",
+            },
+            self.lcd_grid,
+            self.scanlines,
+            self.color_profile.key(),
+            self.saturation,
+            self.brightness,
+            self.contrast,
+            self.gamma_x10,
+            sim_nao(self.palette_gray),
+            sim_nao(self.sound_on),
+            self.speed,
+            match self.frameskip {
+                Frameskip::Off => "0",
+                Frameskip::Auto => "auto",
+                Frameskip::Fixed(1) => "1",
+                _ => "2",
+            },
+            self.slot,
+            sim_nao(self.show_fps),
+        )
+    }
+
+    /// True quando a LUT de cor muda algum pixel (perfil, saturação,
+    /// brilho, contraste ou gamma fora do neutro).
+    pub fn color_active(&self) -> bool {
+        self.color_profile != ColorProfile::Desligada
+            || self.saturation != 100
+            || self.brightness != 100
+            || self.contrast != 100
+            || self.gamma_x10 != 10
+    }
+}
+
+/// Arquivo por jogo: nome completo da ROM + `.cfg`
+/// (`Jogo.gba.cfg`, `Jogo.gba.zip.cfg`) — sem colidir GB x GBA.
+pub fn per_game_path(rom_path: &Path) -> PathBuf {
+    let mut name = rom_path.file_name().unwrap_or_default().to_os_string();
+    name.push(".cfg");
+    rom_path.with_file_name(name)
+}
+
+/// Arquivo global. Ordem: CAPIXABA_CONFIG_DIR, ao lado do
+/// executável (no R36S é /storage, persistente), XDG/HOME.
+pub fn global_path() -> PathBuf {
+    if let Some(dir) = std::env::var_os("CAPIXABA_CONFIG_DIR") {
+        return PathBuf::from(dir).join("capixaba-emu.cfg");
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            // target/release e afins são pasta de build, não de uso:
+            // lá o global iria parar no XDG/HOME do desenvolvedor.
+            let build_dir = dir.file_name().is_some_and(|n| {
+                n == "release" || n == "debug" || n == "r36s"
+            });
+            if !build_dir {
+                return dir.join("capixaba-emu.cfg");
+            }
+        }
+    }
+    if let Some(xdg) = std::env::var_os("XDG_CONFIG_HOME") {
+        return PathBuf::from(xdg).join("capixaba-emu").join("config.cfg");
+    }
+    if let Some(home) = std::env::var_os("HOME") {
+        return PathBuf::from(home)
+            .join(".config")
+            .join("capixaba-emu")
+            .join("config.cfg");
+    }
+    PathBuf::from("capixaba-emu.cfg")
+}
+
+/// Carrega global e depois o por jogo (que sobrescreve).
+pub fn load(rom_path: &Path, global: &Path) -> Settings {
+    let mut settings = Settings::default();
+    if let Ok(text) = std::fs::read_to_string(global) {
+        settings.apply_text(&text);
+    }
+    if let Ok(text) = std::fs::read_to_string(per_game_path(rom_path)) {
+        settings.apply_text(&text);
+    }
+    settings
+}
+
+pub fn save(path: &Path, settings: &Settings) -> std::io::Result<()> {
+    if let Some(dir) = path.parent() {
+        if !dir.as_os_str().is_empty() {
+            std::fs::create_dir_all(dir)?;
+        }
+    }
+    super::storage::write_atomic(path, settings.to_text().as_bytes())
+}

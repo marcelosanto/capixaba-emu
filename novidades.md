@@ -1,5 +1,12 @@
 # Novidades do Capixaba Emu
 
+## 0.18.5 — 2026-12-17
+
+- Menu de pausa novo em abas Vídeo, Áudio, Controles, Jogo e Sistema, com fonte nova com minúsculas e acentos; L/R troca de aba e as setas ajustam.
+- Menu de vídeo completo: escala inteira, preencher, original ou esticar, posição vertical, suavização nearest ou bilinear, filtro LCD e scanlines com intensidade, correção de cor GBA/GBC, saturação, brilho, contraste e gamma.
+- Ajustes agora persistem: por jogo em arquivo .cfg ao lado da ROM ou no global ao lado do executável, conforme a aba Sistema.
+- Save do RetroArch (.srm) é importado automaticamente quando ainda não há .sav, com proteção: nunca sobrescreve save existente, nunca altera o .srm original e só aceita tamanho compatível com o cartucho.
+
 ## 0.18.4 — 2026-12-16
 
 - Desempenho: busca de instruções e acessos à IWRAM/ROM mais rápidos e sprites/fundos comuns desenhados por trechos de tile, sem mudar precisão, ciclos nem imagem.
