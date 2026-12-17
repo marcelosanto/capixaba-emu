@@ -591,3 +591,53 @@ fn srm_com_dado_real_alem_do_chip_e_recusado() {
     assert_eq!(fs::read(&srm).unwrap(), data); // intacto
     assert!(app.sys.save_ram().iter().all(|&b| b != 5)); // nada carregado
 }
+
+#[test]
+fn srm_importa_sem_hard_link_exfat() {
+    // Caso real R36S: /roms é exFAT, sem hard link (EPERM). A
+    // importação precisa cair para reserva create_new + rename,
+    // sem sobrescrever nada e com .srm intacto.
+    let f = Fixture::new();
+    let sav = f.0.with_extension("sav");
+    let srm = f.0.with_extension("srm");
+    let data: Vec<u8> = (0..32768).map(|i| (i % 251) as u8).collect();
+    let mut padded = data.clone();
+    padded.resize(131072, 0xFF); // como o Sword of Mana do Marcelo
+    fs::write(&srm, &padded).unwrap();
+    let sys = crate::make_system(vec![0u8; 0x8000], Kind::Gba);
+    let sem_link = |_: &Path, _: &Path| {
+        Err(std::io::Error::from_raw_os_error(1)) // EPERM, como exFAT
+    };
+    match storage::import_srm_with(&f.0, &sav, sys.as_ref(), &sem_link) {
+        storage::SrmImport::Imported(bytes) => assert_eq!(bytes, data),
+        _ => panic!("importação sem hard link deveria funcionar"),
+    }
+    assert_eq!(fs::read(&sav).unwrap(), data);
+    assert_eq!(fs::read(f.0.with_extension("sav.bak")).unwrap(), data);
+    assert_eq!(fs::read(&srm).unwrap(), padded); // original intacto
+    // Sem temporário esquecido na pasta.
+    let leftovers: Vec<_> = fs::read_dir(f.0.parent().unwrap())
+        .unwrap()
+        .filter_map(|e| e.ok())
+        .filter(|e| e.file_name().to_string_lossy().contains(".tmp"))
+        .collect();
+    assert!(leftovers.is_empty(), "{leftovers:?}");
+}
+
+#[test]
+fn srm_sem_hard_link_nao_sobrescreve_sav_que_surgiu() {
+    // Mesmo no fallback exFAT: se um .sav surgir, nada é sobrescrito.
+    let f = Fixture::new();
+    let sav = f.0.with_extension("sav");
+    let srm = f.0.with_extension("srm");
+    fs::write(&sav, vec![7u8; 32768]).unwrap();
+    fs::write(&srm, vec![9u8; 32768]).unwrap();
+    let sys = crate::make_system(vec![0u8; 0x8000], Kind::Gba);
+    let sem_link = |_: &Path, _: &Path| Err(std::io::Error::from_raw_os_error(1));
+    assert!(matches!(
+        storage::import_srm_with(&f.0, &sav, sys.as_ref(), &sem_link),
+        storage::SrmImport::None
+    ));
+    assert_eq!(fs::read(&sav).unwrap(), vec![7u8; 32768]); // intacto
+    assert_eq!(fs::read(&srm).unwrap(), vec![9u8; 32768]); // intacto
+}

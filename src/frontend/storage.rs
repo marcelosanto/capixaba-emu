@@ -19,6 +19,37 @@ pub(super) fn write_atomic(path: &Path, data: &[u8]) -> io::Result<()> {
     result
 }
 
+/// Publica `tmp` como `dst` sem nunca sobrescrever um arquivo que já
+/// exista (ou que surja no meio do caminho). Caminho normal: hard
+/// link, que falha com AlreadyExists se `dst` existir. Em sistemas de
+/// arquivos sem hard link — exFAT do cartão do R36S/Arch-R é o caso
+/// real — cai para: reservar `dst` com create_new (falha se já
+/// existir) e renomear o temporário por cima da reserva vazia, que é
+/// nossa. O rename é atômico no mesmo diretório e o conteúdo já foi
+/// sincronizado no temporário. Retorna true se `tmp` foi consumido
+/// (fallback) e false se ele continua existindo (hard link).
+fn publish_no_overwrite(
+    tmp: &Path,
+    dst: &Path,
+    link: &dyn Fn(&Path, &Path) -> io::Result<()>,
+) -> io::Result<bool> {
+    match link(tmp, dst) {
+        Ok(()) => Ok(false),
+        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => Err(e),
+        Err(_) => {
+            // Sem hard link (exFAT/FAT): reserva exclusiva + rename.
+            drop(OpenOptions::new().write(true).create_new(true).open(dst)?);
+            match fs::rename(tmp, dst) {
+                Ok(()) => Ok(true),
+                Err(e) => {
+                    let _ = fs::remove_file(dst); // desfaz a reserva vazia
+                    Err(e)
+                }
+            }
+        }
+    }
+}
+
 fn read_optional(path: &Path) -> io::Result<Option<Vec<u8>>> {
     match fs::read(path) {
         Ok(bytes) => Ok(Some(bytes)),
@@ -28,7 +59,7 @@ fn read_optional(path: &Path) -> io::Result<Option<Vec<u8>>> {
 }
 
 /// Resultado da tentativa de importar o save do RetroArch (.srm).
-enum SrmImport {
+pub(super) enum SrmImport {
     /// Sem .srm ao lado da ROM (ou importação não se aplica).
     None,
     /// Importado e conferido; bytes já gravados no .sav.
@@ -48,11 +79,24 @@ enum SrmImport {
 ///   chip for preenchimento uniforme 0xFF ou 0x00; dado real além do
 ///   esperado continua recusando);
 /// - a cópia é atômica e sem sobrescrita: grava num temporário ao
-///   lado, sincroniza e cria o `.sav` por hard link (falha se ele
-///   surgir no meio do caminho), deixando ainda um `.sav.bak`;
+///   lado, sincroniza e publica o `.sav` por hard link (falha se ele
+///   surgir no meio do caminho); sem hard link — exFAT do cartão do
+///   R36S — reserva o nome com create_new e renomeia o temporário
+///   por cima da reserva, deixando ainda um `.sav.bak`;
 /// - depois de copiar, relê o `.sav` e o `.srm` e confere byte a byte;
 ///   se algo divergir, desfaz a importação e avisa.
 fn import_srm(rom: &Path, sav_path: &Path, sys: &dyn System) -> SrmImport {
+    import_srm_with(rom, sav_path, sys, &|a, b| fs::hard_link(a, b))
+}
+
+/// Igual a `import_srm`, com a criação de hard link injetável para
+/// testar o fallback de filesystem sem hard link (exFAT).
+pub(super) fn import_srm_with(
+    rom: &Path,
+    sav_path: &Path,
+    sys: &dyn System,
+    link: &dyn Fn(&Path, &Path) -> io::Result<()>,
+) -> SrmImport {
     if sys.save_ram().is_empty() || sav_path.exists() {
         return SrmImport::None;
     }
@@ -93,19 +137,40 @@ fn import_srm(rom: &Path, sav_path: &Path, sys: &dyn System) -> SrmImport {
     } else {
         return SrmImport::Refused("Save .srm incompatível — não importado");
     };
-    // Cópia atômica sem sobrescrita via temporário + hard link.
+    // Cópia atômica sem sobrescrita via temporário + publicação
+    // exclusiva (hard link, ou reserva + rename em exFAT). O backup
+    // é publicado antes: o .sav é o ponto de confirmação.
     let mut tmp_name = sav_path.as_os_str().to_owned();
     tmp_name.push(format!(".import.{}.tmp", std::process::id()));
     let tmp = PathBuf::from(tmp_name);
     let bak_path = sav_path.with_extension("sav.bak");
+    let mut bak_created = false;
     let copied = (|| -> io::Result<()> {
         let mut file = OpenOptions::new().write(true).create_new(true).open(&tmp)?;
         file.write_all(data)?;
         file.sync_all()?;
         drop(file);
-        fs::hard_link(&tmp, sav_path)?; // falha se o .sav já existir
-        let _ = fs::hard_link(&tmp, &bak_path); // backup, se ainda não houver
-        fs::remove_file(&tmp)?;
+        // Backup primeiro, sem sobrescrever um .sav.bak existente.
+        // Se o temporário for consumido pelo fallback, ele é
+        // recriado a partir dos dados em memória para o .sav.
+        match publish_no_overwrite(&tmp, &bak_path, link) {
+            Ok(consumed) => {
+                bak_created = true;
+                if consumed {
+                    let mut file =
+                        OpenOptions::new().write(true).create_new(true).open(&tmp)?;
+                    file.write_all(data)?;
+                    file.sync_all()?;
+                    drop(file);
+                }
+            }
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
+            Err(_) => {} // backup é proteção extra; o .sav decide
+        }
+        let consumed = publish_no_overwrite(&tmp, sav_path, link)?;
+        if !consumed {
+            fs::remove_file(&tmp)?;
+        }
         if let Some(dir) = sav_path.parent() {
             if let Ok(dir) = fs::File::open(dir) {
                 let _ = dir.sync_all();
@@ -115,6 +180,9 @@ fn import_srm(rom: &Path, sav_path: &Path, sys: &dyn System) -> SrmImport {
     })();
     if copied.is_err() {
         let _ = fs::remove_file(&tmp);
+        if bak_created && !sav_path.exists() {
+            let _ = fs::remove_file(&bak_path); // não deixar importação pela metade
+        }
         return SrmImport::Refused("Não foi possível importar o save .srm");
     }
     // Conferência: .sav idêntico ao esperado e .srm intacto.

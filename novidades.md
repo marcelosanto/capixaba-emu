@@ -1,5 +1,9 @@
 # Novidades do Capixaba Emu
 
+## 0.18.8 — 2026-12-17
+
+- Corrigida a importação do save do RetroArch (.srm) no R36S: o cartão em exFAT não tem hard link e a importação falhava; agora ela usa reserva exclusiva e rename atômico, mantendo todas as proteções — nunca sobrescreve .sav existente e nunca altera o .srm original.
+
 ## 0.18.7 — 2026-12-17
 
 - Corrigido o ID do chip Flash de 64 KiB (Panasonic 0x32/0x1B): jogos FLASH512 como Sword of Mana rejeitavam o save importado do RetroArch e mostravam só novo jogo; agora o save carrega normalmente.
