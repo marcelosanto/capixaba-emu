@@ -1,0 +1,100 @@
+name: Release
+
+# Publicar: git tag v0.18.4 && git push origin v0.18.4
+# A tag precisa bater com a versão do Cargo.toml (scripts/nova-versao.py).
+on:
+    push:
+        tags:
+            - "v*"
+
+permissions:
+    contents: write
+
+jobs:
+    build-r36s:
+        runs-on: ubuntu-24.04-arm
+        steps:
+            - uses: actions/checkout@v4
+            - uses: dtolnay/rust-toolchain@stable
+            - name: Instalar SDL2 (runtime) e zip
+              run: sudo apt-get update && sudo apt-get install -y libsdl2-2.0-0 zip
+            - name: Conferir versão da tag
+              run: |
+                  version="${GITHUB_REF_NAME#v}"
+                  grep -q "^version = \"$version\"" Cargo.toml || {
+                      echo "Tag $GITHUB_REF_NAME não bate com Cargo.toml" >&2; exit 1; }
+            - name: Build R36S (aarch64 nativo, Cortex-A35)
+              run: sh scripts/build-r36s.sh
+            - name: Empacotar
+              run: |
+                  sh scripts/empacotar-release.sh "${GITHUB_REF_NAME#v}" \
+                      target/aarch64-unknown-linux-gnu/r36s/capixaba-emu - dist
+            - uses: actions/upload-artifact@v4
+              with:
+                  name: release-r36s
+                  path: dist/*.zip
+                  if-no-files-found: error
+
+    build-pc:
+        runs-on: ubuntu-latest
+        steps:
+            - uses: actions/checkout@v4
+            - uses: dtolnay/rust-toolchain@stable
+              with:
+                  components: clippy
+            - name: Instalar SDL2 (runtime) e zip
+              run: sudo apt-get update && sudo apt-get install -y libsdl2-2.0-0 zip
+            - name: Testes e clippy
+              run: |
+                  cargo test --release --locked
+                  cargo clippy --release --all-targets --locked -- -D warnings
+            - name: Build PC Linux
+              run: cargo build --release --locked
+            - name: Empacotar
+              run: |
+                  sh scripts/empacotar-release.sh "${GITHUB_REF_NAME#v}" \
+                      - target/release/capixaba-emu dist
+            - uses: actions/upload-artifact@v4
+              with:
+                  name: release-pc
+                  path: dist/*.zip
+                  if-no-files-found: error
+
+    release:
+        needs: [build-r36s, build-pc]
+        runs-on: ubuntu-latest
+        steps:
+            - uses: actions/checkout@v4
+            - uses: actions/download-artifact@v4
+              with:
+                  path: dist
+                  merge-multiple: true
+            - name: Notas da versão (novidades.md) e SHA-256
+              run: |
+                  version="${GITHUB_REF_NAME#v}"
+                  awk -v v="## $version " '
+                      index($0, v) == 1 { on = 1; next }
+                      on && /^## / { exit }
+                      on { print }
+                  ' novidades.md > notas.md
+                  test -s notas.md || { echo "Sem seção $version em novidades.md" >&2; exit 1; }
+                  {
+                      echo
+                      echo "## Instalação (R36S / Arch-R)"
+                      echo
+                      echo "Baixe \`capixaba-emu-r36s-v$version.zip\`, copie a pasta para \`/storage/capixaba-emu-r36s\`, rode \`sh instalar-archr.sh\` uma vez e reinicie o EmulationStation."
+                      echo
+                      echo "## SHA-256"
+                      echo
+                      echo '```'
+                      (cd dist && sha256sum *.zip)
+                      echo '```'
+                  } >> notas.md
+                  cat notas.md
+            - name: Criar GitHub Release
+              env:
+                  GH_TOKEN: ${{ github.token }}
+              run: |
+                  gh release create "$GITHUB_REF_NAME" dist/*.zip \
+                      --title "capixaba-emu $GITHUB_REF_NAME" \
+                      --notes-file notas.md
