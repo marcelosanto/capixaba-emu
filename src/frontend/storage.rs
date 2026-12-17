@@ -42,7 +42,11 @@ enum SrmImport {
 ///   sobrescreve save existente;
 /// - o `.srm` original nunca é alterado nem apagado (conferido no fim);
 /// - o tamanho precisa ser compatível com o tipo de save do cartucho
-///   (aceita também o rodapé RTC de 48 bytes do mGBA/VBA, descartado);
+///   (aceita também o rodapé RTC de 48 bytes do mGBA/VBA, descartado,
+///   e arquivo maior preenchido até um tamanho fixo — ex.: 128 KiB do
+///   RetroArch num chip menor — somente se tudo além do tamanho do
+///   chip for preenchimento uniforme 0xFF ou 0x00; dado real além do
+///   esperado continua recusando);
 /// - a cópia é atômica e sem sobrescrita: grava num temporário ao
 ///   lado, sincroniza e cria o `.sav` por hard link (falha se ele
 ///   surgir no meio do caminho), deixando ainda um `.sav.bak`;
@@ -70,9 +74,20 @@ fn import_srm(rom: &Path, sav_path: &Path, sys: &dyn System) -> SrmImport {
         Ok(bytes) => bytes,
         Err(_) => return SrmImport::Refused("Não foi possível ler o save .srm"),
     };
-    // Tamanho compatível com o cartucho (com ou sem rodapé RTC).
+    // Tamanho compatível com o cartucho: exato, com rodapé RTC de
+    // 48 bytes, ou maior preenchido até tamanho fixo (128 KiB do
+    // RetroArch, 139264 do contêiner VBA-M) com excedente uniforme.
+    let expected = sys.save_ram().len();
     let data: &[u8] = if sys.accepts_save_size(original.len()) {
         &original
+    } else if original.len() > expected
+        && sys.accepts_save_size(expected)
+        && original[expected..]
+            .iter()
+            .all(|&b| b == original[expected])
+        && matches!(original[expected], 0x00 | 0xFF)
+    {
+        &original[..expected]
     } else if original.len() > 48 && sys.accepts_save_size(original.len() - 48) {
         &original[..original.len() - 48]
     } else {

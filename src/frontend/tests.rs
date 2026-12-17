@@ -536,3 +536,58 @@ fn srm_com_rodape_rtc_importa_sem_o_rodape() {
     assert_eq!(fs::read(&sav).unwrap(), vec![5u8; 32768]);
     assert_eq!(fs::read(&srm).unwrap(), data); // original intacto
 }
+
+#[test]
+fn srm_preenchido_128kib_importa_so_o_prefixo() {
+    // Caso real Sword of Mana: .srm de 131072 bytes num chip SRAM de
+    // 32768, excedente todo 0xFF (RetroArch preenche até 128 KiB).
+    let f = Fixture::new();
+    let dir = f.0.parent().unwrap();
+    let rom_path = dir.join("Sword of Mana.gba.7z");
+    let srm = dir.join("Sword of Mana.gba.srm");
+    let sav = dir.join("Sword of Mana.gba.sav");
+    let data: Vec<u8> = (0..32768).map(|i| (i % 251) as u8).collect();
+    let mut padded = data.clone();
+    padded.resize(131072, 0xFF);
+    fs::write(&srm, &padded).unwrap();
+    let rom = vec![0u8; 0x8000];
+    let app = App::new(rom.into(), Kind::Gba, rom_path, &f.opts()).unwrap();
+    assert!(app.message.contains("importado"), "{}", app.message);
+    assert_eq!(app.sys.save_ram(), &data[..]); // progresso carregado
+    assert_eq!(fs::read(&sav).unwrap(), data); // só o prefixo
+    assert_eq!(fs::read(dir.join("Sword of Mana.gba.sav.bak")).unwrap(), data);
+    assert_eq!(fs::read(&srm).unwrap(), padded); // original intacto
+}
+
+#[test]
+fn srm_preenchido_com_zeros_e_conteiner_vbam_importa() {
+    // 139264 = contêiner fixo do VBA-M; excedente uniforme 0x00.
+    let f = Fixture::new();
+    let sav = f.0.with_extension("sav");
+    let srm = f.0.with_extension("srm");
+    let mut data = vec![6u8; 32768];
+    data.resize(139264, 0x00);
+    fs::write(&srm, &data).unwrap();
+    let app = f.app(Kind::Gba);
+    assert!(app.message.contains("importado"), "{}", app.message);
+    assert_eq!(fs::read(&sav).unwrap(), vec![6u8; 32768]);
+    assert_eq!(fs::read(&srm).unwrap(), data); // original intacto
+}
+
+#[test]
+fn srm_com_dado_real_alem_do_chip_e_recusado() {
+    // Excedente com dado de verdade não é preenchimento: recusa sem
+    // criar .sav e sem tocar no .srm.
+    let f = Fixture::new();
+    let sav = f.0.with_extension("sav");
+    let srm = f.0.with_extension("srm");
+    let mut data = vec![5u8; 32768];
+    data.resize(131072, 0xFF);
+    data[40000] = 0x42; // dado real além do tamanho do chip
+    fs::write(&srm, &data).unwrap();
+    let app = f.app(Kind::Gba);
+    assert!(app.message.contains("incompatível"), "{}", app.message);
+    assert!(!sav.exists(), "não pode criar .sav de save inválido");
+    assert_eq!(fs::read(&srm).unwrap(), data); // intacto
+    assert!(app.sys.save_ram().iter().all(|&b| b != 5)); // nada carregado
+}

@@ -1005,9 +1005,18 @@ impl Bus {
         match self.save_kind {
             SaveKind::Flash64 | SaveKind::Flash128 => {
                 if self.flash_state == 3 {
+                    // ID do chip tem que casar com o tamanho: a biblioteca
+                    // FLASH512 do jogo rejeita ID de chip de 1Mbit (Sanyo
+                    // 0x62/0x13) e trata o save como inexistente — foi o
+                    // caso do Sword of Mana (só "novo jogo" com save válido).
+                    // Flash64: Panasonic MN63F805MNP; Flash128: Sanyo.
+                    let (manufacturer, device) = match self.save_kind {
+                        SaveKind::Flash64 => (0x32, 0x1B),
+                        _ => (0x62, 0x13),
+                    };
                     return match off {
-                        0 => 0x62,
-                        1 => 0x13,
+                        0 => manufacturer,
+                        1 => device,
                         _ => 0xFF,
                     };
                 }

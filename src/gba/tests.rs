@@ -76,6 +76,27 @@ fn flash64_write_and_read() {
 }
 
 #[test]
+fn flash_chip_id_casa_com_o_tamanho() {
+    // Regressão Sword of Mana (FLASH512_V131): ID de chip de 1Mbit
+    // (Sanyo 0x62/0x13) num Flash64 fazia a biblioteca do jogo rejeitar
+    // o save importado e mostrar só "novo jogo".
+    for (marker, expected) in [
+        (&b"FLASH512_V131"[..], (0x32, 0x1B)), // Panasonic 512Kbit
+        (&b"FLASH1M_V103"[..], (0x62, 0x13)),  // Sanyo 1Mbit
+    ] {
+        let mut rom = rom_with(&[0xEAFF_FFFE]);
+        rom[0x1000..0x1000 + marker.len()].copy_from_slice(marker);
+        let mut gba = Gba::new(rom);
+        gba.bus.write8(0x0E00_5555, 0xAA);
+        gba.bus.write8(0x0E00_2AAA, 0x55);
+        gba.bus.write8(0x0E00_5555, 0x90); // modo identificação
+        assert_eq!(gba.bus.read8(0x0E00_0000), expected.0);
+        assert_eq!(gba.bus.read8(0x0E00_0001), expected.1);
+        gba.bus.write8(0x0E00_0000, 0xF0); // sai do modo ID
+    }
+}
+
+#[test]
 fn savestate_roundtrip() {
     let rom = rom_with(&[0xE3A0_002A, 0xEAFF_FFFE]); // MOV R0,#42; B .
     let mut gba = Gba::new(rom);

@@ -1,5 +1,13 @@
 # Novidades do Capixaba Emu
 
+## 0.18.7 — 2026-12-17
+
+- Corrigido o ID do chip Flash de 64 KiB (Panasonic 0x32/0x1B): jogos FLASH512 como Sword of Mana rejeitavam o save importado do RetroArch e mostravam só novo jogo; agora o save carrega normalmente.
+
+## 0.18.6 — 2026-12-17
+
+- Importação do save do RetroArch (.srm) agora aceita arquivo preenchido até 128 KiB num chip menor, extraindo só o tamanho do cartucho quando o excedente é só preenchimento — o save original nunca é alterado.
+
 ## 0.18.5 — 2026-12-17
 
 - Menu de pausa novo em abas Vídeo, Áudio, Controles, Jogo e Sistema, com fonte nova com minúsculas e acentos; L/R troca de aba e as setas ajustam.
