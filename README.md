@@ -7,6 +7,21 @@ ARM7TDMI a 16,78 MHz: um interpretador Rust bem feito roda isso com
 folga num Cortex-A35, sem precisar de JIT. Sem crates externas —
 FFI direto pra SDL2 do sistema.
 
+![ROM de teste livre cgb-acid2 rodando com filtro LCD (grade) e scanlines](docs/imagens/jogo-filtro-lcd.png)
+
+*ROM de teste livre [cgb-acid2](https://github.com/mattcurrie/cgb-acid2)
+(de Matt Currie) com filtro LCD grid 35% e scanlines 25%.*
+
+## Telas
+
+Menu de pausa em abas, grande e em PT-BR (L/R troca de aba, ◀ ▶ ajusta),
+com ajustes salvos por jogo ou no global:
+
+| Vídeo | Áudio | Jogo e cheats |
+| --- | --- | --- |
+| ![Aba Vídeo do menu: escala, suavização, filtro LCD, scanlines, correção de cor, saturação, brilho, contraste, gamma e paleta GB](docs/imagens/menu-video.png) | ![Aba Áudio do menu: som ligado, volume, canais mono/estéreo e latência alvo da fila](docs/imagens/menu-audio.png) | ![Aba Jogo do menu: continuar, savestate em 4 slots, velocidade, frameskip, cheats do banco ou manuais, foto, reiniciar e restaurar backup](docs/imagens/menu-jogo-cheats.png) |
+| Escala, filtro LCD/scanlines, correção de cor e gamma | Volume, mono/estéreo e latência alvo | Savestate, velocidade, frameskip e cheats com nome legível |
+
 ## Estado atual — GB, GBC e GBA
 - **Frontend SDL2** (`capixaba-emu play <rom> [--fullscreen] [--fit]`):
   menu grande PT-BR em 640x480 (L3, Guide/FN, Select+X, Select+Start
@@ -28,7 +43,8 @@ FFI direto pra SDL2 do sistema.
   paletas DMG e CGB, bancos VRAM/WRAM, timer, joypad, DMA OAM, HDMA,
   double-speed, **APU completa** (2 quadrados c/ sweep/envelope, onda,
   ruído, frame sequencer, mix estéreo 44,1 kHz) ligada no SDL2 com
-  item Som na aba Áudio. Falta: link cable, quirks finos de APU/PPU.
+  item Som na aba Áudio (volume, mono/estéreo e latência alvo da
+  fila, persistentes). Falta: link cable, quirks finos de APU/PPU.
 - **Test ROMs** (`capixaba-emu test <rom>`): Blargg cpu_instrs ✅,
   instr_timing ✅, mem_timing ✅, mem_timing-2 ✅, dmg-acid2 ✅,
   cgb-acid2 ✅. Conhecidos falhando (quirks): halt_bug, dmg_sound
@@ -88,12 +104,21 @@ a verificação de integridade. Versões antigas não abrem os novos estados.
 
 ## Cheats por jogo
 
-Para `Jogo.gba`, `Jogo.gb` ou `Jogo.gbc`, coloque `Jogo.cheats` na mesma
-pasta. Use uma linha por código hexadecimal. O texto após # é comentário.
-No menu, aba Jogo, selecione Cheats, navegue com esquerda/direita e use A ou Enter
-para ativar ou desativar o código exibido. Começam desligados a cada nova
-sessão. Desativar interrompe a escrita e não desfaz valores já alterados.
-Use apenas códigos da sua versão da ROM, de preferência com um backup.
+**Banco de cheats** (pasta `cheats/` ao lado do executável): índice
+leve + um arquivo por jogo, casado por código do cartucho GBA,
+título+checksum GB/GBC, CRC32 da ROM ou nome do arquivo — só o
+arquivo do jogo aberto é carregado. Gere o banco dos `.cht` do
+libretro-database (CC BY-SA 4.0) com `scripts/converter-cheats.py`
+(ver `cheats/README.md`); nomes legíveis aparecem no menu.
+
+**Manual**: para `Jogo.gba`, `Jogo.gb` ou `Jogo.gbc`, coloque
+`Jogo.cheats` na mesma pasta, uma linha por código; o texto após
+# vira o nome exibido. Manual sobrescreve o banco em nome igual.
+No menu, aba Jogo, selecione Cheats, navegue com esquerda/direita e
+use A ou Enter para ativar ou desativar. Os ligados persistem por
+jogo em `Jogo.cheats-on`; antes de ligar o primeiro cheat da
+sessão, o save é copiado pra `Jogo.sav.antes-cheat`. Desativar
+interrompe a escrita e não desfaz valores já alterados.
 
 - GB/GBC aceita GameShark `01VVLLHH` em RAM de trabalho C000–DFFF.
 - GBA aceita escritas diretas `02AAAAAA VVVVVVVV` ou `03AAAAAA VVVVVVVV`

@@ -20,6 +20,7 @@ if [ "$bin_r36s" != "-" ]; then
     cp "$bin_r36s" "$dir/capixaba-emu"
     cp scripts/instalar-archr.sh scripts/treinar-archr.py "$dir/"
     cp LEIA-ME.md LICENSE novidades.md "$dir/"
+    cp -r cheats "$dir/"
     chmod 755 "$dir/capixaba-emu" "$dir/instalar-archr.sh"
     (cd "$tmp" && zip -qr "$out/capixaba-emu-r36s-v$version.zip" capixaba-emu-r36s)
 fi
@@ -29,6 +30,7 @@ if [ "$bin_pc" != "-" ]; then
     mkdir -p "$dir"
     cp "$bin_pc" "$dir/capixaba-emu"
     cp README.md LICENSE novidades.md "$dir/"
+    cp -r cheats docs "$dir/"
     chmod 755 "$dir/capixaba-emu"
     (cd "$tmp" && zip -qr "$out/capixaba-emu-pc-linux-v$version.zip" capixaba-emu-pc)
 fi

@@ -131,6 +131,12 @@ pub struct Settings {
     pub gamma_x10: u8,
     pub palette_gray: bool,
     pub sound_on: bool,
+    /// Volume em % (0..=100, task 66).
+    pub volume: u8,
+    /// Mono (mistura L/R) em vez de estéreo (task 66).
+    pub mono: bool,
+    /// Latência alvo da fila SDL em ms (20..=150, task 66).
+    pub audio_latency_ms: u16,
     pub speed: u32,
     pub frameskip: Frameskip,
     pub slot: u8,
@@ -152,6 +158,9 @@ impl Default for Settings {
             gamma_x10: 10,
             palette_gray: false,
             sound_on: true,
+            volume: 100,
+            mono: false,
+            audio_latency_ms: 50,
             speed: 1,
             frameskip: Frameskip::Off,
             slot: 1,
@@ -222,6 +231,17 @@ impl Settings {
                 }
                 "paleta_cinza" => self.palette_gray = value == "sim",
                 "som" => self.sound_on = value != "nao",
+                "volume" => {
+                    if let Some(n) = num(value) {
+                        self.volume = n.clamp(0, 100) as u8;
+                    }
+                }
+                "mono" => self.mono = value == "sim",
+                "latencia_audio" => {
+                    if let Some(n) = num(value) {
+                        self.audio_latency_ms = n.clamp(20, 150) as u16;
+                    }
+                }
                 "velocidade" => {
                     if let Some(n) = num(value) {
                         self.speed = match n {
@@ -263,6 +283,9 @@ impl Settings {
              gamma={}\n\
              paleta_cinza={}\n\
              som={}\n\
+             volume={}\n\
+             mono={}\n\
+             latencia_audio={}\n\
              velocidade={}\n\
              frameskip={}\n\
              slot={}\n\
@@ -282,6 +305,9 @@ impl Settings {
             self.gamma_x10,
             sim_nao(self.palette_gray),
             sim_nao(self.sound_on),
+            self.volume,
+            sim_nao(self.mono),
+            self.audio_latency_ms,
             self.speed,
             match self.frameskip {
                 Frameskip::Off => "0",

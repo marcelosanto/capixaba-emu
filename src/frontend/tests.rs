@@ -113,13 +113,16 @@ fn cheats_are_opt_in_and_per_game() {
     .unwrap();
     let mut app = f.app(Kind::Gba);
     assert_eq!(app.cheats.len(), 2);
-    assert!(!app.cheats[0].1);
+    assert!(!app.cheats[0].on);
+    assert_eq!(app.cheats[0].name, "teste");
     app.tab = TAB_JOGO;
     app.selected[TAB_JOGO] = 6; // Cheats
     app.menu_adjust(1);
     app.menu_confirm(&Canvas::new());
-    assert!(app.cheats[1].1);
-    assert!(!f.app(Kind::Gba).cheats[1].1);
+    assert!(app.cheats[1].on);
+    // Task 70: ligado persiste por jogo e houve backup pré-cheat.
+    assert!(f.app(Kind::Gba).cheats[1].on);
+    assert!(f.0.with_extension("sav.antes-cheat").exists());
 }
 
 #[test]
@@ -640,4 +643,129 @@ fn srm_sem_hard_link_nao_sobrescreve_sav_que_surgiu() {
     ));
     assert_eq!(fs::read(&sav).unwrap(), vec![7u8; 32768]); // intacto
     assert_eq!(fs::read(&srm).unwrap(), vec![9u8; 32768]); // intacto
+}
+
+#[test]
+fn audio_volume_mono_latencia() {
+    // Volume/mono (task 66)
+    let mut s = vec![1000, -1000, 2000, 0];
+    aplicar_volume_mono(&mut s, 100, false);
+    assert_eq!(s, vec![1000, -1000, 2000, 0]);
+    aplicar_volume_mono(&mut s, 50, false);
+    assert_eq!(s, vec![500, -500, 1000, 0]);
+    let mut m = vec![1000, -1000, 2000, 0];
+    aplicar_volume_mono(&mut m, 100, true);
+    assert_eq!(m, vec![0, 0, 1000, 1000]);
+    let mut z = vec![1000, 1000];
+    aplicar_volume_mono(&mut z, 0, false);
+    assert_eq!(z, vec![0, 0]);
+    // Latência alvo muda a meta da deriva e o teto de limpeza.
+    let samples: Vec<i16> = (0..200).collect();
+    let mut out = Vec::new();
+    ajustar_audio_alvo(&samples, 100.0, 100.0, &mut out);
+    assert_eq!(out, samples);
+    ajustar_audio_alvo(&samples, 200.0, 100.0, &mut out);
+    assert_eq!(out.len(), 198);
+    assert_eq!(fila_para_ajuste_alvo(900.0, 100.0), 100.0);
+    assert_eq!(teto_fila_ms(50.0), 250.0);
+    assert_eq!(teto_fila_ms(100.0), 500.0);
+    assert!(!audio_ready_alvo(4095, 20));
+    assert!(audio_ready_alvo(4096, 20));
+    assert!(!audio_ready_alvo(8192, 100));
+    assert!(audio_ready_alvo(17640, 100));
+    // Config roundtrip dos campos novos + limites
+    let mut cfg = Settings::default();
+    cfg.apply_text("volume=250\nmono=sim\nlatencia_audio=999\n");
+    assert_eq!((cfg.volume, cfg.mono, cfg.audio_latency_ms), (100, true, 150));
+    cfg.apply_text("volume=30\nlatencia_audio=5\n");
+    assert_eq!((cfg.volume, cfg.audio_latency_ms), (30, 20));
+    let mut back = Settings::default();
+    back.apply_text(&cfg.to_text());
+    assert_eq!(back, cfg);
+}
+
+#[test]
+fn banco_de_cheats_casa_por_codigo_crc_e_nome() {
+    let f = Fixture::new();
+    let dir = f.0.parent().unwrap().join("cheats");
+    fs::create_dir_all(dir.join("gba")).unwrap();
+    fs::write(
+        dir.join("gba/TEST.txt"),
+        "Vida infinita\t02000018 0000270F\nQuebrado\tZZZZ\n",
+    )
+    .unwrap();
+    fs::write(dir.join("indice.txt"), "gba:TEST\tgba/TEST.txt\n").unwrap();
+    let mut rom = vec![0u8; 0x8000];
+    rom[0xAC..0xB0].copy_from_slice(b"TEST");
+    let entries = cheats::load_bank_from(
+        std::slice::from_ref(&dir), &rom, Kind::Gba, &f.0,
+    );
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0].name, "Vida infinita");
+    // CRC32 casa mesmo sem código de cartucho no índice.
+    let crc = crate::archive::crc32(&rom);
+    fs::write(
+        dir.join("indice.txt"),
+        format!("crc:{crc:08x}\tgba/TEST.txt\n"),
+    )
+    .unwrap();
+    assert_eq!(
+        cheats::load_bank_from(std::slice::from_ref(&dir), &rom, Kind::Gba, &f.0).len(),
+        1
+    );
+    // Nome do arquivo como último recurso (ROM compactada idem).
+    fs::write(dir.join("indice.txt"), "nome:teste\tgba/TEST.txt\n").unwrap();
+    assert_eq!(
+        cheats::load_bank_from(std::slice::from_ref(&dir), &rom, Kind::Gba, &f.0).len(),
+        1
+    );
+    // Sem casamento: banco vazio, sem erro.
+    fs::write(dir.join("indice.txt"), "gba:XXXX\tgba/TEST.txt\n").unwrap();
+    assert!(cheats::load_bank_from(
+        std::slice::from_ref(&dir), &rom, Kind::Gba, &f.0
+    ).is_empty());
+}
+
+#[test]
+fn conversor_cht_descarta_nao_suportado() {
+    let cht = r#"
+cheats = 3
+cheat0_desc = "Dinheiro infinito"
+cheat0_code = "02000018 0000270F+82000020 1234"
+cheat0_enable = false
+cheat1_desc = "Criptografado"
+cheat1_code = "DEAD BEEF"
+cheat2_desc = "Sem espaco"
+cheat2_code = "020000180000270F"
+"#;
+    let entries = cheats::parse_cht(cht, Kind::Gba);
+    assert_eq!(entries.len(), 2);
+    assert_eq!(entries[0].name, "Dinheiro infinito");
+    assert_eq!(entries[0].codes.len(), 2);
+    assert_eq!(entries[1].codes, vec!["02000018 0000270F"]);
+    // GB: GameShark entra, Game Genie (patch de ROM) não.
+    let gb = "cheat0_desc = \"Vidas\"\ncheat0_code = \"0105C0FF\"\n              cheat1_desc = \"Genie\"\ncheat1_code = \"ABC-DEF-GHI\"\n";
+    let entries = cheats::parse_cht(gb, Kind::Gb);
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0].codes, vec!["0105C0FF"]);
+}
+
+#[test]
+fn menu_audio_ajusta_e_persiste() {
+    let f = Fixture::new();
+    let mut app = f.app(Kind::Gba);
+    app.tab = TAB_AUDIO;
+    app.selected[TAB_AUDIO] = 1; // Volume
+    app.menu_adjust(-1);
+    assert_eq!(app.settings.volume, 95);
+    app.selected[TAB_AUDIO] = 2; // Canais
+    app.menu_adjust(1);
+    assert!(app.settings.mono);
+    app.selected[TAB_AUDIO] = 3; // Latência
+    app.menu_adjust(1);
+    assert_eq!(app.settings.audio_latency_ms, 60);
+    let reopened = f.app(Kind::Gba);
+    assert_eq!(reopened.settings.volume, 95);
+    assert!(reopened.settings.mono);
+    assert_eq!(reopened.settings.audio_latency_ms, 60);
 }

@@ -18,11 +18,13 @@
 //!   A/Enter confirma, B/Esc volta. Ajustes persistem por jogo
 //!   (`<rom>.cfg`) ou no global, conforme a aba Sistema.
 
+mod cheats;
 mod color;
 mod config;
 mod storage;
 use color::{filter_pixels, ColorLut};
 use config::{ScaleMode, Scope, Settings, Smoothing};
+use cheats::CheatEntry;
 use storage::{Battery, write_atomic};
 use crate::font;
 use crate::{make_system_arc, title_of, Input, Kind, System};
@@ -147,14 +149,21 @@ fn rss_kb() -> u64 {
 /// fila curta segura) — sem descartar/duplicar amostras, que
 /// mudava o tom de forma audível. Escreve em `out` reutilizado;
 /// na faixa ideal copia intacto.
+#[cfg(test)]
 fn ajustar_audio(samples: &[i16], fila_ms: f64, out: &mut Vec<i16>) {
+    ajustar_audio_alvo(samples, fila_ms, 50.0, out)
+}
+
+/// Igual, com a latência alvo configurável (task 66): a fila mira
+/// `alvo_ms`; desvio de até um alvo inteiro vira o teto de 0,5%.
+fn ajustar_audio_alvo(samples: &[i16], fila_ms: f64, alvo_ms: f64, out: &mut Vec<i16>) {
     out.clear();
     let pares = samples.len() / 2;
     if pares == 0 {
         return;
     }
-    // Desvio de até 50 ms da meta vira o teto de 0,5%.
-    let desvio = ((fila_ms - 50.0) / 50.0).clamp(-1.0, 1.0);
+    let alvo = alvo_ms.max(1.0);
+    let desvio = ((fila_ms - alvo) / alvo).clamp(-1.0, 1.0);
     if desvio.abs() < 0.2 {
         out.extend_from_slice(samples);
         return;
@@ -179,10 +188,39 @@ fn ajustar_audio(samples: &[i16], fila_ms: f64, out: &mut Vec<i16>) {
     }
 }
 
-/// Fila usada no ajuste de deriva: acima de 250 ms a fila real é
-/// limpa, então o ajuste enxerga a meta neutra (50 ms).
+/// Fila usada no ajuste de deriva: acima do teto a fila real é
+/// limpa, então o ajuste enxerga a meta neutra (o alvo).
+#[cfg(test)]
 fn fila_para_ajuste(fila_ms: f64) -> f64 {
-    if fila_ms > 250.0 { 50.0 } else { fila_ms }
+    fila_para_ajuste_alvo(fila_ms, 50.0)
+}
+
+fn fila_para_ajuste_alvo(fila_ms: f64, alvo_ms: f64) -> f64 {
+    if fila_ms > teto_fila_ms(alvo_ms) { alvo_ms } else { fila_ms }
+}
+
+/// Acima disto a fila é absurda (suspensão etc.) e é limpa.
+fn teto_fila_ms(alvo_ms: f64) -> f64 {
+    (alvo_ms * 5.0).max(250.0)
+}
+
+/// Volume (0..=100) e mono aplicados no buffer já reamostrado
+/// (task 66). Volume 100 + estéreo = nenhum toque (custo zero).
+fn aplicar_volume_mono(samples: &mut [i16], volume: u8, mono: bool) {
+    if volume == 100 && !mono {
+        return;
+    }
+    let ganho = volume as i32;
+    for par in samples.chunks_exact_mut(2) {
+        let (mut l, mut r) = (par[0] as i32, par[1] as i32);
+        if mono {
+            let m = (l + r) / 2;
+            l = m;
+            r = m;
+        }
+        par[0] = (l * ganho / 100).clamp(-32768, 32767) as i16;
+        par[1] = (r * ganho / 100).clamp(-32768, 32767) as i16;
+    }
 }
 
 struct Sdl {
@@ -200,6 +238,10 @@ struct Sdl {
     audio_device: u32,
     audio_priming: bool,
     audio_scratch: Vec<i16>,
+    /// Ajustes da task 66, espelhados do Settings a cada quadro.
+    volume: u8,
+    mono: bool,
+    audio_latency_ms: u16,
 }
 
 impl Sdl {
@@ -262,6 +304,9 @@ impl Sdl {
                 controller: std::ptr::null_mut(), audio_device,
                 audio_scratch: Vec::new(),
                 audio_priming: true,
+                volume: 100,
+                mono: false,
+                audio_latency_ms: 50,
             };
             sdl.open_controller();
             Ok(sdl)
@@ -306,11 +351,13 @@ impl Sdl {
             // Latência absurda (ex.: voltou de suspensão): limpa tudo
             // e trata a fila como neutra (50 ms) no ajuste — usar o
             // valor antigo punia o bloco novo sem motivo.
-            if fila_ms > 250.0 {
+            let alvo = self.audio_latency_ms as f64;
+            if fila_ms > teto_fila_ms(alvo) {
                 self.clear_audio();
             }
-            let fila_ajuste = fila_para_ajuste(fila_ms);
-            ajustar_audio(samples, fila_ajuste, &mut self.audio_scratch);
+            let fila_ajuste = fila_para_ajuste_alvo(fila_ms, alvo);
+            ajustar_audio_alvo(samples, fila_ajuste, alvo, &mut self.audio_scratch);
+            aplicar_volume_mono(&mut self.audio_scratch, self.volume, self.mono);
             let result = SDL_QueueAudio(
                 self.audio_device,
                 self.audio_scratch.as_ptr() as *const c_void,
@@ -319,7 +366,10 @@ impl Sdl {
             // A SDL abre pausada. Encher com áudio real antes de consumir
             // evita iniciar com menos de um buffer de 1024 pares.
             if self.audio_priming && result == 0
-                && audio_ready(SDL_GetQueuedAudioSize(self.audio_device))
+                && audio_ready_alvo(
+                    SDL_GetQueuedAudioSize(self.audio_device),
+                    self.audio_latency_ms,
+                )
             {
                 SDL_PauseAudioDevice(self.audio_device, 0);
                 self.audio_priming = false;
@@ -666,10 +716,10 @@ pub const TAB_JOGO: usize = 3;
 pub const TAB_SISTEMA: usize = 4;
 const TABS: [&str; 5] = ["VÍDEO", "ÁUDIO", "CONTROLES", "JOGO", "SISTEMA"];
 /// Linhas por aba (ver menu_row).
-const TAB_ROWS: [usize; 5] = [11, 1, 4, 10, 4];
+const TAB_ROWS: [usize; 5] = [11, 4, 4, 10, 4];
 // Vídeo: Escala, Posição vertical, Suavização, Filtro LCD, Scanlines,
 // Correção de cor, Saturação, Brilho, Contraste, Gamma, Paleta GB
-// Áudio: Som
+// Áudio: Som, Volume, Canais, Latência alvo
 // Controles: informações (remapeamento é a task 67)
 // Jogo: Continuar, Salvar estado, Carregar estado, Slot, Velocidade,
 // Frameskip, Cheats, Tirar foto, Reiniciar jogo, Restaurar backup
@@ -679,8 +729,10 @@ struct App {
     battery: Option<Battery>,
     save_rx: Option<std::sync::mpsc::Receiver<(Battery, std::io::Result<()>)>>,
     confirm_restore: bool,
-    cheats: Vec<(String, bool)>,
+    cheats: Vec<CheatEntry>,
     cheat_index: usize,
+    /// Backup pré-cheat já feito nesta sessão (task 70).
+    cheat_backup_done: bool,
     sys: Box<dyn System>,
     rom: Arc<[u8]>,
     kind: Kind,
@@ -740,22 +792,51 @@ impl App {
             settings.frameskip = opts.frameskip;
         }
         let lut = settings.color_active().then(|| ColorLut::build(&settings));
-        let mut cheats = Vec::new();
+        // Cheats (task 70): banco por código/CRC/nome + manual
+        // `.cheats` ao lado da ROM, que sobrescreve o banco em
+        // nome igual. Cada entrada é validada pelo core; código
+        // que o motor não executa (criptografado/condicional,
+        // task 71) descarta a entrada inteira.
+        let mut cheats: Vec<CheatEntry> = Vec::new();
+        for entry in cheats::load_bank(&rom, kind, &rom_path) {
+            let codes: Vec<&str> = entry.codes.iter().map(String::as_str).collect();
+            if sys.configure_cheats(&codes) {
+                cheats.push(entry);
+            }
+        }
         match std::fs::read_to_string(rom_path.with_extension("cheats")) {
             Ok(file) => {
                 for (i,line) in file.lines().enumerate() {
-                    let code = line.split('#').next().unwrap().trim();
+                    let (code, name) = match line.split_once('#') {
+                        Some((c, n)) if !n.trim().is_empty() => (c.trim(), n.trim()),
+                        _ => (line.trim(), line.trim()),
+                    };
                     if code.is_empty() { continue; }
-                    if sys.configure_cheats(&[code]) {
-                        cheats.push((code.to_owned(),false));
+                    let Some(normalized) = cheats::normalize_code(code, kind) else {
+                        eprintln!("Cheat inválido na linha {}", i+1);
+                        continue;
+                    };
+                    if sys.configure_cheats(&[&normalized]) {
+                        cheats.retain(|c| c.name != name);
+                        cheats.push(CheatEntry {
+                            name: name.to_owned(),
+                            codes: vec![normalized],
+                            on: false,
+                            manual: true,
+                        });
                     } else {
                         eprintln!("Cheat inválido na linha {}", i+1);
                     }
                 }
-                sys.configure_cheats(&[]);
             }
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => eprintln!("Cheats: {e}"),
             _ => {}
+        }
+        sys.configure_cheats(&[]);
+        // Persistência por jogo: nomes ligados na última sessão.
+        let enabled = cheats::load_enabled(&rom_path);
+        for entry in &mut cheats {
+            entry.on = enabled.iter().any(|n| n == &entry.name);
         }
         Ok(Self {
             battery: Some(battery),
@@ -763,6 +844,7 @@ impl App {
             confirm_restore: false,
             cheats,
             cheat_index: 0,
+            cheat_backup_done: false,
             sys,
             rom,
             kind,
@@ -857,9 +939,47 @@ impl App {
     }
 
     fn apply_cheats(&mut self) {
-        let active: Vec<_> = self.cheats.iter().filter(|(_,on)| *on)
-            .map(|(code,_)| code.as_str()).collect();
+        let active: Vec<&str> = self.cheats.iter().filter(|c| c.on)
+            .flat_map(|c| c.codes.iter().map(String::as_str)).collect();
         self.sys.configure_cheats(&active);
+    }
+
+    /// Liga/desliga o cheat selecionado (task 70). Antes de ligar
+    /// o primeiro cheat da sessão, grava o save e guarda uma
+    /// cópia `.sav.antes-cheat` (uma vez, sem sobrescrever a de
+    /// sessões anteriores se ela já existir de hoje... na verdade
+    /// sobrescreve: ela é o ponto de retorno desta sessão).
+    /// Persiste os nomes ligados por jogo.
+    fn toggle_cheat(&mut self) {
+        let Some(entry) = self.cheats.get(self.cheat_index) else {
+            self.say("Sem cheats pra este jogo");
+            return;
+        };
+        let turning_on = !entry.on;
+        if turning_on && !self.cheat_backup_done {
+            if !self.save_battery() {
+                return;
+            }
+            let sav = self.rom_path.with_extension("sav");
+            // .sav pode ainda não existir (save nunca mudou): o
+            // backup é do conteúdo atual da RAM do cartucho.
+            let bytes = std::fs::read(&sav)
+                .unwrap_or_else(|_| self.sys.save_ram().to_vec());
+            if !bytes.is_empty() {
+                let backup = self.rom_path.with_extension("sav.antes-cheat");
+                if write_atomic(&backup, &bytes).is_ok() {
+                    self.say("Backup do save guardado (.antes-cheat)");
+                }
+            }
+            self.cheat_backup_done = true;
+        }
+        if let Some(entry) = self.cheats.get_mut(self.cheat_index) {
+            entry.on = turning_on;
+        }
+        self.apply_cheats();
+        if let Err(e) = cheats::save_enabled(&self.rom_path, &self.cheats) {
+            eprintln!("Cheats ligados: {e}");
+        }
     }
 
     fn restore_backup(&mut self) {
@@ -972,8 +1092,13 @@ impl App {
             (TAB_VIDEO, 9) => ("Gamma".into(), format!("{}.{}", s.gamma_x10 / 10, s.gamma_x10 % 10)),
             (TAB_VIDEO, _) => ("Paleta GB".into(),
                 if s.palette_gray { "Cinza".into() } else { "Verde".into() }),
-            (TAB_AUDIO, _) => ("Som".into(),
+            (TAB_AUDIO, 0) => ("Som".into(),
                 if s.sound_on { "Ligado".into() } else { "Desligado".into() }),
+            (TAB_AUDIO, 1) => ("Volume".into(), format!("{}%", s.volume)),
+            (TAB_AUDIO, 2) => ("Canais".into(),
+                if s.mono { "Mono".into() } else { "Estéreo".into() }),
+            (TAB_AUDIO, _) => ("Latência alvo".into(),
+                format!("{} ms", s.audio_latency_ms)),
             (TAB_CONTROLES, 0) => ("Menu: L3, Select+X ou Esc".into(), String::new()),
             (TAB_CONTROLES, 1) => ("Abas: L/R ou Q/W".into(), String::new()),
             (TAB_CONTROLES, 2) => ("Turbo: X/Y viram A/B".into(), String::new()),
@@ -985,11 +1110,11 @@ impl App {
             (TAB_JOGO, 4) => ("Velocidade".into(), format!("{}×", s.speed)),
             (TAB_JOGO, 5) => ("Frameskip".into(), s.frameskip.label().into()),
             (TAB_JOGO, 6) => ("Cheats".into(), match self.cheats.get(self.cheat_index) {
-                Some((_, on)) => format!(
+                Some(entry) => format!(
                     "{}/{} • {}",
                     self.cheat_index + 1,
                     self.cheats.len(),
-                    if *on { "Ligado" } else { "Desligado" }
+                    if entry.on { "Ligado" } else { "Desligado" }
                 ),
                 None => "Sem códigos".into(),
             }),
@@ -1054,7 +1179,13 @@ impl App {
             (TAB_VIDEO, 8) => step_pct(&mut s.contrast, dir, 50, 150, 5),
             (TAB_VIDEO, 9) => step_pct(&mut s.gamma_x10, dir, 6, 16, 1),
             (TAB_VIDEO, _) => s.palette_gray = !s.palette_gray,
-            (TAB_AUDIO, _) => s.sound_on = !s.sound_on,
+            (TAB_AUDIO, 0) => s.sound_on = !s.sound_on,
+            (TAB_AUDIO, 1) => step_pct(&mut s.volume, dir, 0, 100, 5),
+            (TAB_AUDIO, 2) => s.mono = !s.mono,
+            (TAB_AUDIO, _) => {
+                s.audio_latency_ms =
+                    (s.audio_latency_ms as i32 + dir * 10).clamp(20, 150) as u16;
+            }
             (TAB_JOGO, 3) => {
                 s.slot = ((s.slot as i32 - 1 + dir).rem_euclid(4) + 1) as u8;
             }
@@ -1091,14 +1222,7 @@ impl App {
             (TAB_JOGO, 0) => self.menu_open = false,
             (TAB_JOGO, 1) => self.save_state(),
             (TAB_JOGO, 2) => self.load_state(),
-            (TAB_JOGO, 6) => {
-                if let Some((_, on)) = self.cheats.get_mut(self.cheat_index) {
-                    *on = !*on;
-                    self.apply_cheats();
-                } else {
-                    self.say("Use um arquivo .cheats junto da ROM");
-                }
-            }
+            (TAB_JOGO, 6) => self.toggle_cheat(),
             (TAB_JOGO, 7) => {
                 let _ = canvas;
                 self.screenshot()
@@ -1208,7 +1332,7 @@ impl App {
             settings: self.settings.clone(),
             scope: self.scope,
             cheat_index: self.cheat_index,
-            cheats_on: self.cheats.iter().map(|(_, on)| *on).collect(),
+            cheats_on: self.cheats.iter().map(|c| c.on).collect(),
             confirm_restore: self.confirm_restore,
             fps_bits: self.fps_value.to_bits(),
             message: self.message.clone(),
@@ -1355,8 +1479,8 @@ impl App {
             let help = if self.tab == TAB_JOGO && self.selected[TAB_JOGO] == 6 {
                 self.cheats
                     .get(self.cheat_index)
-                    .map(|(code, _)| code.as_str())
-                    .unwrap_or("Arquivo .cheats junto da ROM")
+                    .map(|c| c.name.as_str())
+                    .unwrap_or("Sem cheats no banco pra este jogo")
             } else {
                 "‹ › ajusta    A confirma    B volta    L3 fecha"
             };
@@ -1513,8 +1637,16 @@ impl App {
     }
 }
 
+#[cfg(test)]
 fn audio_ready(bytes: u32) -> bool {
     bytes >= 2 * 1024 * 4 // dois buffers estéreo i16, cerca de 46 ms
+}
+
+/// Reserva inicial conforme a latência alvo (task 66): enche até
+/// o alvo (mínimo um buffer SDL, máximo ~150 ms) antes de tocar.
+fn audio_ready_alvo(bytes: u32, alvo_ms: u16) -> bool {
+    let alvo_bytes = (alvo_ms as u32 * 176_400 / 1000).clamp(4096, 26_460);
+    bytes >= alvo_bytes
 }
 
 fn frame_deadline(previous: Instant, period: Duration, now: Instant) -> Instant {
@@ -1571,7 +1703,7 @@ pub fn play(rom: Arc<[u8]>, kind: Kind, rom_path: PathBuf, opts: PlayOptions) ->
     let session_start = Instant::now();
 
     while !app.quit {
-        let before = (app.menu_open, app.fast_forward, app.settings.speed, app.settings.sound_on, app.settings.frameskip);
+        let before = (app.menu_open, app.fast_forward, app.settings.speed, app.settings.sound_on, app.settings.frameskip, app.settings.audio_latency_ms);
         // Eventos
         loop {
             let mut event = [0u8; 56];
@@ -1608,7 +1740,7 @@ pub fn play(rom: Arc<[u8]>, kind: Kind, rom_path: PathBuf, opts: PlayOptions) ->
         }
 
         if std::mem::take(&mut app.resync)
-            || before != (app.menu_open, app.fast_forward, app.settings.speed, app.settings.sound_on, app.settings.frameskip)
+            || before != (app.menu_open, app.fast_forward, app.settings.speed, app.settings.sound_on, app.settings.frameskip, app.settings.audio_latency_ms)
         {
             sdl.clear_audio();
             next_frame = Instant::now();
@@ -1702,6 +1834,9 @@ pub fn play(rom: Arc<[u8]>, kind: Kind, rom_path: PathBuf, opts: PlayOptions) ->
                 parts[2] += bus_ms;
                 parts[3] += irq_ms;
             }
+            sdl.volume = app.settings.volume;
+            sdl.mono = app.settings.mono;
+            sdl.audio_latency_ms = app.settings.audio_latency_ms;
             let audio = app.sys.take_audio();
             // Em fast-forward/velocidade alta, descarta (sem pitch maluco)
             if app.settings.sound_on && app.settings.speed == 1 && !app.fast_forward {

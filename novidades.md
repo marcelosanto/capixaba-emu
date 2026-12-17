@@ -1,5 +1,11 @@
 # Novidades do Capixaba Emu
 
+## 0.19.0 — 2026-12-17
+
+- Menu de áudio completo: volume, mudo, mono ou estéreo e latência alvo da fila de som, persistentes por jogo ou no global — latência menor responde mais rápido, maior evita cortes em cena pesada.
+- Banco de cheats estilo libretro: pasta cheats/ com índice leve e um arquivo por jogo, casado por código do cartucho, CRC32 da ROM ou nome do arquivo, com nomes legíveis no menu. Gere o banco dos .cht do libretro-database com scripts/converter-cheats.py (CC BY-SA 4.0, atribuição em cheats/LICENCA.txt).
+- Cheats ligados agora persistem por jogo, e antes de ligar o primeiro cheat da sessão o save é copiado para .sav.antes-cheat como proteção. O arquivo .cheats manual ao lado da ROM continua valendo e sobrescreve o banco.
+
 ## 0.18.8 — 2026-12-17
 
 - Corrigida a importação do save do RetroArch (.srm) no R36S: o cartão em exFAT não tem hard link e a importação falhava; agora ela usa reserva exclusiva e rename atômico, mantendo todas as proteções — nunca sobrescreve .sav existente e nunca altera o .srm original.
