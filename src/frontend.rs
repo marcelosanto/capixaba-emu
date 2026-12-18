@@ -658,6 +658,24 @@ impl Canvas {
             pen += g.advance as f32 * scale;
         }
     }
+    /// Marca de seleção desenhada à mão (a fonte não tem ✓).
+    fn check(&mut self, x: i32, y: i32, color: u32) {
+        // Dois traços grossos: descida curta e subida longa.
+        for t in 0..=10 {
+            let px = x + t * 5 / 10;
+            let py = y + 6 + t * 5 / 10;
+            for d in -1..=1 {
+                self.blend_pixel(px, py + d, color, 255);
+            }
+        }
+        for t in 0..=16 {
+            let px = x + 5 + t * 9 / 16;
+            let py = y + 11 - t * 10 / 16;
+            for d in -1..=1 {
+                self.blend_pixel(px, py + d, color, 255);
+            }
+        }
+    }
     fn text_centered_h(&mut self, y: i32, height: usize, color: u32, text: &str) {
         let w = font::text_width(text, height) as i32;
         self.text_h((SCREEN_W as i32 - w) / 2, y, height, color, text);
@@ -722,6 +740,8 @@ pub struct PlayOptions {
     pub config_dir: Option<PathBuf>,
     /// Pasta inicial do navegador de ROMs (task 68).
     pub start_dir: Option<PathBuf>,
+    /// --menu=cheats: abre direto na lista de cheats (0.19.3).
+    pub start_cheat_list: bool,
 }
 
 impl Default for PlayOptions {
@@ -738,6 +758,7 @@ impl Default for PlayOptions {
             frameskip_set: false,
             config_dir: None,
             start_dir: None,
+            start_cheat_list: false,
         }
     }
 }
@@ -750,6 +771,8 @@ struct OverlayKey {
     settings: Settings,
     scope: Scope,
     cheat_index: usize,
+    cheat_list_open: bool,
+    cheat_scroll: usize,
     cheats_on: Vec<bool>,
     confirm_restore: bool,
     hardcore: bool,
@@ -804,6 +827,10 @@ struct App {
     slow_toggle: bool,
     cheats: Vec<CheatEntry>,
     cheat_index: usize,
+    /// Tela de lista de cheats aberta sobre o menu (0.19.3).
+    cheat_list_open: bool,
+    /// Primeira linha visível da lista de cheats (rolagem).
+    cheat_scroll: usize,
     /// Backup pré-cheat já feito nesta sessão (task 70).
     cheat_backup_done: bool,
     sys: Box<dyn System>,
@@ -932,6 +959,8 @@ impl App {
             slow_toggle: false,
             cheats,
             cheat_index: 0,
+            cheat_list_open: false,
+            cheat_scroll: 0,
             cheat_backup_done: false,
             sys,
             rom,
@@ -962,6 +991,11 @@ impl App {
             fps_since: Instant::now(),
             frames: 0,
         };
+        if opts.start_cheat_list {
+            app.tab = TAB_JOGO;
+            app.selected[TAB_JOGO] = 7;
+            app.open_cheat_list();
+        }
         // Primeira captura: dá pra voltar até a abertura do jogo.
         app.rewind_push();
         if app.hardcore {
@@ -1162,6 +1196,45 @@ impl App {
     /// sessões anteriores se ela já existir de hoje... na verdade
     /// sobrescreve: ela é o ponto de retorno desta sessão).
     /// Persiste os nomes ligados por jogo.
+    /// Linhas visíveis na tela de lista de cheats.
+    const CHEAT_LIST_ROWS: usize = 12;
+
+    /// Abre a lista de cheats (0.19.3). Hardcore e jogo sem
+    /// códigos só avisam — a lista não abre.
+    fn open_cheat_list(&mut self) {
+        if self.hardcore {
+            self.say("Hardcore: cheats bloqueados");
+            return;
+        }
+        if self.cheats.is_empty() {
+            self.say("Sem cheats pra este jogo");
+            return;
+        }
+        self.cheat_index = self.cheat_index.min(self.cheats.len() - 1);
+        self.cheat_list_open = true;
+        self.cheat_list_ensure_visible();
+    }
+
+    fn cheat_list_ensure_visible(&mut self) {
+        if self.cheat_index < self.cheat_scroll {
+            self.cheat_scroll = self.cheat_index;
+        } else if self.cheat_index >= self.cheat_scroll + Self::CHEAT_LIST_ROWS {
+            self.cheat_scroll = self.cheat_index + 1 - Self::CHEAT_LIST_ROWS;
+        }
+        let max_scroll = self.cheats.len().saturating_sub(Self::CHEAT_LIST_ROWS);
+        self.cheat_scroll = self.cheat_scroll.min(max_scroll);
+    }
+
+    /// Move a seleção da lista com volta nas pontas e rolagem.
+    fn cheat_list_move(&mut self, dir: i32) {
+        if self.cheats.is_empty() {
+            return;
+        }
+        self.cheat_index =
+            (self.cheat_index as i32 + dir).rem_euclid(self.cheats.len() as i32) as usize;
+        self.cheat_list_ensure_visible();
+    }
+
     fn toggle_cheat(&mut self) {
         if self.hardcore {
             self.say("Hardcore: cheats bloqueados");
@@ -1275,6 +1348,7 @@ impl App {
         self.sys = make_system_arc(self.rom.clone(), self.kind);
         self.sys.load_save_ram(battery);
         self.apply_cheats();
+        self.cheat_list_open = false;
         self.menu_open = false;
         // Reset/troca de ponto: o anel antigo não atravessa.
         self.rewind_clear();
@@ -1352,15 +1426,15 @@ impl App {
             (TAB_JOGO, 6) => ("Frameskip".into(), s.frameskip.label().into()),
             (TAB_JOGO, 7) => ("Cheats".into(), if self.hardcore {
                 "Bloqueado (hardcore)".into()
-            } else { match self.cheats.get(self.cheat_index) {
-                Some(entry) => format!(
-                    "{}/{} • {}",
-                    self.cheat_index + 1,
-                    self.cheats.len(),
-                    if entry.on { "Ligado" } else { "Desligado" }
-                ),
-                None => "Sem códigos".into(),
-            } }),
+            } else if self.cheats.is_empty() {
+                "Sem códigos".into()
+            } else {
+                format!(
+                    "{}/{} ligados",
+                    self.cheats.iter().filter(|c| c.on).count(),
+                    self.cheats.len()
+                )
+            }),
             (TAB_JOGO, 8) => ("Tirar foto".into(), String::new()),
             (TAB_JOGO, 9) => ("Reiniciar jogo".into(), String::new()),
             (TAB_JOGO, 10) => ("Modo hardcore".into(),
@@ -1461,11 +1535,8 @@ impl App {
                 s.rewind_interval = all[(i + dir).rem_euclid(4) as usize];
             }
             (TAB_JOGO, 6) => s.frameskip = s.frameskip.cycle(dir),
-            (TAB_JOGO, 7) if !self.cheats.is_empty() => {
-                self.cheat_index =
-                    (self.cheat_index as i32 + dir).rem_euclid(self.cheats.len() as i32) as usize;
-                changed = false; // navegar cheat não é ajuste persistido
-            }
+            // Cheats: A abre a lista (0.19.3); ‹ › não ajusta.
+            (TAB_JOGO, 7) => changed = false,
             (TAB_SISTEMA, 0) => {
                 self.scope = match self.scope {
                     Scope::PorJogo => Scope::Global,
@@ -1499,7 +1570,7 @@ impl App {
             }
             (TAB_JOGO, 2) => self.save_state(),
             (TAB_JOGO, 3) => self.load_state(),
-            (TAB_JOGO, 7) => self.toggle_cheat(),
+            (TAB_JOGO, 7) => self.open_cheat_list(),
             (TAB_JOGO, 8) => {
                 let _ = canvas;
                 self.screenshot()
@@ -1618,6 +1689,8 @@ impl App {
             settings: self.settings.clone(),
             scope: self.scope,
             cheat_index: self.cheat_index,
+            cheat_list_open: self.cheat_list_open,
+            cheat_scroll: self.cheat_scroll,
             cheats_on: self.cheats.iter().map(|c| c.on).collect(),
             confirm_restore: self.confirm_restore,
             hardcore: self.hardcore,
@@ -1711,8 +1784,75 @@ impl App {
         self.draw_ui(canvas);
     }
 
+    /// Tela de lista de cheats (0.19.3): todos os nomes, ✓ nos
+    /// ligados, rolagem de 12 linhas no mesmo visual do menu.
+    fn draw_cheat_list(&self, canvas: &mut Canvas) {
+        canvas.blend_rect(0, 0, SCREEN_W as i32, SCREEN_H as i32, 0x000000, 150);
+        let (x, y, w, h) = (44, 14, 552, 452);
+        canvas.rounded(x, y, w, h, 14, Some((0x14202A, 242)), Some(0x2EC4B6));
+        canvas.text_centered_h(
+            y + 14,
+            30,
+            0xFFFFFF,
+            concat!("CAPIXABA EMU ", env!("CARGO_PKG_VERSION")),
+        );
+        let on = self.cheats.iter().filter(|c| c.on).count();
+        let subtitle = format!("Cheats  •  {on}/{} ligados  •  {}", self.cheats.len(), self.game_title);
+        let subtitle: String = subtitle.chars().take(52).collect();
+        canvas.text_centered_h(y + 50, 16, 0x9AD1C8, &subtitle);
+        let list_y = y + 88;
+        let row_h = 26;
+        let visible = Self::CHEAT_LIST_ROWS;
+        let start = self.cheat_scroll.min(self.cheats.len().saturating_sub(visible));
+        for (i, entry) in self.cheats.iter().enumerate().skip(start).take(visible) {
+            let iy = list_y + (i - start) as i32 * row_h;
+            let selected = i == self.cheat_index;
+            if selected {
+                canvas.rounded(x + 20, iy - 4, w - 40, 27, 8, Some((0x1D4A44, 255)), None);
+                canvas.text_h(x + 32, iy, 19, 0x2EC4B6, ">");
+            }
+            // Caixa de seleção + ✓ desenhado quando ligado.
+            canvas.rounded(x + 58, iy + 1, 18, 18, 4, None, Some(if entry.on { 0x2EC4B6 } else { 0x5A7378 }));
+            if entry.on {
+                canvas.check(x + 60, iy + 3, 0x2EC4B6);
+            }
+            let name = truncate_to_width(&entry.name, 19, w - 190);
+            let color = if selected {
+                0xFFFFFF
+            } else if entry.on {
+                0xDCE8EA
+            } else {
+                0x9FB4B8
+            };
+            canvas.text_h(x + 90, iy, 19, color, &name);
+            if entry.manual {
+                canvas.text_right_h(x + w - 44, iy + 2, 14, 0x7FA8A0, "manual");
+            }
+        }
+        // Barra de rolagem quando a lista não cabe.
+        if self.cheats.len() > visible {
+            let track_y = list_y - 4;
+            let track_h = visible as i32 * row_h;
+            canvas.rounded(x + w - 30, track_y, 6, track_h, 2, Some((0x27555C, 255)), None);
+            let thumb_h = (track_h * visible as i32 / self.cheats.len() as i32).max(24);
+            let max_scroll = self.cheats.len() - visible;
+            let thumb_y = track_y + (track_h - thumb_h) * start as i32 / max_scroll.max(1) as i32;
+            canvas.rounded(x + w - 30, thumb_y, 6, thumb_h, 2, Some((0x2EC4B6, 255)), None);
+        }
+        let pos = format!("{}/{}", self.cheat_index + 1, self.cheats.len());
+        canvas.text_h(x + 24, y + h - 52, 14, 0x7FA8A0, &pos);
+        canvas.text_centered_h(
+            y + h - 28,
+            15,
+            0x7FA8A0,
+            "Cima/baixo escolhe    A liga/desliga    B volta",
+        );
+    }
+
     fn draw_ui(&self, canvas: &mut Canvas) {
-        if self.menu_open {
+        if self.menu_open && self.cheat_list_open {
+            self.draw_cheat_list(canvas);
+        } else if self.menu_open {
             canvas.blend_rect(0, 0, SCREEN_W as i32, SCREEN_H as i32, 0x000000, 150);
             let (x, y, w, h) = (44, 14, 552, 452);
             canvas.rounded(x, y, w, h, 14, Some((0x14202A, 242)), Some(0x2EC4B6));
@@ -1764,9 +1904,11 @@ impl App {
                 if !value.is_empty() {
                     let vcolor = if selected { 0x2EC4B6 } else { 0xDCE8EA };
                     canvas.text_right_h(x + w - 64, iy, 19, vcolor, &value);
-                    let vw = font::text_width(&value, 19) as i32;
-                    canvas.text_h(x + w - 64 - vw - 26, iy, 19, 0x7FA8A0, "‹");
-                    canvas.text_h(x + w - 48, iy, 19, 0x7FA8A0, "›");
+                    if !(self.tab == TAB_JOGO && row == 7) {
+                        let vw = font::text_width(&value, 19) as i32;
+                        canvas.text_h(x + w - 64 - vw - 26, iy, 19, 0x7FA8A0, "‹");
+                        canvas.text_h(x + w - 48, iy, 19, 0x7FA8A0, "›");
+                    }
                 }
             }
             let help = if self.tab == TAB_JOGO && self.selected[TAB_JOGO] == 10 {
@@ -1774,10 +1916,13 @@ impl App {
             } else if self.tab == TAB_CONTROLES && self.selected[TAB_CONTROLES] >= 4 {
                 "Segure R3 ou Backspace no jogo pra voltar no tempo"
             } else if self.tab == TAB_JOGO && self.selected[TAB_JOGO] == 7 {
-                self.cheats
-                    .get(self.cheat_index)
-                    .map(|c| c.name.as_str())
-                    .unwrap_or("Sem cheats no banco pra este jogo")
+                if self.hardcore {
+                    "Hardcore: cheats bloqueados"
+                } else if self.cheats.is_empty() {
+                    "Sem cheats no banco pra este jogo"
+                } else {
+                    "A abre a lista de cheats"
+                }
             } else {
                 "‹ › ajusta    A confirma    B volta    L3 fecha"
             };
@@ -1817,6 +1962,22 @@ impl App {
             if self.confirm_hardcore && !matches!(action, Action::Confirm) {
                 self.confirm_hardcore = false;
             }
+            if self.cheat_list_open {
+                match action {
+                    Action::Up => self.cheat_list_move(-1),
+                    Action::Down => self.cheat_list_move(1),
+                    Action::Left => self.cheat_list_move(-(Self::CHEAT_LIST_ROWS as i32)),
+                    Action::Right => self.cheat_list_move(Self::CHEAT_LIST_ROWS as i32),
+                    Action::Confirm => self.toggle_cheat(),
+                    Action::Back => self.cheat_list_open = false,
+                    Action::Menu => {
+                        self.cheat_list_open = false;
+                        self.menu_open = false;
+                    }
+                    _ => {}
+                }
+                return;
+            }
             let rows = TAB_ROWS[self.tab];
             match action {
                 Action::Up => {
@@ -1828,7 +1989,10 @@ impl App {
                 Action::TabPrev => self.tab = (self.tab + 4) % 5,
                 Action::TabNext => self.tab = (self.tab + 1) % 5,
                 Action::Confirm => self.menu_confirm(canvas),
-                Action::Back | Action::Menu => self.menu_open = false,
+                Action::Back | Action::Menu => {
+                    self.cheat_list_open = false;
+                    self.menu_open = false;
+                }
                 _ => {}
             }
         } else {

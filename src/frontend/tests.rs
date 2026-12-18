@@ -115,14 +115,62 @@ fn cheats_are_opt_in_and_per_game() {
     assert_eq!(app.cheats.len(), 2);
     assert!(!app.cheats[0].on);
     assert_eq!(app.cheats[0].name, "teste");
+    app.menu_open = true;
     app.tab = TAB_JOGO;
     app.selected[TAB_JOGO] = 7; // Cheats
-    app.menu_adjust(1);
+    // A abre a lista (0.19.3), não alterna direto.
     app.menu_confirm(&Canvas::new());
+    assert!(app.cheat_list_open);
+    assert!(!app.cheats[0].on && !app.cheats[1].on);
+    // Baixo escolhe o segundo, A liga, B volta pra aba Jogo.
+    app.handle_action(Action::Down, &Canvas::new());
+    assert_eq!(app.cheat_index, 1);
+    app.handle_action(Action::Confirm, &Canvas::new());
     assert!(app.cheats[1].on);
+    assert!(app.cheat_list_open);
+    app.handle_action(Action::Back, &Canvas::new());
+    assert!(!app.cheat_list_open && app.menu_open);
+    assert_eq!(app.menu_row(TAB_JOGO, 7).1, "1/2 ligados");
     // Task 70: ligado persiste por jogo e houve backup pré-cheat.
     assert!(f.app(Kind::Gba).cheats[1].on);
     assert!(f.0.with_extension("sav.antes-cheat").exists());
+}
+
+#[test]
+fn lista_de_cheats_rola_e_volta_nas_pontas() {
+    let f = Fixture::new();
+    let linhas: String = (0..20)
+        .map(|i| format!("02{:06X} 00000001 # cheat {i}\n", 0x18 + i * 4))
+        .collect();
+    fs::write(f.0.with_extension("cheats"), linhas).unwrap();
+    let mut app = f.app(Kind::Gba);
+    assert_eq!(app.cheats.len(), 20);
+    app.menu_open = true;
+    app.open_cheat_list();
+    assert!(app.cheat_list_open);
+    for _ in 0..15 {
+        app.handle_action(Action::Down, &Canvas::new());
+    }
+    assert_eq!(app.cheat_index, 15);
+    // Seleção visível: rolagem acompanhou (12 linhas na tela).
+    assert!(app.cheat_scroll <= 15 && 15 < app.cheat_scroll + App::CHEAT_LIST_ROWS);
+    assert_eq!(app.cheat_scroll, 4);
+    // Direita pula uma página; passar do fim volta pro começo.
+    app.handle_action(Action::Right, &Canvas::new());
+    assert_eq!(app.cheat_index, 7);
+    // Rolagem estável: 7 já estava visível, a página não pula.
+    assert_eq!(app.cheat_scroll, 4);
+    // Cima no primeiro volta pro último, com rolagem no fim.
+    for _ in 0..7 {
+        app.handle_action(Action::Up, &Canvas::new());
+    }
+    app.handle_action(Action::Up, &Canvas::new());
+    assert_eq!(app.cheat_index, 19);
+    assert_eq!(app.cheat_scroll, 8);
+    // Desenho da lista não quebra e marca o overlay como novo.
+    let mut canvas = Canvas::new();
+    assert!(app.draw_overlay(&mut canvas));
+    assert!(!app.draw_overlay(&mut canvas));
 }
 
 #[test]
@@ -829,7 +877,10 @@ fn hardcore_bloqueia_load_cheat_rewind_e_camera_lenta() {
     app.load_state();
     assert!(app.message.contains("bloqueado"), "{}", app.message);
     assert!(!app.menu_open);
-    // Cheat bloqueado.
+    // Cheat bloqueado: nem a lista abre.
+    app.menu_open = true;
+    app.open_cheat_list();
+    assert!(!app.cheat_list_open);
     app.toggle_cheat();
     assert!(app.message.contains("bloqueados"), "{}", app.message);
     assert!(!app.cheats[0].on);

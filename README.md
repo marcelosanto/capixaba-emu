@@ -129,8 +129,9 @@ aparecem no menu.
 **Manual**: para `Jogo.gba`, `Jogo.gb` ou `Jogo.gbc`, coloque
 `Jogo.cheats` na mesma pasta, uma linha por código; o texto após
 # vira o nome exibido. Manual sobrescreve o banco em nome igual.
-No menu, aba Jogo, selecione Cheats, navegue com esquerda/direita e
-use A ou Enter para ativar ou desativar. Os ligados persistem por
+No menu, aba Jogo, aperte A em Cheats pra abrir a lista com todos
+os nomes e a marca nos ligados: cima/baixo escolhe (esquerda/direita
+pula uma página), A ou Enter liga/desliga e B volta. Os ligados persistem por
 jogo em `Jogo.cheats-on`; antes de ligar o primeiro cheat da
 sessão, o save é copiado pra `Jogo.sav.antes-cheat`. Desativar
 interrompe a escrita e não desfaz valores já alterados.

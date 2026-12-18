@@ -1,5 +1,9 @@
 # Novidades do Capixaba Emu
 
+## 0.19.3 — 2026-12-18
+
+- Lista de cheats no menu: na aba Jogo, A em Cheats abre a lista com todos os nomes e marca nos ligados — cima/baixo escolhe com rolagem, A liga/desliga e B volta. Backup do save antes do primeiro cheat, persistência por jogo e bloqueio no modo hardcore continuam valendo.
+
 ## 0.19.2 — 2026-12-18
 
 - Navegador de ROMs interno: abrir sem ROM cai na lista de jogos, com pastas, recentes, favoritos, busca por nome e capa local; pelo menu dá pra trocar de jogo sem sair do emulador.

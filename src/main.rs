@@ -44,9 +44,9 @@ fn main() {
         return;
     }
     #[cfg(feature = "dev-tools")]
-    let usage = "uso: capixaba-emu [play] [rom[.zip|.7z]|pasta] [opções]  (sem ROM abre o navegador)\n       capixaba-emu <info|run|bench|diag|test> <rom[.zip|.7z]> [opções]\n  play: --fullscreen --menu[=video|audio|controles|jogo|sistema] --fit --frames N --screenshot arq.ppm --perf-log arq.csv --frameskip auto|0|1|2\n  test: roda test ROM GB (Blargg/Mooneye) [frames]";
+    let usage = "uso: capixaba-emu [play] [rom[.zip|.7z]|pasta] [opções]  (sem ROM abre o navegador)\n       capixaba-emu <info|run|bench|diag|test> <rom[.zip|.7z]> [opções]\n  play: --fullscreen --menu[=video|audio|controles|jogo|sistema|cheats] --fit --frames N --screenshot arq.ppm --perf-log arq.csv --frameskip auto|0|1|2\n  test: roda test ROM GB (Blargg/Mooneye) [frames]";
     #[cfg(not(feature = "dev-tools"))]
-    let usage = "uso: capixaba-emu [play] [rom[.zip|.7z]|pasta] [opções]  (sem ROM abre o navegador)\n  play: --fullscreen --menu[=video|audio|controles|jogo|sistema] --fit --frames N --screenshot arq.ppm --frameskip auto|0|1|2";
+    let usage = "uso: capixaba-emu [play] [rom[.zip|.7z]|pasta] [opções]  (sem ROM abre o navegador)\n  play: --fullscreen --menu[=video|audio|controles|jogo|sistema|cheats] --fit --frames N --screenshot arq.ppm --frameskip auto|0|1|2";
     // Sem comando, só "play", caminho de pasta ou ROM solta:
     // navegador de ROMs ou jogo direto (task 68).
     let command = args.get(1).map(String::as_str);
@@ -71,6 +71,7 @@ fn main() {
                 "--menu" => opts.start_in_menu = true,
                 other if other.starts_with("--menu=") => {
                     opts.start_in_menu = true;
+                    opts.start_cheat_list = &other["--menu=".len()..] == "cheats";
                     opts.start_tab = match &other["--menu=".len()..] {
                         "video" | "vídeo" => TAB_VIDEO,
                         "audio" | "áudio" => TAB_AUDIO,
