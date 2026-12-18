@@ -1,5 +1,11 @@
 # Novidades do Capixaba Emu
 
+## 0.19.1 — 2026-12-18
+
+- Rewind: segure R3 (ou Backspace no teclado) pra voltar no tempo; intervalo de captura ajustável na aba Controles, anel de estados só em memória (até 24 MiB) e sem tocar no save do jogo.
+- Modo hardcore (aba Jogo): bloqueia carregar savestate, cheats, rewind e câmera lenta; entrar ou sair só reiniciando o jogo, com confirmação. Fica salvo por jogo e vem desligado por padrão.
+- Câmera lenta 0,5× na velocidade (fora do hardcore), e selo de integridade do savestate mais rápido — estados antigos continuam carregando.
+
 ## 0.19.0 — 2026-12-17
 
 - Menu de áudio completo: volume, mudo, mono ou estéreo e latência alvo da fila de som, persistentes por jogo ou no global — latência menor responde mais rápido, maior evita cortes em cena pesada.

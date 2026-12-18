@@ -411,7 +411,7 @@ impl System for Gba {
     }
 
     fn save_state(&self) -> Vec<u8> {
-        let mut out = Vec::new();
+        let mut out = Vec::with_capacity(0x8_0000);
         out.extend_from_slice(b"CAPGBA03");
         for r in self.cpu.regs {
             out.extend_from_slice(&r.to_le_bytes());

@@ -12,7 +12,9 @@
 //! - Jogo: D-pad/analógico, A/B/X/Y (X/Y = A/B turbo simples: mapeiam
 //!   pra A/B), L/R, Select, Start
 //! - Teclado: setas, X=A, Z=B, Q/W=L/R, Enter=Start, Shift=Select,
-//!   Tab segurado = fast-forward, F5/F8 = salvar/carregar estado
+//!   Tab segurado = fast-forward, F5/F8 = salvar/carregar estado,
+//!   Backspace ou R3 segurado = rewind (task 85; bloqueado no
+//!   modo hardcore, task 84)
 //! - No menu (abas Vídeo/Áudio/Controles/Jogo/Sistema): cima/baixo
 //!   navega, esquerda/direita ajusta, L/R (ou Q/W) troca de aba,
 //!   A/Enter confirma, B/Esc volta. Ajustes persistem por jogo
@@ -704,6 +706,9 @@ struct OverlayKey {
     cheat_index: usize,
     cheats_on: Vec<bool>,
     confirm_restore: bool,
+    hardcore: bool,
+    confirm_hardcore: bool,
+    rewinding: bool,
     fps_bits: u64,
     message: String,
     message_visible: bool,
@@ -716,19 +721,40 @@ pub const TAB_JOGO: usize = 3;
 pub const TAB_SISTEMA: usize = 4;
 const TABS: [&str; 5] = ["VÍDEO", "ÁUDIO", "CONTROLES", "JOGO", "SISTEMA"];
 /// Linhas por aba (ver menu_row).
-const TAB_ROWS: [usize; 5] = [11, 4, 4, 10, 4];
+const TAB_ROWS: [usize; 5] = [11, 4, 7, 11, 4];
 // Vídeo: Escala, Posição vertical, Suavização, Filtro LCD, Scanlines,
 // Correção de cor, Saturação, Brilho, Contraste, Gamma, Paleta GB
 // Áudio: Som, Volume, Canais, Latência alvo
-// Controles: informações (remapeamento é a task 67)
+// Controles: informações, Rewind ligado/intervalo (task 85;
+// remapeamento é a task 67)
 // Jogo: Continuar, Salvar estado, Carregar estado, Slot, Velocidade,
-// Frameskip, Cheats, Tirar foto, Reiniciar jogo, Restaurar backup
+// Frameskip, Cheats, Tirar foto, Reiniciar jogo, Modo hardcore
+// (task 84), Restaurar backup
 // Sistema: Salvar ajustes em, Mostrar FPS, Restaurar padrões, Sair
+
+/// Teto de RAM do anel de rewind (task 85): estado GBA ~400 KB,
+/// então ~60 capturas; GB/GBC bem mais, limitado também em nº.
+const REWIND_MAX_BYTES: usize = 24 * 1024 * 1024;
+const REWIND_MAX_STATES: usize = 240;
 
 struct App {
     battery: Option<Battery>,
     save_rx: Option<std::sync::mpsc::Receiver<(Battery, std::io::Result<()>)>>,
     confirm_restore: bool,
+    /// Modo hardcore ativo nesta sessão (task 84). Só muda com
+    /// reset confirmado no menu; `settings.hardcore` é o desejo
+    /// persistido por jogo.
+    hardcore: bool,
+    confirm_hardcore: bool,
+    /// Anel de estados do rewind (task 85), só em memória.
+    rewind_ring: std::collections::VecDeque<Vec<u8>>,
+    rewind_bytes: usize,
+    rewind_since: u32,
+    kb_rewind: bool,
+    pad_rewind: bool,
+    rewind_pop_wait: u32,
+    /// Alterna quadro sim/não na câmera lenta 0,5×.
+    slow_toggle: bool,
     cheats: Vec<CheatEntry>,
     cheat_index: usize,
     /// Backup pré-cheat já feito nesta sessão (task 70).
@@ -791,6 +817,10 @@ impl App {
         if opts.frameskip_set {
             settings.frameskip = opts.frameskip;
         }
+        let hardcore = settings.hardcore;
+        if hardcore && settings.speed == 0 {
+            settings.speed = 1; // câmera lenta é bloqueada (task 84)
+        }
         let lut = settings.color_active().then(|| ColorLut::build(&settings));
         // Cheats (task 70): banco por código/CRC/nome + manual
         // `.cheats` ao lado da ROM, que sobrescreve o banco em
@@ -838,10 +868,19 @@ impl App {
         for entry in &mut cheats {
             entry.on = enabled.iter().any(|n| n == &entry.name);
         }
-        Ok(Self {
+        let mut app = Self {
             battery: Some(battery),
             save_rx: None,
             confirm_restore: false,
+            hardcore,
+            confirm_hardcore: false,
+            rewind_ring: std::collections::VecDeque::new(),
+            rewind_bytes: 0,
+            rewind_since: 0,
+            kb_rewind: false,
+            pad_rewind: false,
+            rewind_pop_wait: 0,
+            slow_toggle: false,
             cheats,
             cheat_index: 0,
             cheat_backup_done: false,
@@ -872,7 +911,13 @@ impl App {
             fps_count: 0,
             fps_since: Instant::now(),
             frames: 0,
-        })
+        };
+        // Primeira captura: dá pra voltar até a abertura do jogo.
+        app.rewind_push();
+        if app.hardcore {
+            app.say("Modo hardcore: sem load, cheats, rewind ou câmera lenta");
+        }
+        Ok(app)
     }
 
     fn say(&mut self, msg: impl Into<String>) {
@@ -938,7 +983,124 @@ impl App {
         self.save_rx = Some(rx);
     }
 
+    // ---------- Rewind (task 85) e hardcore (task 84) ----------
+
+    fn rewind_held(&self) -> bool {
+        (self.kb_rewind || self.pad_rewind) && !self.menu_open
+    }
+
+    fn rewind_clear(&mut self) {
+        self.rewind_ring.clear();
+        self.rewind_bytes = 0;
+        self.rewind_since = 0;
+        self.rewind_pop_wait = 0;
+    }
+
+    /// Captura o estado atual no anel (respeita teto de RAM).
+    /// Desligado/hardcore = custo zero.
+    fn rewind_push(&mut self) {
+        if !self.settings.rewind || self.hardcore {
+            return;
+        }
+        let state = self.sys.save_state();
+        self.rewind_bytes += state.len();
+        self.rewind_ring.push_back(state);
+        while self.rewind_bytes > REWIND_MAX_BYTES
+            || self.rewind_ring.len() > REWIND_MAX_STATES
+        {
+            match self.rewind_ring.pop_front() {
+                Some(old) => self.rewind_bytes -= old.len(),
+                None => break,
+            }
+        }
+    }
+
+    /// Conta quadros emulados e captura a cada intervalo.
+    fn rewind_tick(&mut self, frames_run: u32) {
+        if !self.settings.rewind || self.hardcore || frames_run == 0 {
+            return;
+        }
+        self.rewind_since += frames_run;
+        if self.rewind_since >= u32::from(self.settings.rewind_interval) {
+            self.rewind_since = 0;
+            self.rewind_push();
+        }
+    }
+
+    /// Volta um passo do anel. A bateria atual é preservada (o
+    /// rewind não toca no .sav, igual ao load de slot). Roda um
+    /// quadro pra redesenhar a imagem do estado restaurado.
+    fn rewind_pop(&mut self) -> bool {
+        if self.hardcore || !self.settings.rewind {
+            return false;
+        }
+        let Some(state) = self.rewind_ring.pop_back() else {
+            self.say("Rewind: sem estados guardados");
+            return false;
+        };
+        self.rewind_bytes -= state.len();
+        let battery = self.battery.as_ref().map(|b| b.has_current_save()).unwrap_or(false)
+            .then(|| self.sys.save_ram().to_vec());
+        if !self.sys.load_state(&state) {
+            self.say("Rewind: estado inválido descartado");
+            return false;
+        }
+        if let Some(bytes) = battery {
+            self.sys.load_save_ram(&bytes);
+        }
+        self.sys.set_input(Input::default());
+        self.sys.run_frame();
+        self.sys.discard_audio();
+        self.resync = true;
+        self.say("Voltando no tempo… solte pra continuar");
+        true
+    }
+
+    /// Entrar/sair do hardcore só com reset (task 84), em duas
+    /// confirmações. Persiste sempre no config por jogo.
+    fn toggle_hardcore(&mut self) {
+        if !self.confirm_hardcore {
+            self.confirm_hardcore = true;
+            self.say(if self.hardcore {
+                "A confirma sair do hardcore e reiniciar"
+            } else {
+                "A confirma hardcore (sem load/cheat/rewind) e reinicia"
+            });
+            return;
+        }
+        self.confirm_hardcore = false;
+        if !self.save_battery() {
+            return;
+        }
+        let target = !self.hardcore;
+        self.settings.hardcore = target;
+        if let Err(e) = config::save_hardcore(&self.rom_path, target) {
+            eprintln!("Ajustes: {e}");
+            self.say("Erro ao gravar ajustes");
+            return;
+        }
+        self.hardcore = target;
+        if target {
+            self.rewind_clear();
+            if self.settings.speed == 0 {
+                self.settings.speed = 1;
+            }
+        }
+        let bytes = self.sys.save_ram().to_vec();
+        self.restart_with(&bytes);
+        self.say(if target {
+            "Modo hardcore ligado — jogo reiniciado"
+        } else {
+            "Modo hardcore desligado — jogo reiniciado"
+        });
+    }
+
     fn apply_cheats(&mut self) {
+        if self.hardcore {
+            // Hardcore: nenhum cheat roda, mesmo os ligados de antes.
+            self.sys.configure_cheats(&[]);
+            return;
+        }
         let active: Vec<&str> = self.cheats.iter().filter(|c| c.on)
             .flat_map(|c| c.codes.iter().map(String::as_str)).collect();
         self.sys.configure_cheats(&active);
@@ -951,6 +1113,10 @@ impl App {
     /// sobrescreve: ela é o ponto de retorno desta sessão).
     /// Persiste os nomes ligados por jogo.
     fn toggle_cheat(&mut self) {
+        if self.hardcore {
+            self.say("Hardcore: cheats bloqueados");
+            return;
+        }
         let Some(entry) = self.cheats.get(self.cheat_index) else {
             self.say("Sem cheats pra este jogo");
             return;
@@ -983,6 +1149,10 @@ impl App {
     }
 
     fn restore_backup(&mut self) {
+        if self.hardcore {
+            self.say("Hardcore: restaurar backup bloqueado");
+            return;
+        }
         if !self.confirm_restore {
             if !self.save_battery() { return; }
             self.confirm_restore = true;
@@ -1013,6 +1183,10 @@ impl App {
     }
 
     fn load_state(&mut self) {
+        if self.hardcore {
+            self.say("Hardcore: carregar estado bloqueado");
+            return;
+        }
         if !self.save_battery() { return; }
         let battery = self.battery.as_ref().map(|b| b.has_current_save()).unwrap_or(false).then(|| self.sys.save_ram().to_vec());
         let path = self.state_path();
@@ -1021,6 +1195,8 @@ impl App {
                 // Restaurar CPU e periféricos sem reverter a bateria da sessão.
                 if let Some(bytes) = battery { self.sys.load_save_ram(&bytes); }
                 self.resync = true;
+                self.rewind_clear();
+                self.rewind_push();
                 self.say(format!("Estado {} carregado", self.settings.slot));
                 self.menu_open = false;
             }
@@ -1050,6 +1226,9 @@ impl App {
         self.sys.load_save_ram(battery);
         self.apply_cheats();
         self.menu_open = false;
+        // Reset/troca de ponto: o anel antigo não atravessa.
+        self.rewind_clear();
+        self.rewind_push();
     }
 
     fn reset(&mut self) {
@@ -1101,15 +1280,28 @@ impl App {
                 format!("{} ms", s.audio_latency_ms)),
             (TAB_CONTROLES, 0) => ("Menu: L3, Select+X ou Esc".into(), String::new()),
             (TAB_CONTROLES, 1) => ("Abas: L/R ou Q/W".into(), String::new()),
-            (TAB_CONTROLES, 2) => ("Turbo: X/Y viram A/B".into(), String::new()),
+            (TAB_CONTROLES, 2) => ("Rewind: segurar R3 ou Backspace".into(), String::new()),
+            (TAB_CONTROLES, 3) => ("Turbo: X/Y viram A/B".into(), String::new()),
+            (TAB_CONTROLES, 4) => ("Rewind".into(), match (self.hardcore, s.rewind) {
+                (true, _) => "Bloqueado (hardcore)".into(),
+                (false, true) => "Ligado".into(),
+                (false, false) => "Desligado".into(),
+            }),
+            (TAB_CONTROLES, 5) => ("Intervalo do rewind".into(),
+                format!("{} quadros", s.rewind_interval)),
             (TAB_CONTROLES, _) => ("Teclado: setas, X, Z, Q/W, Enter".into(), String::new()),
             (TAB_JOGO, 0) => ("Continuar".into(), String::new()),
             (TAB_JOGO, 1) => ("Salvar estado".into(), String::new()),
             (TAB_JOGO, 2) => ("Carregar estado".into(), String::new()),
             (TAB_JOGO, 3) => ("Slot".into(), format!("{}", s.slot)),
-            (TAB_JOGO, 4) => ("Velocidade".into(), format!("{}×", s.speed)),
+            (TAB_JOGO, 4) => ("Velocidade".into(), match s.speed {
+                0 => "0,5× (câmera lenta)".into(),
+                n => format!("{n}×"),
+            }),
             (TAB_JOGO, 5) => ("Frameskip".into(), s.frameskip.label().into()),
-            (TAB_JOGO, 6) => ("Cheats".into(), match self.cheats.get(self.cheat_index) {
+            (TAB_JOGO, 6) => ("Cheats".into(), if self.hardcore {
+                "Bloqueado (hardcore)".into()
+            } else { match self.cheats.get(self.cheat_index) {
                 Some(entry) => format!(
                     "{}/{} • {}",
                     self.cheat_index + 1,
@@ -1117,9 +1309,11 @@ impl App {
                     if entry.on { "Ligado" } else { "Desligado" }
                 ),
                 None => "Sem códigos".into(),
-            }),
+            } }),
             (TAB_JOGO, 7) => ("Tirar foto".into(), String::new()),
             (TAB_JOGO, 8) => ("Reiniciar jogo".into(), String::new()),
+            (TAB_JOGO, 9) => ("Modo hardcore".into(),
+                if self.hardcore { "Ligado".into() } else { "Desligado".into() }),
             (TAB_JOGO, _) => ("Restaurar backup".into(), String::new()),
             (TAB_SISTEMA, 0) => ("Salvar ajustes em".into(), match self.scope {
                 Scope::PorJogo => "Por jogo".into(),
@@ -1137,11 +1331,23 @@ impl App {
     fn persist_settings(&mut self) {
         let result = match self.scope {
             Scope::PorJogo => config::save(&config::per_game_path(&self.rom_path), &self.settings),
-            Scope::Global => config::save(&self.global_cfg, &self.settings).and_then(|()| {
+            Scope::Global => {
+                // Hardcore nunca vai pro global (task 84).
+                let mut global = self.settings.clone();
+                global.hardcore = false;
+                config::save(&self.global_cfg, &global)
+            }.and_then(|()| {
                 match std::fs::remove_file(config::per_game_path(&self.rom_path)) {
                     Ok(()) => Ok(()),
                     Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
                     Err(e) => Err(e),
+                }
+            }).and_then(|()| {
+                // Apagar o por-jogo não pode levar o hardcore junto.
+                if self.settings.hardcore {
+                    config::save_hardcore(&self.rom_path, true)
+                } else {
+                    Ok(())
                 }
             }),
         };
@@ -1190,9 +1396,18 @@ impl App {
                 s.slot = ((s.slot as i32 - 1 + dir).rem_euclid(4) + 1) as u8;
             }
             (TAB_JOGO, 4) => {
-                let speeds = [1u32, 2, 4];
+                // Câmera lenta (0) fora do hardcore (task 84).
+                let speeds: &[u32] = if self.hardcore { &[1, 2, 4] } else { &[0, 1, 2, 4] };
                 let i = speeds.iter().position(|&v| v == s.speed).unwrap_or(0) as i32;
-                s.speed = speeds[(i + dir).rem_euclid(3) as usize];
+                s.speed = speeds[(i + dir).rem_euclid(speeds.len() as i32) as usize];
+            }
+            (TAB_CONTROLES, 4) => {
+                s.rewind = !s.rewind;
+            }
+            (TAB_CONTROLES, 5) => {
+                let all = [15u16, 30, 60, 120];
+                let i = all.iter().position(|&v| v == s.rewind_interval).unwrap_or(1) as i32;
+                s.rewind_interval = all[(i + dir).rem_euclid(4) as usize];
             }
             (TAB_JOGO, 5) => s.frameskip = s.frameskip.cycle(dir),
             (TAB_JOGO, 6) if !self.cheats.is_empty() => {
@@ -1211,6 +1426,9 @@ impl App {
             _ => changed = false,
         }
         if changed {
+            if !self.settings.rewind {
+                self.rewind_clear();
+            }
             self.refresh_lut();
             self.persist_settings();
         }
@@ -1228,9 +1446,17 @@ impl App {
                 self.screenshot()
             }
             (TAB_JOGO, 8) => self.reset(),
-            (TAB_JOGO, 9) => self.restore_backup(),
+            (TAB_JOGO, 9) => self.toggle_hardcore(),
+            (TAB_JOGO, 10) => self.restore_backup(),
             (TAB_SISTEMA, 2) => {
+                let hardcore = self.settings.hardcore;
                 self.settings = Settings::default();
+                // Padrões não desligam o hardcore sem reset (task 84).
+                self.settings.hardcore = hardcore;
+                if self.hardcore && self.settings.speed == 0 {
+                    self.settings.speed = 1;
+                }
+                self.rewind_clear();
                 self.refresh_lut();
                 self.persist_settings();
                 self.say("Ajustes restaurados");
@@ -1246,6 +1472,7 @@ impl App {
     /// preso; o fechamento do ponteiro é do Sdl::close_controller.
     fn controller_removed(&mut self) {
         self.pad = Input::default();
+        self.pad_rewind = false;
         self.axis_x = 0;
         self.axis_y = 0;
     }
@@ -1334,6 +1561,9 @@ impl App {
             cheat_index: self.cheat_index,
             cheats_on: self.cheats.iter().map(|c| c.on).collect(),
             confirm_restore: self.confirm_restore,
+            hardcore: self.hardcore,
+            confirm_hardcore: self.confirm_hardcore,
+            rewinding: self.rewind_held(),
             fps_bits: self.fps_value.to_bits(),
             message: self.message.clone(),
             message_visible: self.message_frames > 0,
@@ -1437,7 +1667,11 @@ impl App {
                 Scope::PorJogo => "por jogo",
                 Scope::Global => "global",
             };
-            let subtitle = format!("Configurações  •  {scope}  •  {}", self.game_title);
+            let subtitle = format!(
+                "Configurações  •  {scope}{}  •  {}",
+                if self.hardcore { "  •  HARDCORE" } else { "" },
+                self.game_title
+            );
             let subtitle: String = subtitle.chars().take(44).collect();
             canvas.text_centered_h(y + 50, 16, 0x9AD1C8, &subtitle);
             // Abas
@@ -1476,7 +1710,11 @@ impl App {
                     canvas.text_h(x + w - 48, iy, 19, 0x7FA8A0, "›");
                 }
             }
-            let help = if self.tab == TAB_JOGO && self.selected[TAB_JOGO] == 6 {
+            let help = if self.tab == TAB_JOGO && self.selected[TAB_JOGO] == 9 {
+                "A confirma: entra/sai só reiniciando o jogo"
+            } else if self.tab == TAB_CONTROLES && self.selected[TAB_CONTROLES] >= 4 {
+                "Segure R3 ou Backspace no jogo pra voltar no tempo"
+            } else if self.tab == TAB_JOGO && self.selected[TAB_JOGO] == 6 {
                 self.cheats
                     .get(self.cheat_index)
                     .map(|c| c.name.as_str())
@@ -1516,6 +1754,9 @@ impl App {
             if self.confirm_restore && (!matches!(action,Action::Confirm) || self.message_frames == 0) {
                 self.confirm_restore = false;
                 self.message_frames = 0;
+            }
+            if self.confirm_hardcore && !matches!(action, Action::Confirm) {
+                self.confirm_hardcore = false;
             }
             let rows = TAB_ROWS[self.tab];
             match action {
@@ -1561,6 +1802,16 @@ impl App {
             13 => self.kb.start = down,          // Enter
             1073742049 | 1073742053 => self.kb.select = down, // Shift
             9 => self.fast_forward = down,       // Tab
+            8 => {                               // Backspace = rewind
+                if down && !self.kb_rewind && !self.menu_open {
+                    if self.hardcore {
+                        self.say("Hardcore: rewind bloqueado");
+                    } else if !self.settings.rewind {
+                        self.say("Rewind desligado (aba Controles)");
+                    }
+                }
+                self.kb_rewind = down;
+            }
             _ => {}
         }
         if !down || repeat {
@@ -1605,6 +1856,16 @@ impl App {
             12 => self.pad.down = down,
             13 => self.pad.left = down,
             14 => self.pad.right = down,
+            8 => {                               // R3 = rewind
+                if down && !self.pad_rewind && !self.menu_open {
+                    if self.hardcore {
+                        self.say("Hardcore: rewind bloqueado");
+                    } else if !self.settings.rewind {
+                        self.say("Rewind desligado (aba Controles)");
+                    }
+                }
+                self.pad_rewind = down;
+            }
             _ => {}
         }
         if !down {
@@ -1748,10 +2009,24 @@ pub fn play(rom: Arc<[u8]>, kind: Kind, rom_path: PathBuf, opts: PlayOptions) ->
             skip_streak = 0;
             fixed_counter = 0;
         }
+        let rewinding = !app.menu_open && app.rewind_held()
+            && app.settings.rewind && !app.hardcore;
         let logging = perf_file.is_some();
         // Sem perf-log, nenhum relógio por quadro além do pacing (52).
         let work_start = (logging || app.settings.frameskip == Frameskip::Auto).then(Instant::now);
-        if !app.menu_open {
+        if rewinding {
+            // Rewind (task 85): um passo do anel a cada 6
+            // apresentações (~5× pra trás com intervalo de 30).
+            if app.rewind_pop_wait == 0 {
+                app.rewind_pop();
+                app.rewind_pop_wait = 5;
+            } else {
+                app.rewind_pop_wait -= 1;
+            }
+            app.sys.discard_audio();
+            perf_audio_ms = 0.0;
+        } else if !app.menu_open {
+            app.rewind_pop_wait = 0;
             app.sys.set_input(app.current_input());
             if logging {
                 playing += 1;
@@ -1760,7 +2035,14 @@ pub fn play(rom: Arc<[u8]>, kind: Kind, rom_path: PathBuf, opts: PlayOptions) ->
                     profile.reset();
                 }
             }
-            let steps = app.settings.speed * if app.fast_forward { 4 } else { 1 };
+            // Câmera lenta 0,5×: um quadro emulado a cada duas
+            // apresentações (bloqueada no hardcore, task 84).
+            let steps = if app.settings.speed == 0 {
+                app.slow_toggle = !app.slow_toggle;
+                u32::from(app.slow_toggle)
+            } else {
+                app.settings.speed * if app.fast_forward { 4 } else { 1 }
+            };
             for step_i in 0..steps {
                 // Frameskip: só o último passo do quadro pode desenhar;
                 // auto pula quando atrasado/estourado (máx. 2 seguidos).
@@ -1790,6 +2072,7 @@ pub fn play(rom: Arc<[u8]>, kind: Kind, rom_path: PathBuf, opts: PlayOptions) ->
                 }
                 app.sys.run_frame_skip_render(skip);
             }
+            app.rewind_tick(steps);
             let audio_start = logging.then(Instant::now);
             if let (Some(t), Some(ws)) = (audio_start, work_start) {
                 let core_ms = t.duration_since(ws).as_secs_f64() * 1000.0;
@@ -1838,9 +2121,18 @@ pub fn play(rom: Arc<[u8]>, kind: Kind, rom_path: PathBuf, opts: PlayOptions) ->
             sdl.mono = app.settings.mono;
             sdl.audio_latency_ms = app.settings.audio_latency_ms;
             let audio = app.sys.take_audio();
-            // Em fast-forward/velocidade alta, descarta (sem pitch maluco)
-            if app.settings.sound_on && app.settings.speed == 1 && !app.fast_forward {
-                let (fila_ms, underrun) = sdl.queue_audio(&audio);
+            // Em fast-forward/velocidade alta, descarta (sem pitch maluco);
+            // na câmera lenta estica duplicando cada par estéreo.
+            if app.settings.sound_on && app.settings.speed <= 1 && !app.fast_forward {
+                let stretched: Vec<i16> = if app.settings.speed == 0 {
+                    audio.chunks_exact(2)
+                        .flat_map(|pair| [pair[0], pair[1], pair[0], pair[1]])
+                        .collect()
+                } else {
+                    Vec::new()
+                };
+                let samples: &[i16] = if app.settings.speed == 0 { &stretched } else { &audio };
+                let (fila_ms, underrun) = sdl.queue_audio(samples);
                 perf_audio_ms = fila_ms;
                 if underrun && app.frames > 60 {
                     perf_underruns += 1;

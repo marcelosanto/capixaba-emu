@@ -769,3 +769,188 @@ fn menu_audio_ajusta_e_persiste() {
     assert!(reopened.settings.mono);
     assert_eq!(reopened.settings.audio_latency_ms, 60);
 }
+
+#[test]
+fn rewind_anel_captura_volta_e_preserva_bateria() {
+    let f = Fixture::new();
+    let mut app = f.app(Kind::Gba);
+    // Captura inicial da abertura já está no anel.
+    assert_eq!(app.rewind_ring.len(), 1);
+    let n = app.sys.save_ram().len();
+    app.sys.load_save_ram(&vec![1; n]);
+    app.rewind_push();
+    app.sys.load_save_ram(&vec![2; n]);
+    assert!(app.save_battery());
+    // Voltar não reverte a bateria atual nem toca no .sav.
+    assert!(app.rewind_pop());
+    assert_eq!(app.sys.save_ram(), vec![2; n]);
+    assert_eq!(fs::read(f.0.with_extension("sav")).unwrap(), vec![2; n]);
+    // Intervalo: só captura quando acumula o bastante.
+    let before = app.rewind_ring.len();
+    app.rewind_tick(29);
+    assert_eq!(app.rewind_ring.len(), before);
+    app.rewind_tick(1);
+    assert_eq!(app.rewind_ring.len(), before + 1);
+    // Teto de RAM: empurrar muito não passa de 24 MiB.
+    for _ in 0..80 {
+        app.rewind_push();
+    }
+    assert!(app.rewind_bytes <= REWIND_MAX_BYTES);
+    assert!(app.rewind_ring.len() <= REWIND_MAX_STATES);
+    // Reset limpa o anel antigo (sobra só a captura do boot).
+    app.reset();
+    assert_eq!(app.rewind_ring.len(), 1);
+    // Desligado: não captura nem volta.
+    app.settings.rewind = false;
+    app.rewind_clear();
+    app.rewind_tick(120);
+    assert!(app.rewind_ring.is_empty());
+    assert!(!app.rewind_pop());
+}
+
+#[test]
+fn hardcore_bloqueia_load_cheat_rewind_e_camera_lenta() {
+    let f = Fixture::new();
+    fs::write(f.0.with_extension("cheats"), "02000018 0000270F # teste\n").unwrap();
+    fs::write(
+        config::per_game_path(&f.0),
+        "hardcore=sim\nvelocidade=0\nrewind=sim\n",
+    )
+    .unwrap();
+    let mut app = f.app(Kind::Gba);
+    assert!(app.hardcore);
+    assert_eq!(app.settings.speed, 1); // câmera lenta forçada pra 1x
+    assert!(app.rewind_ring.is_empty()); // anel nem nasce
+    app.rewind_tick(120);
+    assert!(app.rewind_ring.is_empty());
+    assert!(!app.rewind_pop());
+    // Load de slot bloqueado mesmo com estado válido no disco.
+    fs::write(app.state_path(), app.sys.save_state()).unwrap();
+    app.load_state();
+    assert!(app.message.contains("bloqueado"), "{}", app.message);
+    assert!(!app.menu_open);
+    // Cheat bloqueado.
+    app.toggle_cheat();
+    assert!(app.message.contains("bloqueados"), "{}", app.message);
+    assert!(!app.cheats[0].on);
+    // Restaurar backup bloqueado.
+    app.restore_backup();
+    assert!(app.message.contains("bloqueado"), "{}", app.message);
+    // Velocidade nunca cai pra câmera lenta no hardcore.
+    app.tab = TAB_JOGO;
+    app.selected[TAB_JOGO] = 4;
+    for _ in 0..6 {
+        app.menu_adjust(-1);
+        assert!(app.settings.speed >= 1);
+    }
+    // Menu mostra as travas.
+    assert_eq!(app.menu_row(TAB_JOGO, 9).1, "Ligado");
+    assert!(app.menu_row(TAB_JOGO, 6).1.contains("Bloqueado"));
+    assert!(app.menu_row(TAB_CONTROLES, 4).1.contains("Bloqueado"));
+}
+
+#[test]
+fn hardcore_so_muda_com_reset_confirmado_e_persiste_por_jogo() {
+    let f = Fixture::new();
+    // Global com hardcore=sim NÃO liga pra biblioteca inteira.
+    let global = f.0.parent().unwrap().join("capixaba-emu.cfg");
+    fs::write(&global, "hardcore=sim\n").unwrap();
+    let mut app = f.app(Kind::Gba);
+    assert!(!app.hardcore);
+    app.menu_open = true;
+    // Primeira confirmação só pede; segunda entra e reinicia.
+    app.tab = TAB_JOGO;
+    app.selected[TAB_JOGO] = 9; // Modo hardcore
+    app.menu_confirm(&Canvas::new());
+    assert!(!app.hardcore && app.confirm_hardcore);
+    // Navegar cancela a confirmação pendente.
+    app.handle_action(Action::Down, &Canvas::new());
+    assert!(!app.confirm_hardcore && !app.hardcore);
+    app.selected[TAB_JOGO] = 9;
+    app.menu_confirm(&Canvas::new());
+    app.menu_confirm(&Canvas::new());
+    assert!(app.hardcore && app.settings.hardcore);
+    assert!(app.rewind_ring.is_empty());
+    assert!(!app.menu_open); // reset fecha o menu
+    // Persistiu por jogo (só a linha) e reabre em hardcore.
+    let per_game = fs::read_to_string(config::per_game_path(&f.0)).unwrap();
+    assert!(per_game.contains("hardcore=sim"), "{per_game}");
+    assert!(f.app(Kind::Gba).hardcore);
+    // Salvar ajustes no global não apaga o hardcore do jogo.
+    app.scope = Scope::Global;
+    app.tab = TAB_VIDEO;
+    app.selected[TAB_VIDEO] = 3;
+    app.menu_adjust(1);
+    assert!(fs::read_to_string(&global).unwrap().contains("hardcore=nao"));
+    assert!(f.app(Kind::Gba).hardcore);
+    // Sair também exige confirmação + reset.
+    app.menu_open = true;
+    app.tab = TAB_JOGO;
+    app.selected[TAB_JOGO] = 9;
+    app.menu_confirm(&Canvas::new());
+    assert!(app.hardcore);
+    app.menu_confirm(&Canvas::new());
+    assert!(!app.hardcore);
+    assert!(!f.app(Kind::Gba).hardcore);
+    assert_eq!(app.rewind_ring.len(), 1); // captura do boot de volta
+}
+
+#[test]
+fn config_rewind_hardcore_e_camera_lenta() {
+    let mut s = Settings::default();
+    assert!(s.rewind && s.rewind_interval == 30 && !s.hardcore);
+    s.apply_text("rewind=nao\nrewind_intervalo=999\nhardcore=sim\nvelocidade=0\n");
+    assert!(!s.rewind && s.rewind_interval == 120 && s.hardcore && s.speed == 0);
+    let mut back = Settings::default();
+    back.apply_text(&s.to_text());
+    assert_eq!(back, s);
+}
+
+#[test]
+#[ignore = "bench manual: cargo test --release -- --ignored bench_rewind --nocapture"]
+fn bench_rewind() {
+    // Custo de capturar (serializar+selar) e de voltar, por sistema.
+    for kind in [Kind::Gb, Kind::Gbc, Kind::Gba] {
+        let f = Fixture::new();
+        let mut app = f.app(kind);
+        for _ in 0..60 {
+            app.sys.run_frame();
+        }
+        let state_len = app.sys.save_state().len();
+        let t = std::time::Instant::now();
+        for _ in 0..200 {
+            app.rewind_push();
+        }
+        let push_ms = t.elapsed().as_secs_f64() * 1000.0 / 200.0;
+        let t = std::time::Instant::now();
+        let mut pops = 0;
+        while app.rewind_pop() {
+            pops += 1;
+        }
+        let pop_ms = t.elapsed().as_secs_f64() * 1000.0 / pops.max(1) as f64;
+        println!(
+            "{kind:?}: estado {state_len} B, captura {push_ms:.3} ms \
+             (amortizado {:.4} ms/quadro no intervalo 30), voltar {pop_ms:.3} ms, \
+             anel {} estados / {} KiB",
+            push_ms / 30.0,
+            pops,
+            app.rewind_bytes / 1024
+        );
+    }
+}
+
+#[test]
+fn selo_antigo_de_savestate_continua_aceito() {
+    // Estados até a 0.19.0 selavam com FNV byte a byte; a leitura
+    // aceita os dois selos (o novo é por palavra, pro rewind).
+    let f = Fixture::new();
+    let mut app = f.app(Kind::Gba);
+    let mut state = app.sys.save_state();
+    let n = state.len() - 8;
+    let legacy = crate::fingerprint(&state[..n]);
+    state[n..].copy_from_slice(&legacy.to_le_bytes());
+    assert!(app.sys.load_state(&state));
+    // Selo adulterado continua recusado.
+    state[n] ^= 1;
+    assert!(!app.sys.load_state(&state));
+}

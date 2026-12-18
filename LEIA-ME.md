@@ -24,6 +24,9 @@ Saves, estados e cheats ficam ao lado da ROM (ou do .zip/.7z).
 Banco de cheats: pasta `cheats/` nesta pasta (ver cheats/README.md
 pra gerar do libretro-database); cheats ligados persistem por jogo
 e o save ganha backup `.sav.antes-cheat` antes do primeiro cheat.
+Rewind: segure R3 pra voltar no tempo (intervalo na aba
+Controles). Modo hardcore na aba Jogo bloqueia load de savestate,
+cheats, rewind e câmera lenta; entra/sai só reiniciando.
 Menu de pausa: L3, Guide/FN, Select+X, Select+Start ou Esc. Abas
 Vídeo/Áudio/Controles/Jogo/Sistema com L/R; ajustes de vídeo (escala,
 filtro LCD, scanlines, cor), áudio (volume, mono/estéreo, latência

@@ -137,7 +137,14 @@ pub struct Settings {
     pub mono: bool,
     /// Latência alvo da fila SDL em ms (20..=150, task 66).
     pub audio_latency_ms: u16,
+    /// 0 = câmera lenta 0,5×; 1/2/4 = velocidade normal/rápida.
     pub speed: u32,
+    /// Rewind (task 85): anel de estados em memória.
+    pub rewind: bool,
+    /// Intervalo de captura do rewind em quadros (15..=120).
+    pub rewind_interval: u16,
+    /// Modo hardcore (task 84): só vale por jogo, nunca global.
+    pub hardcore: bool,
     pub frameskip: Frameskip,
     pub slot: u8,
     pub show_fps: bool,
@@ -162,6 +169,9 @@ impl Default for Settings {
             mono: false,
             audio_latency_ms: 50,
             speed: 1,
+            rewind: true,
+            rewind_interval: 30,
+            hardcore: false,
             frameskip: Frameskip::Off,
             slot: 1,
             show_fps: true,
@@ -245,12 +255,20 @@ impl Settings {
                 "velocidade" => {
                     if let Some(n) = num(value) {
                         self.speed = match n {
+                            0 => 0,
                             2 => 2,
                             4 => 4,
                             _ => 1,
                         };
                     }
                 }
+                "rewind" => self.rewind = value != "nao",
+                "rewind_intervalo" => {
+                    if let Some(n) = num(value) {
+                        self.rewind_interval = n.clamp(15, 120) as u16;
+                    }
+                }
+                "hardcore" => self.hardcore = value == "sim",
                 "frameskip" => {
                     if let Some(f) = Frameskip::parse(value) {
                         self.frameskip = f;
@@ -287,6 +305,9 @@ impl Settings {
              mono={}\n\
              latencia_audio={}\n\
              velocidade={}\n\
+             rewind={}\n\
+             rewind_intervalo={}\n\
+             hardcore={}\n\
              frameskip={}\n\
              slot={}\n\
              mostrar_fps={}\n",
@@ -309,6 +330,9 @@ impl Settings {
             sim_nao(self.mono),
             self.audio_latency_ms,
             self.speed,
+            sim_nao(self.rewind),
+            self.rewind_interval,
+            sim_nao(self.hardcore),
             match self.frameskip {
                 Frameskip::Off => "0",
                 Frameskip::Auto => "auto",
@@ -374,6 +398,9 @@ pub fn load(rom_path: &Path, global: &Path) -> Settings {
     let mut settings = Settings::default();
     if let Ok(text) = std::fs::read_to_string(global) {
         settings.apply_text(&text);
+        // Hardcore é por jogo (task 84): o global nunca liga sozinho
+        // pra biblioteca inteira.
+        settings.hardcore = false;
     }
     if let Ok(text) = std::fs::read_to_string(per_game_path(rom_path)) {
         settings.apply_text(&text);
@@ -388,4 +415,37 @@ pub fn save(path: &Path, settings: &Settings) -> std::io::Result<()> {
         }
     }
     super::storage::write_atomic(path, settings.to_text().as_bytes())
+}
+
+/// Grava só a linha `hardcore=` no config por jogo, preservando
+/// os demais ajustes que já estiverem lá (task 84). Sem arquivo,
+/// cria um só com essa linha — o resto continua vindo do global.
+pub fn save_hardcore(rom_path: &Path, hardcore: bool) -> std::io::Result<()> {
+    let path = per_game_path(rom_path);
+    let line = if hardcore { "hardcore=sim" } else { "hardcore=nao" };
+    let old = std::fs::read_to_string(&path).unwrap_or_default();
+    let mut out = String::new();
+    let mut replaced = false;
+    for l in old.lines() {
+        if l.trim_start().starts_with("hardcore=") {
+            if !replaced {
+                out.push_str(line);
+                out.push('\n');
+                replaced = true;
+            }
+        } else {
+            out.push_str(l);
+            out.push('\n');
+        }
+    }
+    if !replaced {
+        out.push_str(line);
+        out.push('\n');
+    }
+    if let Some(dir) = path.parent() {
+        if !dir.as_os_str().is_empty() {
+            std::fs::create_dir_all(dir)?;
+        }
+    }
+    super::storage::write_atomic(&path, out.as_bytes())
 }

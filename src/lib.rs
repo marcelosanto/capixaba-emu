@@ -184,15 +184,36 @@ pub(crate) fn fingerprint(bytes: &[u8]) -> u64 {
     })
 }
 
+/// Hash de integridade do selo, por palavra de 8 bytes: o FNV
+/// byte a byte custava ~0,4 ms num estado GBA de 430 KB e o
+/// rewind (task 85) captura a cada 30 quadros. Só detecta
+/// corrupção acidental, como o FNV.
+fn seal_hash(bytes: &[u8]) -> u64 {
+    let mut h = 0xcbf29ce484222325u64;
+    let mut chunks = bytes.chunks_exact(8);
+    for c in &mut chunks {
+        h = (h ^ u64::from_le_bytes(c.try_into().unwrap()))
+            .wrapping_mul(0x100000001b3)
+            .rotate_left(5);
+    }
+    for &b in chunks.remainder() {
+        h = (h ^ u64::from(b)).wrapping_mul(0x100000001b3);
+    }
+    h ^ (bytes.len() as u64).wrapping_mul(0x9e3779b97f4a7c15)
+}
+
 pub(crate) fn seal_state(out: &mut Vec<u8>, rom_fingerprint: u64) {
     out.extend_from_slice(&rom_fingerprint.to_le_bytes());
-    out.extend_from_slice(&fingerprint(out).to_le_bytes());
+    out.extend_from_slice(&seal_hash(out).to_le_bytes());
 }
 
 pub(crate) fn verify_state<'a>(data: &'a [u8], rom_fingerprint: u64, magic: &[u8; 8]) -> Option<&'a [u8]> {
     if !data.starts_with(magic) { return Some(data); } // formatos legados
     let n = data.len().checked_sub(16)?;
-    if data[n+8..] != fingerprint(&data[..n+8]).to_le_bytes()
+    // Aceita o selo novo (por palavra) e o antigo (FNV byte a
+    // byte, até a 0.19.0) pra não quebrar savestates existentes.
+    if (data[n+8..] != seal_hash(&data[..n+8]).to_le_bytes()
+        && data[n+8..] != fingerprint(&data[..n+8]).to_le_bytes())
         || data[n..n+8] != rom_fingerprint.to_le_bytes() {
         return None;
     }

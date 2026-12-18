@@ -32,7 +32,14 @@ com ajustes salvos por jogo ou no global:
   scanlines com intensidade via textura na GPU, correção de cor
   GBA/GBC, saturação, brilho, contraste e gamma por LUT, paleta GB
   verde/cinza. Jogo: continuar, savestate em 4 slots, velocidade
-  1x/2x/4x, frameskip, cheats, foto (PPM), reiniciar, backup.
+  0,5x/1x/2x/4x, frameskip, cheats, foto (PPM), reiniciar, modo
+  hardcore e backup. **Rewind**: segurar R3 (ou Backspace) volta no
+  tempo por um anel de estados em memória (intervalo ajustável na
+  aba Controles, teto de 24 MiB, sem tocar no .sav). **Modo
+  hardcore** (aba Jogo, desligado por padrão, salvo por jogo):
+  bloqueia carregar savestate, cheats, rewind e câmera lenta;
+  entrar/sair só reiniciando o jogo, com confirmação — base pras
+  travas do RetroAchievements quando houver integração.
   **Ajustes persistem** por jogo (`Jogo.gba.cfg` ao lado da ROM) ou no
   global (`capixaba-emu.cfg` ao lado do executável), conforme a aba
   Sistema; os arquivos são texto `chave=valor` editável à mão.
