@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Capixaba Emu
+Comment=Emulador de GB, GBC e GBA em Rust, com menu em PT-BR
+Exec=capixaba-emu %f
+Icon=capixaba-emu
+Terminal=false
+Categories=Game;Emulator;
+MimeType=application/x-gameboy-rom;application/x-gameboy-color-rom;application/x-gba-rom;
+Keywords=emulator;gameboy;gba;gbc;retro;
