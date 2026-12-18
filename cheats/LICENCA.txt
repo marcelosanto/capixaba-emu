@@ -1,0 +1,3 @@
+Banco de cheats convertido dos arquivos .cht do libretro-database (https://github.com/libretro/libretro-database),
+licença Creative Commons Attribution-ShareAlike 4.0 International (CC BY-SA 4.0).
+Conversão: scripts/converter-cheats.py do capixaba-emu (só códigos de escrita direta).
