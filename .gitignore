@@ -32,3 +32,11 @@ AGENTS.md
 /cheats/gba/
 /cheats/gbc/
 /libretro-database/
+
+# Android (task 89): .so geradas, build Gradle e assets de cheats
+/android/app/src/main/jniLibs/
+/android/app/build/
+/android/build/
+/android/.gradle/
+/cheats-assets/
+local.properties

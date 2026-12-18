@@ -25,6 +25,8 @@ mod cheats;
 mod color;
 mod config;
 mod storage;
+mod touch;
+use touch::TouchButton;
 use color::{filter_pixels, ColorLut};
 use config::{ScaleMode, Scope, Settings, Smoothing};
 use cheats::CheatEntry;
@@ -45,6 +47,7 @@ pub const SCREEN_H: usize = 480;
 extern "C" {
     fn SDL_Init(flags: u32) -> c_int;
     fn SDL_Quit();
+    fn SDL_SetHint(name: *const c_char, value: *const c_char) -> c_int;
     fn SDL_GetError() -> *const c_char;
     fn SDL_CreateWindow(
         title: *const c_char, x: c_int, y: c_int, w: c_int, h: c_int, flags: u32,
@@ -67,6 +70,8 @@ extern "C" {
     fn SDL_SetTextureBlendMode(t: *mut c_void, mode: c_int) -> c_int;
     fn SDL_SetTextureScaleMode(t: *mut c_void, mode: c_int) -> c_int;
     fn SDL_PollEvent(event: *mut u8) -> c_int;
+    fn SDL_RenderSetLogicalSize(r: *mut c_void, w: c_int, h: c_int) -> c_int;
+    fn SDL_GetWindowSize(w: *mut c_void, width: *mut c_int, height: *mut c_int);
     fn SDL_NumJoysticks() -> c_int;
     fn SDL_IsGameController(index: c_int) -> c_int;
     fn SDL_GameControllerOpen(index: c_int) -> *mut c_void;
@@ -124,6 +129,53 @@ const EV_CONTROLLER_BUTTONDOWN: u32 = 0x651;
 const EV_CONTROLLER_BUTTONUP: u32 = 0x652;
 const EV_CONTROLLER_DEVICEADDED: u32 = 0x653;
 const EV_CONTROLLER_DEVICEREMOVED: u32 = 0x654;
+// Ciclo de vida (Android, task 89) e touch.
+const EV_APP_TERMINATING: u32 = 0x101;
+const EV_APP_WILLENTERBACKGROUND: u32 = 0x103;
+const EV_APP_DIDENTERBACKGROUND: u32 = 0x104;
+const EV_APP_WILLENTERFOREGROUND: u32 = 0x105;
+const EV_APP_DIDENTERFOREGROUND: u32 = 0x106;
+const EV_FINGERDOWN: u32 = 0x700;
+const EV_FINGERUP: u32 = 0x701;
+const EV_FINGERMOTION: u32 = 0x702;
+const EV_MOUSEMOTION: u32 = 0x400;
+const EV_MOUSEBUTTONDOWN: u32 = 0x401;
+const EV_MOUSEBUTTONUP: u32 = 0x402;
+/// `which` dos eventos de mouse sintetizados a partir de toque;
+/// ignorados pra não duplicar a ação do dedo (hints também
+/// desligam a síntese, isto é cinto e suspensório).
+const SDL_TOUCH_MOUSEID: u32 = 0xFFFF_FFFF;
+/// FingerId reservado pro mouse real (PC --touch, mouse BT).
+const MOUSE_FINGER: i64 = i64::MIN;
+
+/// Extrai (fingerId, x, y normalizados 0..1) de um evento touch SDL.
+/// SDL_TouchFingerEvent: type, timestamp, touchId, fingerId, x, y...
+fn finger_event(event: &[u8; 56]) -> (i64, f32, f32) {
+    let id = i64::from_le_bytes(event[16..24].try_into().unwrap());
+    let x = f32::from_le_bytes(event[24..28].try_into().unwrap());
+    let y = f32::from_le_bytes(event[28..32].try_into().unwrap());
+    (id, x, y)
+}
+
+/// Extrai (x, y em pixels da janela) de evento de mouse real;
+/// None se for mouse sintetizado de toque ou botão != esquerdo.
+/// SDL_MouseButtonEvent/MotionEvent: type, timestamp, windowID,
+/// which, [button/state...], x em 20, y em 24.
+fn mouse_event(event: &[u8; 56], button_event: bool) -> Option<(i32, i32)> {
+    let which = u32::from_le_bytes(event[12..16].try_into().unwrap());
+    if which == SDL_TOUCH_MOUSEID {
+        return None;
+    }
+    if button_event && event[16] != 1 {
+        return None; // só botão esquerdo
+    }
+    if !button_event && event[16] & 1 == 0 {
+        return None; // motion só com esquerdo segurado
+    }
+    let x = i32::from_le_bytes(event[20..24].try_into().unwrap());
+    let y = i32::from_le_bytes(event[24..28].try_into().unwrap());
+    Some((x, y))
+}
 
 fn sdl_error() -> String {
     unsafe {
@@ -232,6 +284,10 @@ struct Sdl {
     renderer: *mut c_void,
     game_texture: *mut c_void,
     overlay_texture: *mut c_void,
+    /// Camada dos botões touch no canvas lógico dinâmico
+    /// (painéis laterais/inferior fora do jogo, task 89).
+    touch_texture: *mut c_void,
+    logical: (i32, i32),
     /// Grade LCD/scanlines (task 60): textura ARGB do tamanho do
     /// destino, recriada só quando destino/intensidade mudam.
     filter_texture: *mut c_void,
@@ -251,6 +307,13 @@ struct Sdl {
 impl Sdl {
     fn new(fullscreen: bool, game_w: usize, game_h: usize) -> Result<Self, String> {
         unsafe {
+            // Toque vira só evento de dedo e mouse só evento de
+            // mouse: sem síntese cruzada duplicando ações.
+            for hint in ["SDL_TOUCH_MOUSE_EVENTS", "SDL_MOUSE_TOUCH_EVENTS"] {
+                let name = CString::new(hint).unwrap();
+                let value = CString::new("0").unwrap();
+                SDL_SetHint(name.as_ptr(), value.as_ptr());
+            }
             if SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_JOYSTICK | SDL_INIT_GAMECONTROLLER) != 0 {
                 return Err(format!("SDL_Init: {}", sdl_error()));
             }
@@ -271,6 +334,9 @@ impl Sdl {
             if renderer.is_null() {
                 return Err(format!("SDL_CreateRenderer: {}", sdl_error()));
             }
+            // Canvas lógico fixo 640x480: no Android (tela maior,
+            // fullscreen) a GPU letterboxa e escala; no R36S é 1:1.
+            SDL_RenderSetLogicalSize(renderer, SCREEN_W as c_int, SCREEN_H as c_int);
             let game_texture = SDL_CreateTexture(
                 renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING,
                 game_w as c_int, game_h as c_int,
@@ -290,6 +356,13 @@ impl Sdl {
                 return Err(format!("SDL_CreateTexture overlay: {}", sdl_error()));
             }
             SDL_SetTextureBlendMode(overlay_texture, 1); // SDL_BLENDMODE_BLEND
+            let touch_texture = SDL_CreateTexture(
+                renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING,
+                SCREEN_W as c_int, SCREEN_H as c_int,
+            );
+            if !touch_texture.is_null() {
+                SDL_SetTextureBlendMode(touch_texture, 1);
+            }
             SDL_ShowCursor(0);
             let spec = AudioSpec {
                 freq: 44_100, format: 0x8010, channels: 2, silence: 0,
@@ -300,7 +373,8 @@ impl Sdl {
                 std::ptr::null(), 0, &spec, std::ptr::null_mut(), 0,
             );
             let mut sdl = Self {
-                window, renderer, game_texture, overlay_texture,
+                window, renderer, game_texture, overlay_texture, touch_texture,
+                logical: (SCREEN_W as i32, SCREEN_H as i32),
                 filter_texture: std::ptr::null_mut(),
                 filter_size: (0, 0),
                 smoothing: Smoothing::Nearest,
@@ -450,6 +524,59 @@ impl Sdl {
         self.game_w = game_w;
     }
 
+    fn window_size(&self) -> (i32, i32) {
+        unsafe {
+            let (mut ww, mut wh) = (SCREEN_W as c_int, SCREEN_H as c_int);
+            SDL_GetWindowSize(self.window, &mut ww, &mut wh);
+            (ww, wh)
+        }
+    }
+
+    /// Converte coordenada normalizada do touch (0..1 da janela)
+    /// pra coordenada lógica 640x480, descontando o letterbox.
+    /// (SDL_RenderGetViewport NÃO serve aqui: com logical size
+    /// ele devolve o viewport em coordenadas lógicas, não em
+    /// pixels — ver touch::window_to_logical.)
+    fn to_logical(&self, nx: f32, ny: f32) -> (i32, i32) {
+        let (ww, wh) = self.window_size();
+        touch::normalized_to_logical_in(nx, ny, ww, wh, self.logical.0, self.logical.1)
+    }
+
+    /// Mouse real: pixels da janela -> canvas lógico dinâmico.
+    fn mouse_to_logical(&self, px: i32, py: i32) -> (i32, i32) {
+        let (ww, wh) = self.window_size();
+        touch::window_to_logical_in(px as f32, py as f32, ww, wh, self.logical.0, self.logical.1)
+    }
+
+    /// Ajusta o tamanho lógico ao aspecto da janela (painéis de
+    /// controle fora do jogo em telas largas/altas). Devolve o
+    /// tamanho lógico vigente; recria a textura touch se mudou.
+    fn sync_logical(&mut self) -> (i32, i32) {
+        let (ww, wh) = self.window_size();
+        let want = touch::logical_size(ww, wh);
+        if want != self.logical {
+            self.logical = want;
+            unsafe {
+                SDL_RenderSetLogicalSize(self.renderer, want.0, want.1);
+                if !self.touch_texture.is_null() {
+                    SDL_DestroyTexture(self.touch_texture);
+                }
+                self.touch_texture = SDL_CreateTexture(
+                    self.renderer, SDL_PIXELFORMAT_ARGB8888,
+                    SDL_TEXTUREACCESS_STREAMING, want.0, want.1,
+                );
+                if !self.touch_texture.is_null() {
+                    SDL_SetTextureBlendMode(self.touch_texture, 1);
+                }
+            }
+        }
+        self.logical
+    }
+
+    fn origin(&self) -> (i32, i32) {
+        touch::origin(self.logical.0, self.logical.1)
+    }
+
     /// Apresenta só o canvas 640x480 (navegador de ROMs, task 68).
     fn present_browser(&self, canvas: &[u32]) {
         unsafe {
@@ -460,9 +587,11 @@ impl Sdl {
                 canvas.as_ptr() as *const c_void, (SCREEN_W * 4) as c_int,
             );
             SDL_RenderClear(self.renderer);
+            let (ox, oy) = self.origin();
+            let dst = SdlRect { x: ox, y: oy, w: SCREEN_W as c_int, h: SCREEN_H as c_int };
             SDL_RenderCopy(
                 self.renderer, self.overlay_texture,
-                std::ptr::null(), std::ptr::null(),
+                std::ptr::null(), &dst as *const SdlRect as *const c_void,
             );
             SDL_RenderPresent(self.renderer);
             SDL_SetTextureBlendMode(self.overlay_texture, 1); // volta pro overlay do jogo
@@ -475,11 +604,15 @@ impl Sdl {
     fn present_frame(
         &self,
         fb: &[u32],
-        dst: SdlRect,
+        dst_in: SdlRect,
         overlay: Option<&[u32]>,
         show_overlay: bool,
         show_filter: bool,
+        touch: Option<&[u32]>,
+        show_touch: bool,
     ) {
+        let (ox, oy) = self.origin();
+        let dst = SdlRect { x: dst_in.x + ox, y: dst_in.y + oy, ..dst_in };
         unsafe {
             SDL_UpdateTexture(
                 self.game_texture, std::ptr::null(),
@@ -503,8 +636,21 @@ impl Sdl {
                 );
             }
             if show_overlay {
+                let od = SdlRect { x: ox, y: oy, w: SCREEN_W as c_int, h: SCREEN_H as c_int };
                 SDL_RenderCopy(
                     self.renderer, self.overlay_texture,
+                    std::ptr::null(), &od as *const SdlRect as *const c_void,
+                );
+            }
+            if show_touch && !self.touch_texture.is_null() {
+                if let Some(px) = touch {
+                    SDL_UpdateTexture(
+                        self.touch_texture, std::ptr::null(),
+                        px.as_ptr() as *const c_void, self.logical.0 * 4,
+                    );
+                }
+                SDL_RenderCopy(
+                    self.renderer, self.touch_texture,
                     std::ptr::null(), std::ptr::null(),
                 );
             }
@@ -520,6 +666,7 @@ impl Drop for Sdl {
             if !self.controller.is_null() { SDL_GameControllerClose(self.controller); }
             if !self.game_texture.is_null() { SDL_DestroyTexture(self.game_texture); }
             if !self.overlay_texture.is_null() { SDL_DestroyTexture(self.overlay_texture); }
+            if !self.touch_texture.is_null() { SDL_DestroyTexture(self.touch_texture); }
             if !self.filter_texture.is_null() { SDL_DestroyTexture(self.filter_texture); }
             if !self.renderer.is_null() { SDL_DestroyRenderer(self.renderer); }
             if !self.window.is_null() { SDL_DestroyWindow(self.window); }
@@ -531,6 +678,8 @@ impl Drop for Sdl {
 // ---------- Canvas / desenho ----------
 struct Canvas {
     px: Vec<u32>,
+    w: usize,
+    h: usize,
     /// Overlay transparente: pixels carregam alfa (ARGB) pra textura
     /// com blend. Canvas de screenshot continua RGB opaco.
     alpha_mode: bool,
@@ -538,7 +687,17 @@ struct Canvas {
 
 impl Canvas {
     fn new() -> Self {
-        Self { px: vec![0x101418; SCREEN_W * SCREEN_H], alpha_mode: false }
+        Self::sized(SCREEN_W, SCREEN_H)
+    }
+    fn sized(w: usize, h: usize) -> Self {
+        Self { px: vec![0x101418; w * h], w, h, alpha_mode: false }
+    }
+    fn resize(&mut self, w: usize, h: usize) {
+        if (self.w, self.h) != (w, h) {
+            self.w = w;
+            self.h = h;
+            self.px = vec![0; w * h];
+        }
     }
     fn fill(&mut self, color: u32) {
         let v = if self.alpha_mode && color != 0 { color | 0xFF00_0000 } else { color };
@@ -548,9 +707,9 @@ impl Canvas {
         // alpha 0..=255 do color sobre o fundo
         let (r, g, b) = ((color >> 16) & 0xFF, (color >> 8) & 0xFF, color & 0xFF);
         let inv = 255 - alpha;
-        for yy in y.max(0)..(y + h).min(SCREEN_H as i32) {
-            for xx in x.max(0)..(x + w).min(SCREEN_W as i32) {
-                let i = yy as usize * SCREEN_W + xx as usize;
+        for yy in y.max(0)..(y + h).min(self.h as i32) {
+            for xx in x.max(0)..(x + w).min(self.w as i32) {
+                let i = yy as usize * self.w + xx as usize;
                 let bg = self.px[i];
                 let mix = |fg: u32, bgc: u32| (fg * alpha + bgc * inv) / 255;
                 let mut v = (mix(r, (bg >> 16) & 0xFF) << 16)
@@ -567,10 +726,10 @@ impl Canvas {
     }
     /// Mistura `color` com alfa 0..=255 num pixel (texto antialiasado).
     fn blend_pixel(&mut self, x: i32, y: i32, color: u32, alpha: u32) {
-        if alpha == 0 || x < 0 || y < 0 || x >= SCREEN_W as i32 || y >= SCREEN_H as i32 {
+        if alpha == 0 || x < 0 || y < 0 || x >= self.w as i32 || y >= self.h as i32 {
             return;
         }
-        let i = y as usize * SCREEN_W + x as usize;
+        let i = y as usize * self.w + x as usize;
         let bg = self.px[i];
         let inv = 255 - alpha;
         let mix = |fg: u32, bgc: u32| (fg * alpha + bgc * inv) / 255;
@@ -586,6 +745,8 @@ impl Canvas {
     /// Retângulo de cantos arredondados (painel/pílula do menu),
     /// com preenchimento translúcido opcional e borda.
     fn rounded(&mut self, x: i32, y: i32, w: i32, h: i32, r: i32, fill: Option<(u32, u32)>, border: Option<u32>) {
+        // Raio maior que metade do lado quebra o clamp dos cantos.
+        let r = r.clamp(0, (w.min(h) - 1).max(0) / 2);
         for yy in y..y + h {
             for xx in x..x + w {
                 // Distância ao retângulo interno (centros dos cantos).
@@ -678,7 +839,7 @@ impl Canvas {
     }
     fn text_centered_h(&mut self, y: i32, height: usize, color: u32, text: &str) {
         let w = font::text_width(text, height) as i32;
-        self.text_h((SCREEN_W as i32 - w) / 2, y, height, color, text);
+        self.text_h((self.w as i32 - w) / 2, y, height, color, text);
     }
     fn text_right_h(&mut self, x_right: i32, y: i32, height: usize, color: u32, text: &str) {
         let w = font::text_width(text, height) as i32;
@@ -742,6 +903,9 @@ pub struct PlayOptions {
     pub start_dir: Option<PathBuf>,
     /// --menu=cheats: abre direto na lista de cheats (0.19.3).
     pub start_cheat_list: bool,
+    /// Mostra controles touch desde o início (Android sempre;
+    /// --touch no PC/tablet pra testar o overlay).
+    pub touch: bool,
 }
 
 impl Default for PlayOptions {
@@ -759,6 +923,7 @@ impl Default for PlayOptions {
             config_dir: None,
             start_dir: None,
             start_cheat_list: false,
+            touch: false,
         }
     }
 }
@@ -790,7 +955,7 @@ pub const TAB_JOGO: usize = 3;
 pub const TAB_SISTEMA: usize = 4;
 const TABS: [&str; 5] = ["VÍDEO", "ÁUDIO", "CONTROLES", "JOGO", "SISTEMA"];
 /// Linhas por aba (ver menu_row).
-const TAB_ROWS: [usize; 5] = [11, 4, 7, 12, 4];
+const TAB_ROWS: [usize; 5] = [11, 4, 9, 12, 4];
 // Vídeo: Escala, Posição vertical, Suavização, Filtro LCD, Scanlines,
 // Correção de cor, Saturação, Brilho, Contraste, Gamma, Paleta GB
 // Áudio: Som, Volume, Canais, Latência alvo
@@ -849,6 +1014,18 @@ struct App {
     message_frames: u32,
     kb: Input,
     pad: Input,
+    /// Touch (task 89): botões atuais + dedo->botão, pra multitouch.
+    touch: Input,
+    touch_fingers: Vec<(i64, TouchButton)>,
+    touch_visible: bool,
+    /// Zonas do layout vigente (canvas lógico dinâmico).
+    touch_zones: Vec<touch::Zone>,
+    /// (largura, altura, tamanho%) do layout já calculado.
+    touch_layout_key: (i32, i32, u8),
+    /// Chave da camada touch desenhada por último.
+    touch_drawn_key: Option<(u16, i32, i32, u8, u8, bool)>,
+    /// App em segundo plano (Android): loop suspenso, save gravado.
+    suspended: bool,
     axis_x: i16,
     axis_y: i16,
     fast_forward: bool,
@@ -978,6 +1155,13 @@ impl App {
             message_frames: 180,
             kb: Input::default(),
             pad: Input::default(),
+            touch: Input::default(),
+            touch_fingers: Vec::new(),
+            touch_visible: cfg!(target_os = "android") || opts.touch,
+            touch_zones: touch::layout(640, 480, 100),
+            touch_layout_key: (640, 480, 100),
+            touch_drawn_key: None,
+            suspended: false,
             axis_x: 0,
             axis_y: 0,
             fast_forward: false,
@@ -1413,6 +1597,10 @@ impl App {
             }),
             (TAB_CONTROLES, 5) => ("Intervalo do rewind".into(),
                 format!("{} quadros", s.rewind_interval)),
+            (TAB_CONTROLES, 6) => ("Botões touch: opacidade".into(),
+                format!("{}%", s.touch_opacity)),
+            (TAB_CONTROLES, 7) => ("Botões touch: tamanho".into(),
+                format!("{}%", s.touch_size)),
             (TAB_CONTROLES, _) => ("Teclado: setas, X, Z, Q/W, Enter".into(), String::new()),
             (TAB_JOGO, 0) => ("Continuar".into(), String::new()),
             (TAB_JOGO, 1) => ("Trocar de jogo".into(), String::new()),
@@ -1534,6 +1722,8 @@ impl App {
                 let i = all.iter().position(|&v| v == s.rewind_interval).unwrap_or(1) as i32;
                 s.rewind_interval = all[(i + dir).rem_euclid(4) as usize];
             }
+            (TAB_CONTROLES, 6) => step_pct(&mut s.touch_opacity, dir, 20, 90, 5),
+            (TAB_CONTROLES, 7) => step_pct(&mut s.touch_size, dir, 80, 130, 10),
             (TAB_JOGO, 6) => s.frameskip = s.frameskip.cycle(dir),
             // Cheats: A abre a lista (0.19.3); ‹ › não ajusta.
             (TAB_JOGO, 7) => changed = false,
@@ -1616,7 +1806,125 @@ impl App {
         i.down |= p.down || self.axis_y > 12000;
         i.up |= p.up || self.axis_y < -12000;
         i.l |= p.l; i.r |= p.r;
+        let t = self.touch;
+        i.a |= t.a; i.b |= t.b; i.select |= t.select; i.start |= t.start;
+        i.right |= t.right; i.left |= t.left; i.down |= t.down; i.up |= t.up;
+        i.l |= t.l; i.r |= t.r;
         i
+    }
+
+    /// Recalcula o Input touch a partir dos dedos ativos.
+    fn refresh_touch(&mut self) {
+        let mut t = Input::default();
+        for (_, b) in &self.touch_fingers {
+            match b {
+                TouchButton::Up => t.up = true,
+                TouchButton::Down => t.down = true,
+                TouchButton::Left => t.left = true,
+                TouchButton::Right => t.right = true,
+                TouchButton::A => t.a = true,
+                TouchButton::B => t.b = true,
+                TouchButton::L => t.l = true,
+                TouchButton::R => t.r = true,
+                TouchButton::Select => t.select = true,
+                TouchButton::Start => t.start = true,
+                TouchButton::Menu => {}
+            }
+        }
+        self.touch = t;
+    }
+
+    /// Recalcula as zonas se o canvas lógico ou o tamanho
+    /// configurado mudaram (rotação, ajuste no menu).
+    fn set_touch_layout(&mut self, logical_w: i32, logical_h: i32) {
+        let key = (logical_w, logical_h, self.settings.touch_size);
+        if key != self.touch_layout_key {
+            self.touch_layout_key = key;
+            self.touch_zones = touch::layout(logical_w, logical_h, self.settings.touch_size);
+            self.touch_drawn_key = None;
+        }
+    }
+
+    /// Desenha a camada touch se algo mudou; devolve true se a
+    /// textura precisa ser reenviada.
+    fn draw_touch_layer(&mut self, canvas: &mut Canvas) -> bool {
+        let (lw, lh, _) = self.touch_layout_key;
+        canvas.resize(lw as usize, lh as usize);
+        let key = (
+            touch::mask(&self.touch_fingers.iter().map(|(_, b)| *b).collect::<Vec<_>>()),
+            lw,
+            lh,
+            self.settings.touch_opacity,
+            self.settings.touch_size,
+            self.touch_visible,
+        );
+        if self.touch_drawn_key == Some(key) {
+            return false;
+        }
+        self.touch_drawn_key = Some(key);
+        canvas.alpha_mode = true;
+        canvas.fill(0);
+        if self.touch_visible {
+            self.draw_touch(canvas);
+        }
+        true
+    }
+
+    /// Evento touch em coordenada lógica. No menu, os botões
+    /// viram navegação; no jogo, alimentam o Input (multitouch).
+    /// `held` = dedo continua na tela (down/motion); `pressed` =
+    /// só o toque inicial dispara ação de menu — motion arrastando
+    /// o dedo não pode repetir navegação/confirmar sem parar.
+    fn touch_event(&mut self, finger: i64, x: i32, y: i32, held: bool, pressed: bool, canvas: &Canvas) {
+        self.touch_visible = true;
+        self.touch_fingers.retain(|(id, _)| *id != finger);
+        let button = if held { touch::hit_zones(&self.touch_zones, x, y) } else { None };
+        if let Some(b) = button {
+            self.touch_fingers.push((finger, b));
+        }
+        self.refresh_touch();
+        if !pressed {
+            return;
+        }
+        match button {
+            Some(TouchButton::Menu) => self.handle_action(Action::Menu, canvas),
+            Some(b) if self.menu_open => {
+                let action = match b {
+                    TouchButton::Up => Some(Action::Up),
+                    TouchButton::Down => Some(Action::Down),
+                    TouchButton::Left => Some(Action::Left),
+                    TouchButton::Right => Some(Action::Right),
+                    TouchButton::A => Some(Action::Confirm),
+                    TouchButton::B => Some(Action::Back),
+                    TouchButton::L => Some(Action::TabPrev),
+                    TouchButton::R => Some(Action::TabNext),
+                    _ => None,
+                };
+                if let Some(a) = action {
+                    self.handle_action(a, canvas);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Segundo plano (Android): grava save e suspende o loop.
+    fn enter_background(&mut self) {
+        if !self.suspended {
+            self.suspended = true;
+            self.touch_fingers.clear();
+            self.refresh_touch();
+            self.kb = Input::default();
+            self.pad = Input::default();
+            self.save_battery();
+        }
+    }
+
+    fn enter_foreground(&mut self) {
+        if self.suspended {
+            self.suspended = false;
+            self.resync = true;
+        }
     }
 
     /// Retângulo de destino do jogo (task 58); quem escala é a GPU.
@@ -1673,8 +1981,15 @@ impl App {
         &self.fb_scratch
     }
 
+    /// Canvas lógico maior que 640x480 (painéis de controle).
+    fn touch_dynamic(&self) -> bool {
+        self.touch_layout_key.0 != SCREEN_W as i32
+            || self.touch_layout_key.1 != SCREEN_H as i32
+    }
+
     fn overlay_visible(&self) -> bool {
-        self.menu_open
+        (self.touch_visible && !self.touch_dynamic())
+            || self.menu_open
             || self.settings.show_fps
             || (self.message_frames > 0 && !self.message.is_empty())
     }
@@ -1849,6 +2164,41 @@ impl App {
         );
     }
 
+    /// Botões touch translúcidos (task 89); pressionado acende.
+    fn draw_touch(&self, canvas: &mut Canvas) {
+        // Screenshot (canvas 640x480) usa o layout clássico;
+        // a camada ao vivo usa as zonas do canvas dinâmico.
+        let classic;
+        let zones: &[touch::Zone] = if canvas.w == SCREEN_W && canvas.h == SCREEN_H
+            && self.touch_dynamic()
+        {
+            classic = touch::layout(640, 480, self.settings.touch_size);
+            &classic
+        } else {
+            &self.touch_zones
+        };
+        let base_alpha = (self.settings.touch_opacity as u32 * 255 / 100).max(30);
+        for z in zones {
+            let pressed = self.touch_fingers.iter().any(|(_, b)| *b == z.button);
+            let (fill, alpha) = if pressed {
+                (0x2EC4B6, (base_alpha + 90).min(235))
+            } else {
+                (0x14202A, base_alpha)
+            };
+            let radius = (z.w.min(z.h) / 2).min(28);
+            canvas.rounded(z.x, z.y, z.w, z.h, radius, Some((fill, alpha)), Some(0x2EC4B6));
+            let size = if z.label.len() > 2 { 14 } else { 22 };
+            let tw = font::text_width(z.label, size) as i32;
+            canvas.text_h(
+                z.x + (z.w - tw) / 2,
+                z.y + (z.h - size as i32) / 2,
+                size,
+                0xFFFFFF,
+                z.label,
+            );
+        }
+    }
+
     fn draw_ui(&self, canvas: &mut Canvas) {
         if self.menu_open && self.cheat_list_open {
             self.draw_cheat_list(canvas);
@@ -1927,6 +2277,14 @@ impl App {
                 "‹ › ajusta    A confirma    B volta    L3 fecha"
             };
             canvas.text_centered_h(y + h - 28, 15, 0x7FA8A0, help);
+        }
+
+        if self.touch_visible && canvas.w == SCREEN_W && canvas.h == SCREEN_H
+            && !self.touch_dynamic()
+        {
+            // Overlay 640x480 clássico; em canvas dinâmico quem
+            // desenha é a camada touch própria (draw_touch_layer).
+            self.draw_touch(canvas);
         }
 
         if self.settings.show_fps {
@@ -2194,6 +2552,15 @@ pub fn play_without_rom(opts: PlayOptions) -> Result<(), String> {
     session(None, opts)
 }
 
+/// Mensagem curta pro rodapé do navegador (cabe na largura).
+fn truncate_notice(msg: &str) -> String {
+    let mut out: String = msg.chars().take(64).collect();
+    if msg.chars().count() > 64 {
+        out.push('…');
+    }
+    out
+}
+
 fn session(
     first: Option<(Arc<[u8]>, Kind, PathBuf)>,
     opts: PlayOptions,
@@ -2201,15 +2568,26 @@ fn session(
     let mut sdl = Sdl::new(opts.fullscreen, 240, 160)?;
     let lib_path = library_path(&opts);
     let mut next = first;
+    // Erro ao abrir ROM/save NÃO fecha o app (no Android, .7z sem
+    // decodificador fechava tudo): volta pro navegador avisando.
+    let mut notice: Option<String> = None;
     loop {
         let (rom, kind, rom_path) = match next.take() {
             Some(game) => game,
             None => {
-                let Some(path) = run_browser(&mut sdl, &opts, &lib_path)? else {
+                let Some(path) =
+                    run_browser(&mut sdl, &opts, &lib_path, notice.take())?
+                else {
                     return Ok(());
                 };
-                let (rom, kind) = load_game(&path)?;
-                (rom, kind, path)
+                match load_game(&path) {
+                    Ok((rom, kind)) => (rom, kind, path),
+                    Err(e) => {
+                        eprintln!("Abrir ROM: {e}");
+                        notice = Some(truncate_notice(&e));
+                        continue;
+                    }
+                }
             }
         };
         // Recentes/última pasta do navegador (task 68).
@@ -2218,8 +2596,14 @@ fn session(
         if let Err(e) = library.save() {
             eprintln!("Biblioteca: {e}");
         }
-        let app = App::new(rom, kind, rom_path, &opts)
-            .map_err(|e| format!("Erro ao abrir save: {e}"))?;
+        let app = match App::new(rom, kind, rom_path, &opts) {
+            Ok(app) => app,
+            Err(e) => {
+                eprintln!("Abrir save: {e}");
+                notice = Some(truncate_notice(&format!("Erro ao abrir save: {e}")));
+                continue;
+            }
+        };
         sdl.resize_game(app.sys.width(), app.sys.height());
         sdl.clear_audio();
         match run_game(app, &mut sdl, &opts)? {
@@ -2229,15 +2613,48 @@ fn session(
     }
 }
 
+/// Toque/clique no navegador (coordenada lógica): botão Voltar,
+/// abas trocam o modo, linha seleciona e toque de novo abre.
+/// Devolve (ROM escolhida, sair).
+fn browser_tap(browser: &mut Browser, x: i32, y: i32) -> (Option<PathBuf>, bool) {
+    if (36..120).contains(&x) && (22..52).contains(&y) {
+        return (None, !browser.back());
+    }
+    if (62..90).contains(&y) && (150..490).contains(&x) {
+        let modes = [BrowserMode::Pastas, BrowserMode::Recentes, BrowserMode::Favoritos];
+        browser.set_mode(modes[((x - 150) / 114).clamp(0, 2) as usize]);
+    } else if (40..412).contains(&x) && y >= 119 {
+        let row = ((y - 119) / 26) as usize;
+        if row < 12 {
+            let start = browser
+                .selected
+                .saturating_sub(11)
+                .min(browser.entries.len().saturating_sub(12));
+            let idx = start + row;
+            if idx < browser.entries.len() {
+                if idx == browser.selected {
+                    return (browser.activate(), false);
+                }
+                browser.selected = idx;
+            }
+        }
+    }
+    (None, false)
+}
+
 /// Loop do navegador: desenha no canvas 640x480 e apresenta pela
 /// textura de overlay. Devolve a ROM escolhida ou None (sair).
 fn run_browser(
     sdl: &mut Sdl,
     opts: &PlayOptions,
     lib_path: &Path,
+    notice: Option<String>,
 ) -> Result<Option<PathBuf>, String> {
     let library = Library::load(lib_path.to_path_buf());
     let mut browser = Browser::new(library, opts.start_dir.clone());
+    if let Some(msg) = notice {
+        browser.message = msg;
+    }
     let mut canvas = Canvas::new();
     let frame_time = Duration::from_secs_f64(1.0 / 59.73);
     let mut next_frame = Instant::now();
@@ -2332,6 +2749,24 @@ fn run_browser(
                 }
                 EV_CONTROLLER_DEVICEADDED => sdl.open_controller(),
                 EV_CONTROLLER_DEVICEREMOVED => sdl.close_controller(),
+                EV_FINGERDOWN => {
+                    let (_, nx, ny) = finger_event(&event);
+                    let (x, y) = sdl.to_logical(nx, ny);
+                    let (ox, oy) = sdl.origin();
+                    let (c, q) = browser_tap(&mut browser, x - ox, y - oy);
+                    chosen = c;
+                    quit = quit || q;
+                }
+                EV_MOUSEBUTTONDOWN => {
+                    if let Some((px, py)) = mouse_event(&event, true) {
+                        let (x, y) = sdl.mouse_to_logical(px, py);
+                        let (ox, oy) = sdl.origin();
+                        let (c, q) = browser_tap(&mut browser, x - ox, y - oy);
+                        chosen = c;
+                        quit = quit || q;
+                    }
+                }
+                EV_APP_TERMINATING => quit = true,
                 _ => {}
             }
         }
@@ -2360,6 +2795,7 @@ fn run_browser(
             }
             return Ok(Some(path));
         }
+        sdl.sync_logical();
         draw_browser(&mut canvas, &browser, &mut cover_cache);
         sdl.present_browser(&canvas.px);
         frames += 1;
@@ -2420,6 +2856,9 @@ fn draw_browser(
         0xFFFFFF,
         concat!("CAPIXABA EMU ", env!("CARGO_PKG_VERSION")),
     );
+    // Botão Voltar tocável/clicável (Android não tem B físico aqui).
+    canvas.rounded(36, 22, 84, 30, 8, Some((0x1D4A44, 255)), Some(0x2EC4B6));
+    canvas.text_h(48, 29, 16, 0xFFFFFF, "< Voltar");
     // Abas Pastas/Recentes/Favoritos
     let modes = [BrowserMode::Pastas, BrowserMode::Recentes, BrowserMode::Favoritos];
     let widths: Vec<i32> = modes
@@ -2569,6 +3008,7 @@ fn draw_browser(
 
 fn run_game(mut app: App, sdl: &mut Sdl, opts: &PlayOptions) -> Result<Outcome, String> {
     let mut canvas = Canvas::new();
+    let mut touch_canvas = Canvas::new();
     let frame_time = Duration::from_secs_f64(1.0 / 59.73);
     let mut next_frame = Instant::now();
     // Janela de 60 apresentações. A duração real varia com a carga.
@@ -2600,6 +3040,8 @@ fn run_game(mut app: App, sdl: &mut Sdl, opts: &PlayOptions) -> Result<Outcome, 
     let session_start = Instant::now();
 
     while !app.quit && !app.open_browser {
+        let (lw, lh) = sdl.sync_logical();
+        app.set_touch_layout(lw, lh);
         let before = (app.menu_open, app.fast_forward, app.settings.speed, app.settings.sound_on, app.settings.frameskip, app.settings.audio_latency_ms);
         // Eventos
         loop {
@@ -2632,8 +3074,47 @@ fn run_game(mut app: App, sdl: &mut Sdl, opts: &PlayOptions) -> Result<Outcome, 
                     sdl.close_controller();
                     app.controller_removed();
                 }
+                EV_FINGERDOWN | EV_FINGERMOTION | EV_FINGERUP => {
+                    let (finger, nx, ny) = finger_event(&event);
+                    let (x, y) = sdl.to_logical(nx, ny);
+                    app.touch_event(
+                        finger, x, y,
+                        ev_type != EV_FINGERUP,
+                        ev_type == EV_FINGERDOWN,
+                        &canvas,
+                    );
+                }
+                EV_MOUSEBUTTONDOWN | EV_MOUSEBUTTONUP | EV_MOUSEMOTION => {
+                    if let Some((px, py)) = mouse_event(&event, ev_type != EV_MOUSEMOTION) {
+                        let (x, y) = sdl.mouse_to_logical(px, py);
+                        app.touch_event(
+                            MOUSE_FINGER, x, y,
+                            ev_type != EV_MOUSEBUTTONUP,
+                            ev_type == EV_MOUSEBUTTONDOWN,
+                            &canvas,
+                        );
+                    }
+                }
+                EV_APP_WILLENTERBACKGROUND | EV_APP_DIDENTERBACKGROUND => {
+                    app.enter_background();
+                    sdl.clear_audio();
+                }
+                EV_APP_WILLENTERFOREGROUND | EV_APP_DIDENTERFOREGROUND => {
+                    app.enter_foreground();
+                }
+                EV_APP_TERMINATING => {
+                    app.save_battery();
+                    app.quit = true;
+                }
                 _ => {}
             }
+        }
+        if app.suspended {
+            // Android em segundo plano: sem emular/apresentar;
+            // só espera voltar (save já gravado na entrada).
+            std::thread::sleep(Duration::from_millis(50));
+            next_frame = Instant::now();
+            continue;
         }
 
         if std::mem::take(&mut app.resync)
@@ -2782,6 +3263,8 @@ fn run_game(mut app: App, sdl: &mut Sdl, opts: &PlayOptions) -> Result<Outcome, 
         }
         let overlay_start = logging.then(Instant::now);
         let overlay_dirty = app.draw_overlay(&mut canvas);
+        let touch_dirty = app.touch_visible && app.touch_dynamic()
+            && app.draw_touch_layer(&mut touch_canvas);
         if let Some(t) = overlay_start { parts[9] += t.elapsed().as_secs_f64() * 1000.0; }
         let display_start = logging.then(Instant::now);
         let work_ms = work_start.map(|t| t.elapsed().as_secs_f64() * 1000.0).unwrap_or(0.0);
@@ -2814,6 +3297,8 @@ fn run_game(mut app: App, sdl: &mut Sdl, opts: &PlayOptions) -> Result<Outcome, 
             if overlay_dirty { Some(&canvas.px) } else { None },
             show_overlay,
             show_filter,
+            if touch_dirty { Some(&touch_canvas.px) } else { None },
+            app.touch_visible && app.touch_dynamic(),
         );
         if let Some(t) = display_start { parts[10] += t.elapsed().as_secs_f64() * 1000.0; }
         // Manter work_ms do CSV separado da apresentação por compatibilidade.

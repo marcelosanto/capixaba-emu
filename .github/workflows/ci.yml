@@ -57,3 +57,28 @@ jobs:
                   name: capixaba-emu-windows
                   path: target/release/capixaba-emu.exe
                   if-no-files-found: error
+
+    build-android:
+        runs-on: ubuntu-latest
+        steps:
+            - uses: actions/checkout@v4
+            - uses: actions/setup-java@v4
+              with:
+                  distribution: temurin
+                  java-version: "17"
+            - uses: dtolnay/rust-toolchain@stable
+              with:
+                  targets: aarch64-linux-android
+            - name: Instalar NDK e CMake
+              run: |
+                  yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
+                      "ndk;26.3.11579264" "cmake;3.22.1" "platforms;android-34" "build-tools;34.0.0"
+            - name: Gerar banco de cheats (libretro-database)
+              run: sh scripts/gerar-banco-cheats.sh
+            - name: Build APK debug (Android, task 89)
+              run: sh scripts/build-android.sh
+            - uses: actions/upload-artifact@v4
+              with:
+                  name: capixaba-emu-android-debug
+                  path: android/app/build/outputs/apk/debug/app-debug.apk
+                  if-no-files-found: error

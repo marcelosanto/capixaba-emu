@@ -13,6 +13,19 @@ fn main() {
     // SDL2_STUB_DIR) pra pasta com libSDL2.dll.a/SDL2.lib;
     // scripts/build-windows.sh e o CI fazem isso. Em runtime a
     // SDL2.dll vai ao lado do executável (zip portátil).
+    // Android (task 89): linka libSDL2.so do build NDK da SDL2.
+    // scripts/build-android.sh aponta SDL2_LIB_DIR pra pasta da
+    // .so aarch64; em runtime ela vai dentro do APK.
+    if target.contains("android") {
+        for var in ["SDL2_LIB_DIR", "SDL2_STUB_DIR"] {
+            if let Ok(dir) = std::env::var(var) {
+                println!("cargo:rustc-link-search=native={dir}");
+            }
+            println!("cargo:rerun-if-env-changed={var}");
+        }
+        println!("cargo:rustc-link-lib=dylib=SDL2");
+        return;
+    }
     if target.contains("windows") {
         for var in ["SDL2_LIB_DIR", "SDL2_STUB_DIR"] {
             if let Ok(dir) = std::env::var(var) {

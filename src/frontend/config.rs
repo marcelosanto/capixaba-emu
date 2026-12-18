@@ -148,6 +148,10 @@ pub struct Settings {
     pub frameskip: Frameskip,
     pub slot: u8,
     pub show_fps: bool,
+    /// Opacidade dos botões touch em % (20..=90, task 89).
+    pub touch_opacity: u8,
+    /// Tamanho dos botões touch em % (80..=130, task 89).
+    pub touch_size: u8,
 }
 
 impl Default for Settings {
@@ -175,6 +179,8 @@ impl Default for Settings {
             frameskip: Frameskip::Off,
             slot: 1,
             show_fps: true,
+            touch_opacity: 55,
+            touch_size: 100,
         }
     }
 }
@@ -280,6 +286,16 @@ impl Settings {
                     }
                 }
                 "mostrar_fps" => self.show_fps = value != "nao",
+                "touch_opacidade" => {
+                    if let Some(n) = num(value) {
+                        self.touch_opacity = n.clamp(20, 90) as u8;
+                    }
+                }
+                "touch_tamanho" => {
+                    if let Some(n) = num(value) {
+                        self.touch_size = n.clamp(80, 130) as u8;
+                    }
+                }
                 _ => {}
             }
         }
@@ -310,7 +326,9 @@ impl Settings {
              hardcore={}\n\
              frameskip={}\n\
              slot={}\n\
-             mostrar_fps={}\n",
+             mostrar_fps={}\n\
+             touch_opacidade={}\n\
+             touch_tamanho={}\n",
             self.scale.key(),
             self.pos_y,
             match self.smoothing {
@@ -341,6 +359,8 @@ impl Settings {
             },
             self.slot,
             sim_nao(self.show_fps),
+            self.touch_opacity,
+            self.touch_size,
         )
     }
 

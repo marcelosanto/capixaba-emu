@@ -111,8 +111,42 @@ jobs:
                   path: dist/*.zip
                   if-no-files-found: error
 
+    build-android:
+        runs-on: ubuntu-latest
+        steps:
+            - uses: actions/checkout@v4
+            - uses: actions/setup-java@v4
+              with:
+                  distribution: temurin
+                  java-version: "17"
+            - uses: dtolnay/rust-toolchain@stable
+              with:
+                  targets: aarch64-linux-android
+            - name: Conferir versão da tag
+              run: |
+                  version="${GITHUB_REF_NAME#v}"
+                  grep -q "^version = \"$version\"" Cargo.toml || {
+                      echo "Tag $GITHUB_REF_NAME não bate com Cargo.toml" >&2; exit 1; }
+            - name: Instalar NDK e CMake
+              run: |
+                  yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
+                      "ndk;26.3.11579264" "cmake;3.22.1" "platforms;android-34" "build-tools;34.0.0"
+            - name: Gerar banco de cheats (libretro-database)
+              run: sh scripts/gerar-banco-cheats.sh
+            - name: Build APK Android (debug, instalável)
+              run: |
+                  sh scripts/build-android.sh
+                  mkdir -p dist
+                  cp android/app/build/outputs/apk/debug/app-debug.apk \
+                      "dist/capixaba-emu-android-v${GITHUB_REF_NAME#v}.apk"
+            - uses: actions/upload-artifact@v4
+              with:
+                  name: release-android
+                  path: dist/*.apk
+                  if-no-files-found: error
+
     release:
-        needs: [build-r36s, build-pc, build-windows]
+        needs: [build-r36s, build-pc, build-windows, build-android]
         runs-on: ubuntu-latest
         steps:
             - uses: actions/checkout@v4
@@ -143,7 +177,7 @@ jobs:
                       echo "## SHA-256"
                       echo
                       echo '```'
-                      (cd dist && sha256sum *.zip *.AppImage)
+                      (cd dist && sha256sum *.zip *.AppImage *.apk)
                       echo '```'
                   } >> notas.md
                   cat notas.md
@@ -151,6 +185,6 @@ jobs:
               env:
                   GH_TOKEN: ${{ github.token }}
               run: |
-                  gh release create "$GITHUB_REF_NAME" dist/*.zip dist/*.AppImage \
+                  gh release create "$GITHUB_REF_NAME" dist/*.zip dist/*.AppImage dist/*.apk \
                       --title "capixaba-emu $GITHUB_REF_NAME" \
                       --notes-file notas.md

@@ -1,4 +1,4 @@
-# Capixaba Emu — GB/GBC/GBA em Rust pro R36S, PC Linux e Windows
+# Capixaba Emu — GB/GBC/GBA em Rust pro R36S, PC, Windows e Android
 
 Emulador standalone, sem RetroArch, pensado pro R36S: menu grande em
 PT-BR, controles no padrão do Arch-R, save, savestate e fast-forward
@@ -155,9 +155,9 @@ e acrescenta as notas no topo. Compilar não altera a versão.
 1. **Quirks GB/GBC**: dmg_sound/halt_bug, Mooneye, link cable.
 2. **GBA**: link/serial, SWIs de som, GPIO de sensor solar/giroscópio/
    vibração, rasterização no meio da linha.
-3. **Frontend**: remapeamento de controles (task 67), port Android
-   via SDL2/SAF (task 89). Navegador de ROMs, filtros LCD, rewind,
-   Windows e AppImage já entraram (0.19.2).
+3. **Frontend**: remapeamento de controles (task 67). Navegador de
+   ROMs, filtros LCD, rewind, Windows, AppImage e o port Android
+   via SDL2/SAF (task 89, rumo à 0.20) já entraram.
 
 ## Build
 ```sh
@@ -169,6 +169,9 @@ cargo build --release
 #   sh scripts/build-windows.sh
 # AppImage Linux x86_64 com SDL2 embutida:
 #   sh scripts/build-appimage.sh <versao> target/release/capixaba-emu dist
+# Android (APK debug arm64; precisa JDK 17 + SDK/NDK):
+#   sh scripts/build-android.sh          # APK debug instalável
+#   sh scripts/build-android.sh --bundle # AAB (release, sem assinar)
 ```
 
 ## Windows e AppImage
@@ -187,6 +190,22 @@ cargo build --release
   `pasta=<caminho>` fixa uma pasta na tela inicial). Capa local:
   imagem `.bmp`/`.ppm` com o mesmo nome da ROM (`.png` é detectada,
   mas ainda não decodifica).
+
+## Android (task 89, rumo à 0.20)
+
+APK arm64 com a SDLActivity oficial + o mesmo core/menu/navegador
+do desktop (canvas lógico 640x480 letterboxado pela GPU).
+Controles touch na tela (D-pad, A/B, L/R, Select/Start, MENU;
+no menu viram navegação; no navegador, tocar seleciona e tocar
+de novo abre) e gamepad SDL continuam valendo. Na primeira
+abertura o app pede a pasta de ROMs pelo seletor oficial (SAF):
+ROMs/saves são copiados pra pasta do app
+(`Android/data/com.capixabaapps.capixabaemu/files/roms`, também
+acessível por USB) e os saves voltam pra pasta concedida ao
+pausar — save portável e importação `.srm` igual ao desktop.
+Sair/minimizar grava o save e suspende o loop. O banco de
+cheats vai embutido no APK. Build local e no CI:
+`scripts/build-android.sh` (APK debug) / `--bundle` (AAB).
 
 ### Teste opcional com ROM local
 

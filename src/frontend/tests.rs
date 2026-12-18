@@ -1117,3 +1117,63 @@ fn capas_locais_bmp_e_ppm() {
     let cover = browser::cover_path(&rom).unwrap();
     assert!(browser::decode_cover(&cover).is_none());
 }
+
+#[test]
+fn eventos_touch_e_mouse_offsets_e_filtro() {
+    // SDL_TouchFingerEvent: fingerId em 16, x/y normalizados em 24/28.
+    let mut ev = [0u8; 56];
+    ev[16..24].copy_from_slice(&7i64.to_le_bytes());
+    ev[24..28].copy_from_slice(&0.5f32.to_le_bytes());
+    ev[28..32].copy_from_slice(&0.25f32.to_le_bytes());
+    assert_eq!(finger_event(&ev), (7, 0.5, 0.25));
+    // Mouse real esquerdo: which=0, button=1, x/y em 20/24.
+    let mut ev = [0u8; 56];
+    ev[16] = 1;
+    ev[20..24].copy_from_slice(&592i32.to_le_bytes());
+    ev[24..28].copy_from_slice(&366i32.to_le_bytes());
+    assert_eq!(mouse_event(&ev, true), Some((592, 366)));
+    // Mouse sintetizado de toque (which=SDL_TOUCH_MOUSEID): fora.
+    ev[12..16].copy_from_slice(&SDL_TOUCH_MOUSEID.to_le_bytes());
+    assert_eq!(mouse_event(&ev, true), None);
+    // Botão direito e motion sem esquerdo segurado: fora.
+    let mut ev = [0u8; 56];
+    ev[16] = 3;
+    assert_eq!(mouse_event(&ev, true), None);
+    ev[16] = 0;
+    assert_eq!(mouse_event(&ev, false), None);
+    ev[16] = 1;
+    assert!(mouse_event(&ev, false).is_some());
+}
+
+/// Screenshot manual do layout touch (paisagem/retrato) pra
+/// conferência visual: CAPIXABA_TOUCH_SHOT=/tmp/touch cargo test
+/// --lib screenshot_touch -- --ignored
+#[test]
+#[ignore]
+fn screenshot_touch_layouts() {
+    let prefix = std::env::var("CAPIXABA_TOUCH_SHOT").unwrap_or_else(|_| "/tmp/touch".into());
+    for (name, lw, lh) in [("paisagem", 1067, 480), ("retrato", 640, 853)] {
+        let f = Fixture::new();
+        let mut app = f.app(Kind::Gba);
+        app.touch_visible = true;
+        app.set_touch_layout(lw, lh);
+        let mut canvas = Canvas::sized(lw as usize, lh as usize);
+        canvas.fill(0x101418);
+        let (ox, oy) = touch::origin(lw, lh);
+        // Área do jogo 640x480 com degradê simples.
+        for y in 0..480 {
+            for x in 0..640 {
+                let r = (x * 255 / 640) as u32;
+                let g = (y * 255 / 480) as u32;
+                canvas.px[(oy as usize + y) * lw as usize + ox as usize + x] =
+                    (r << 16) | (g << 8) | 0x60;
+            }
+        }
+        app.draw_touch(&mut canvas);
+        let mut ppm = format!("P6\n{lw} {lh}\n255\n").into_bytes();
+        for px in &canvas.px {
+            ppm.extend_from_slice(&[(px >> 16) as u8, (px >> 8) as u8, *px as u8]);
+        }
+        std::fs::write(format!("{prefix}-{name}.ppm"), ppm).unwrap();
+    }
+}

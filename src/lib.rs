@@ -15,10 +15,13 @@
 #![allow(clippy::too_many_arguments)]
 
 pub mod archive;
+pub(crate) mod lzma;
 pub mod apu;
 pub mod font;
 #[cfg(feature = "frontend")]
 pub mod frontend;
+#[cfg(all(target_os = "android", feature = "frontend"))]
+pub mod android;
 pub mod gb;
 pub mod gba;
 

@@ -68,6 +68,7 @@ fn main() {
         while i < args.len() {
             match args[i].as_str() {
                 "--fullscreen" => opts.fullscreen = true,
+                "--touch" => opts.touch = true,
                 "--menu" => opts.start_in_menu = true,
                 other if other.starts_with("--menu=") => {
                     opts.start_in_menu = true;

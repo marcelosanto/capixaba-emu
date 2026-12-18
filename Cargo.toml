@@ -6,6 +6,10 @@ description = "Emulador GB/GBC/GBA em Rust, standalone, pensado pro R36S (Arch-R
 license = "MIT"
 authors = ["Marcelo Santos"]
 
+[lib]
+# cdylib = libmain.so no Android (task 89); rlib pros testes/CLI.
+crate-type = ["rlib", "cdylib"]
+
 [features]
 default = ["frontend"]
 frontend = []

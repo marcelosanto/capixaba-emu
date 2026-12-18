@@ -181,6 +181,10 @@ pub fn bank_dirs(rom_path: &Path) -> Vec<PathBuf> {
     if let Some(dir) = std::env::var_os("CAPIXABA_CHEATS_DIR") {
         dirs.push(PathBuf::from(dir));
     }
+    // Android: banco extraído dos assets pra memória interna.
+    if let Some(dir) = std::env::var_os("CAPIXABA_CONFIG_DIR") {
+        dirs.push(PathBuf::from(dir).join("cheats"));
+    }
     if let Ok(exe) = std::env::current_exe() {
         if let Some(dir) = exe.parent() {
             dirs.push(dir.join("cheats"));
