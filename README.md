@@ -114,9 +114,11 @@ a verificação de integridade. Versões antigas não abrem os novos estados.
 **Banco de cheats** (pasta `cheats/` ao lado do executável): índice
 leve + um arquivo por jogo, casado por código do cartucho GBA,
 título+checksum GB/GBC, CRC32 da ROM ou nome do arquivo — só o
-arquivo do jogo aberto é carregado. Gere o banco dos `.cht` do
-libretro-database (CC BY-SA 4.0) com `scripts/converter-cheats.py`
-(ver `cheats/README.md`); nomes legíveis aparecem no menu.
+arquivo do jogo aberto é carregado. O banco já vem gerado dos
+`.cht` do libretro-database (CC BY-SA 4.0, atribuição em
+`cheats/LICENCA.txt`): 1853 jogos e 18072 cheats de escrita
+direta; pra regenerar, ver `cheats/README.md`. Nomes legíveis
+aparecem no menu.
 
 **Manual**: para `Jogo.gba`, `Jogo.gb` ou `Jogo.gbc`, coloque
 `Jogo.cheats` na mesma pasta, uma linha por código; o texto após

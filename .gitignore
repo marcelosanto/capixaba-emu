@@ -25,3 +25,10 @@ target/debug/
 target/release/
 target
 AGENTS.md
+
+# Banco de cheats gerado (scripts/gerar-banco-cheats.sh, via Actions na
+# release); versionados ficam só cheats/README.md, indice.txt e LICENCA.txt
+/cheats/gb/
+/cheats/gba/
+/cheats/gbc/
+/libretro-database/

@@ -25,6 +25,8 @@ jobs:
                       echo "Tag $GITHUB_REF_NAME não bate com Cargo.toml" >&2; exit 1; }
             - name: Build R36S (aarch64 nativo, Cortex-A35)
               run: sh scripts/build-r36s.sh
+            - name: Gerar banco de cheats (libretro-database)
+              run: sh scripts/gerar-banco-cheats.sh
             - name: Empacotar
               run: |
                   sh scripts/empacotar-release.sh "${GITHUB_REF_NAME#v}" \
@@ -50,6 +52,8 @@ jobs:
                   cargo clippy --release --all-targets --locked -- -D warnings
             - name: Build PC Linux
               run: cargo build --release --locked
+            - name: Gerar banco de cheats (libretro-database)
+              run: sh scripts/gerar-banco-cheats.sh
             - name: Empacotar
               run: |
                   sh scripts/empacotar-release.sh "${GITHUB_REF_NAME#v}" \

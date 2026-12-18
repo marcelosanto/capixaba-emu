@@ -21,8 +21,9 @@ SDL_VIDEODRIVER=kmsdrm ./capixaba-emu play "/caminho/jogo.gba.zip" --fullscreen 
 ```
 
 Saves, estados e cheats ficam ao lado da ROM (ou do .zip/.7z).
-Banco de cheats: pasta `cheats/` nesta pasta (ver cheats/README.md
-pra gerar do libretro-database); cheats ligados persistem por jogo
+Banco de cheats: pasta `cheats/` nesta pasta, já gerado do
+libretro-database (1853 jogos, CC BY-SA 4.0); cheats ligados
+persistem por jogo
 e o save ganha backup `.sav.antes-cheat` antes do primeiro cheat.
 Rewind: segure R3 pra voltar no tempo (intervalo na aba
 Controles). Modo hardcore na aba Jogo bloqueia load de savestate,

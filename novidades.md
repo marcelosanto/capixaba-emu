@@ -5,6 +5,7 @@
 - Rewind: segure R3 (ou Backspace no teclado) pra voltar no tempo; intervalo de captura ajustável na aba Controles, anel de estados só em memória (até 24 MiB) e sem tocar no save do jogo.
 - Modo hardcore (aba Jogo): bloqueia carregar savestate, cheats, rewind e câmera lenta; entrar ou sair só reiniciando o jogo, com confirmação. Fica salvo por jogo e vem desligado por padrão.
 - Câmera lenta 0,5× na velocidade (fora do hardcore), e selo de integridade do savestate mais rápido — estados antigos continuam carregando.
+- Banco de cheats agora vem gerado nos pacotes: 1853 jogos e 18072 cheats (GBA, GB e GBC) convertidos do libretro-database (CC BY-SA 4.0), casados por código do cartucho, CRC32 ou nome do arquivo — é só abrir o jogo e ligar na aba Jogo.
 
 ## 0.19.0 — 2026-12-17
 
