@@ -8,6 +8,21 @@ fn main() {
     // linkar); em runtime vale a SDL2 do aparelho.
     let target = std::env::var("TARGET").unwrap_or_default();
     let host = std::env::var("HOST").unwrap_or_default();
+    // Windows (task 90): linka SDL2.dll via import lib do pacote
+    // devel oficial (mingw ou VC). Aponte SDL2_LIB_DIR (ou
+    // SDL2_STUB_DIR) pra pasta com libSDL2.dll.a/SDL2.lib;
+    // scripts/build-windows.sh e o CI fazem isso. Em runtime a
+    // SDL2.dll vai ao lado do executável (zip portátil).
+    if target.contains("windows") {
+        for var in ["SDL2_LIB_DIR", "SDL2_STUB_DIR"] {
+            if let Ok(dir) = std::env::var(var) {
+                println!("cargo:rustc-link-search=native={dir}");
+            }
+            println!("cargo:rerun-if-env-changed={var}");
+        }
+        println!("cargo:rustc-link-lib=dylib=SDL2");
+        return;
+    }
     if target != host {
         if let Ok(dir) = std::env::var("SDL2_STUB_DIR") {
             println!("cargo:rustc-link-search=native={dir}");

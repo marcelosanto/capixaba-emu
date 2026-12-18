@@ -116,7 +116,7 @@ fn cheats_are_opt_in_and_per_game() {
     assert!(!app.cheats[0].on);
     assert_eq!(app.cheats[0].name, "teste");
     app.tab = TAB_JOGO;
-    app.selected[TAB_JOGO] = 6; // Cheats
+    app.selected[TAB_JOGO] = 7; // Cheats
     app.menu_adjust(1);
     app.menu_confirm(&Canvas::new());
     assert!(app.cheats[1].on);
@@ -838,14 +838,14 @@ fn hardcore_bloqueia_load_cheat_rewind_e_camera_lenta() {
     assert!(app.message.contains("bloqueado"), "{}", app.message);
     // Velocidade nunca cai pra câmera lenta no hardcore.
     app.tab = TAB_JOGO;
-    app.selected[TAB_JOGO] = 4;
+    app.selected[TAB_JOGO] = 5; // Velocidade
     for _ in 0..6 {
         app.menu_adjust(-1);
         assert!(app.settings.speed >= 1);
     }
     // Menu mostra as travas.
-    assert_eq!(app.menu_row(TAB_JOGO, 9).1, "Ligado");
-    assert!(app.menu_row(TAB_JOGO, 6).1.contains("Bloqueado"));
+    assert_eq!(app.menu_row(TAB_JOGO, 10).1, "Ligado");
+    assert!(app.menu_row(TAB_JOGO, 7).1.contains("Bloqueado"));
     assert!(app.menu_row(TAB_CONTROLES, 4).1.contains("Bloqueado"));
 }
 
@@ -860,13 +860,13 @@ fn hardcore_so_muda_com_reset_confirmado_e_persiste_por_jogo() {
     app.menu_open = true;
     // Primeira confirmação só pede; segunda entra e reinicia.
     app.tab = TAB_JOGO;
-    app.selected[TAB_JOGO] = 9; // Modo hardcore
+    app.selected[TAB_JOGO] = 10; // Modo hardcore
     app.menu_confirm(&Canvas::new());
     assert!(!app.hardcore && app.confirm_hardcore);
     // Navegar cancela a confirmação pendente.
     app.handle_action(Action::Down, &Canvas::new());
     assert!(!app.confirm_hardcore && !app.hardcore);
-    app.selected[TAB_JOGO] = 9;
+    app.selected[TAB_JOGO] = 10;
     app.menu_confirm(&Canvas::new());
     app.menu_confirm(&Canvas::new());
     assert!(app.hardcore && app.settings.hardcore);
@@ -886,7 +886,7 @@ fn hardcore_so_muda_com_reset_confirmado_e_persiste_por_jogo() {
     // Sair também exige confirmação + reset.
     app.menu_open = true;
     app.tab = TAB_JOGO;
-    app.selected[TAB_JOGO] = 9;
+    app.selected[TAB_JOGO] = 10;
     app.menu_confirm(&Canvas::new());
     assert!(app.hardcore);
     app.menu_confirm(&Canvas::new());
@@ -953,4 +953,116 @@ fn selo_antigo_de_savestate_continua_aceito() {
     // Selo adulterado continua recusado.
     state[n] ^= 1;
     assert!(!app.sys.load_state(&state));
+}
+
+#[test]
+fn navegador_lista_busca_favoritos_e_recentes() {
+    let f = Fixture::new();
+    let dir = f.0.parent().unwrap().to_path_buf();
+    let roms = dir.join("roms");
+    fs::create_dir_all(roms.join("sub")).unwrap();
+    fs::write(roms.join("Zelda Ária.gba"), [0u8; 8]).unwrap();
+    fs::write(roms.join("mario.gb"), [0u8; 8]).unwrap();
+    fs::write(roms.join("sub").join("metroid.gbc.7z"), [0u8; 8]).unwrap();
+    fs::write(roms.join("leia-me.txt"), [0u8; 8]).unwrap();
+    let lib_path = dir.join("capixaba-biblioteca.txt");
+    let mut browser = Browser::new(Library::load(lib_path.clone()), Some(roms.clone()));
+    // Pastas primeiro, depois ROMs; .txt fora.
+    let names: Vec<&str> = browser.entries.iter().map(|e| e.name.as_str()).collect();
+    assert_eq!(names, ["sub", "mario.gb", "Zelda Ária.gba"]);
+    assert_eq!(browser.entries[2].system_label(), "GBA");
+    // Busca sem acento acha recursivo na subpasta.
+    for ch in "metroid".chars() {
+        browser.type_query(ch);
+    }
+    assert_eq!(browser.entries.len(), 1);
+    assert!(browser.entries[0].name.ends_with(".7z"));
+    assert!(browser.back()); // limpa busca
+    for ch in "aria".chars() {
+        browser.type_query(ch);
+    }
+    assert_eq!(browser.entries.len(), 1);
+    assert!(browser.back());
+    // Favoritar persiste e aparece no modo Favoritos.
+    browser.selected = 2;
+    browser.toggle_favorite_selected();
+    assert!(browser.library.is_favorite(&roms.join("Zelda Ária.gba")));
+    browser.set_mode(BrowserMode::Favoritos);
+    assert_eq!(browser.entries.len(), 1);
+    let chosen = browser.activate().unwrap();
+    assert!(chosen.ends_with("Zelda Ária.gba"));
+    // Recentes: topo sem duplicar, sobrevive a recarregar do disco.
+    let mut library = Library::load(lib_path.clone());
+    library.touch_recent(&roms.join("mario.gb"));
+    library.touch_recent(&chosen);
+    library.touch_recent(&roms.join("mario.gb"));
+    library.save().unwrap();
+    let reloaded = Library::load(lib_path);
+    assert_eq!(reloaded.recents.len(), 2);
+    assert!(reloaded.recents[0].ends_with("mario.gb"));
+    assert_eq!(reloaded.favorites.len(), 1);
+    assert_eq!(reloaded.last_dir.as_deref(), Some(roms.as_path()));
+}
+
+#[test]
+fn navegador_entra_em_pasta_e_volta() {
+    let f = Fixture::new();
+    let dir = f.0.parent().unwrap().to_path_buf();
+    let roms = dir.join("roms");
+    fs::create_dir_all(roms.join("gba")).unwrap();
+    fs::write(roms.join("gba").join("jogo.gba.zip"), [0u8; 8]).unwrap();
+    let mut browser = Browser::new(
+        Library::load(dir.join("capixaba-biblioteca.txt")),
+        Some(roms.clone()),
+    );
+    assert_eq!(browser.entries.len(), 1);
+    assert!(browser.activate().is_none()); // entrou na pasta
+    assert_eq!(browser.entries.len(), 1);
+    assert_eq!(browser.entries[0].system_label(), "ZIP");
+    assert!(browser.back());
+    assert_eq!(browser.dir.as_deref(), Some(roms.as_path()));
+    // Sobe até a raiz do filesystem e cai na tela inicial.
+    for _ in 0..16 {
+        if browser.dir.is_none() {
+            break;
+        }
+        assert!(browser.back());
+    }
+    assert!(browser.dir.is_none());
+    assert!(!browser.back()); // topo: sair
+}
+
+#[test]
+fn capas_locais_bmp_e_ppm() {
+    let f = Fixture::new();
+    let dir = f.0.parent().unwrap().to_path_buf();
+    let rom = dir.join("jogo.gba");
+    fs::write(&rom, [0u8; 8]).unwrap();
+    // PPM 2x1 vermelho/verde.
+    let mut ppm = b"P6\n2 1\n255\n".to_vec();
+    ppm.extend_from_slice(&[255, 0, 0, 0, 255, 0]);
+    fs::write(dir.join("jogo.ppm"), ppm).unwrap();
+    let cover = browser::cover_path(&rom).unwrap();
+    let (w, h, px) = browser::decode_cover(&cover).unwrap();
+    assert_eq!((w, h), (2, 1));
+    assert_eq!(px, [0xFF0000, 0x00FF00]);
+    // BMP 24bpp 1x1 azul (linha de baixo pra cima, stride 4).
+    let mut bmp = vec![0u8; 54 + 4];
+    bmp[0..2].copy_from_slice(b"BM");
+    bmp[10..14].copy_from_slice(&54u32.to_le_bytes());
+    bmp[18..22].copy_from_slice(&1i32.to_le_bytes());
+    bmp[22..26].copy_from_slice(&1i32.to_le_bytes());
+    bmp[28..30].copy_from_slice(&24u16.to_le_bytes());
+    bmp[54..57].copy_from_slice(&[255, 0, 0]); // BGR azul
+    fs::write(dir.join("jogo.bmp"), bmp).unwrap();
+    let cover = browser::cover_path(&rom).unwrap();
+    assert!(cover.ends_with("jogo.bmp")); // bmp tem prioridade
+    let (w, h, px) = browser::decode_cover(&cover).unwrap();
+    assert_eq!((w, h, px), (1, 1, vec![0x0000FF]));
+    // PNG é detectada, mas ainda não decodifica (sem crate).
+    fs::remove_file(dir.join("jogo.bmp")).unwrap();
+    fs::remove_file(dir.join("jogo.ppm")).unwrap();
+    fs::write(dir.join("jogo.png"), [0u8; 8]).unwrap();
+    let cover = browser::cover_path(&rom).unwrap();
+    assert!(browser::decode_cover(&cover).is_none());
 }

@@ -8,11 +8,16 @@
 # .zip/.7z na lista de extensões de gb/gbc/gba, senão ROM compactada
 # nem aparece na lista de jogos.
 #
-# Registra até três opções de lançamento:
+# Release pública registra SÓ a execução normal (frameskip é
+# configurável no menu interno; diagnóstico/treinamento não são
+# expostos):
 #   capixaba-emu                    -> normal
-#   capixaba_auto-emu   -> pra cena pesada, sem precisar SSH
-#
-#   capixaba_pgo-emu -> uma sessão isolada, se instalado
+# Instalação de desenvolvimento (pacote gerado no PC) ganha opções
+# separadas conforme os binários presentes ao lado:
+#   capixaba_pgo-emu -> binário `treino` (instrumentado, gera .profraw)
+#   capixaba_log-emu -> binário `log` (sem instrumentação, gera .csv)
+# PGO e LOG são separados porque a instrumentação do treino
+# interferiria nas medições do LOG.
 # Sempre faz backup antes de alterar. Se o seu es_systems.cfg fica em
 # outro lugar: CAPIXABA_ES_CFG=/caminho/es_systems.cfg sh instalar-archr.sh
 set -eu
@@ -36,6 +41,19 @@ if [ -f "$DIR/treino" ]; then
   }
   echo "${version##* }" > "$DIR/versao-pgo.txt"
   PGO="$DIR/treinar-archr.py"
+fi
+
+LOG=""
+if [ -f "$DIR/log" ]; then
+  [ -x "$DIR/log" ] && [ -r "$DIR/log-archr.py" ] || {
+    echo "Confira log-archr.py e execute chmod +x log"; exit 1;
+  }
+  version=$("$BIN" --version)
+  log_version=$("$DIR/log" --version)
+  [ "$version" = "$log_version" ] && [ -n "$version" ] || {
+    echo "Versões diferentes: $version / $log_version"; exit 1;
+  }
+  LOG="$DIR/log-archr.py"
 fi
 
 CFG="${CAPIXABA_ES_CFG:-}"
@@ -71,7 +89,7 @@ if ! command -v 7z >/dev/null 2>&1; then
   echo "Aviso: sem 7z no PATH. Use ROMs descompactadas ou ZIP."
 fi
 
-PGO="$PGO" BIN="$BIN" CFG="$CFG" python3 - <<'PY'
+PGO="$PGO" LOG="$LOG" BIN="$BIN" CFG="$CFG" python3 - <<'PY'
 import os, re, shlex, shutil, sys, time, tempfile
 from xml.sax.saxutils import escape
 
@@ -92,16 +110,16 @@ def emu_block(name, command):
 bindir = os.environ.get("CAPIXABA_ARCHR_BIN_DIR", "/usr/bin")
 marker = "# Gerado por capixaba-emu para Arch-R"
 normal = f"env SDL_VIDEODRIVER=kmsdrm {shlex.quote(bin_)} play %ROM% --fullscreen"
-commands = {
-    "capixaba-emu": normal,
-    "capixaba_auto-emu": normal + " --frameskip auto",
-}
+commands = {"capixaba-emu": normal}
 pgo = os.environ["PGO"]
 if pgo:
     commands["capixaba_pgo-emu"] = f"python3 {shlex.quote(pgo)} %ROM%"
+log = os.environ.get("LOG", "")
+if log:
+    commands["capixaba_log-emu"] = f"python3 {shlex.quote(log)} %ROM%"
 NEW_EMUS = "".join(emu_block(name, cmd) for name, cmd in commands.items())
 OLD_EMU = re.compile(
-    r'[ \t]*<emulator name="capixaba(?:_auto|_pgo)?-emu(?: \((?:frameskip auto|Treinamento PGO)\))?">.*?</emulator>\n?',
+    r'[ \t]*<emulator name="capixaba(?:_auto|_pgo|_log)?-emu(?: \((?:frameskip auto|Treinamento PGO)\))?">.*?</emulator>\n?',
     re.S,
 )
 
@@ -120,6 +138,18 @@ def install_launchers():
         pending[path] = (f"#!/bin/sh\n{marker}\nset -eu\n"
                          'test -f "${1:-}" || { echo "ROM ausente: ${1:-}" >&2; exit 1; }\n'
                          f'exec {prefix}"$1"{suffix}\n')
+    # Remove inicializadores nossos de modos que não existem mais
+    # nesta instalação (ex.: auto da versão antiga, PGO/LOG ao
+    # voltar pra release pública). Só apaga com a marca do projeto.
+    for stale in ("start_capixaba_auto.sh", "start_capixaba_pgo.sh",
+                  "start_capixaba_log.sh"):
+        path = os.path.join(bindir, stale)
+        if path in pending or not os.path.isfile(path) or os.path.islink(path):
+            continue
+        with open(path, "rb") as f:
+            if f.readline() == b"#!/bin/sh\n" and f.readline() == (marker + "\n").encode():
+                os.unlink(path)
+                print("Inicializador removido:", path)
     for path, content in pending.items():
         temp = None
         try:

@@ -26,6 +26,50 @@ pub mod gba;
 /// Usa localtime_r da libc (respeita TZ e /etc/localtime, inclusive
 /// horário de verão); sem libc utilizável, cai para UTC-3.
 pub fn local_offset_secs() -> i64 {
+    #[cfg(windows)]
+    {
+        // MSVCRT/mingw sem localtime_r/gmtoff: GetTimeZoneInformation
+        // do kernel32 (vale pra MSVC e mingw).
+        #[repr(C)]
+        struct SystemTime {
+            year: u16, month: u16, day_of_week: u16, day: u16,
+            hour: u16, minute: u16, second: u16, millis: u16,
+        }
+        #[repr(C)]
+        struct TimeZoneInformation {
+            bias: i32,
+            standard_name: [u16; 32],
+            standard_date: SystemTime,
+            standard_bias: i32,
+            daylight_name: [u16; 32],
+            daylight_date: SystemTime,
+            daylight_bias: i32,
+        }
+        extern "system" {
+            fn GetTimeZoneInformation(info: *mut TimeZoneInformation) -> u32;
+        }
+        let mut info = TimeZoneInformation {
+            bias: 0,
+            standard_name: [0; 32],
+            standard_date: SystemTime { year:0,month:0,day_of_week:0,day:0,hour:0,minute:0,second:0,millis:0 },
+            standard_bias: 0,
+            daylight_name: [0; 32],
+            daylight_date: SystemTime { year:0,month:0,day_of_week:0,day:0,hour:0,minute:0,second:0,millis:0 },
+            daylight_bias: 0,
+        };
+        // 0 desconhecido, 1 horário padrão, 2 horário de verão.
+        let kind = unsafe { GetTimeZoneInformation(&mut info) };
+        if kind <= 2 {
+            let extra = if kind == 2 { info.daylight_bias } else { info.standard_bias };
+            let offset = -i64::from(info.bias + extra) * 60;
+            if (-12 * 3600..=14 * 3600).contains(&offset) {
+                return offset;
+            }
+        }
+        return -3 * 3600;
+    }
+    #[cfg(not(windows))]
+    {
     #[repr(C)]
     struct Tm {
         sec: i32, min: i32, hour: i32, mday: i32, mon: i32, year: i32,
@@ -41,6 +85,7 @@ pub fn local_offset_secs() -> i64 {
     let mut tm = Tm { sec:0,min:0,hour:0,mday:0,mon:0,year:0,wday:0,yday:0,isdst:0,gmtoff:0,zone:std::ptr::null() };
     let ok = unsafe { !localtime_r(&now, &mut tm).is_null() };
     if ok && (-12*3600..=14*3600).contains(&tm.gmtoff) { tm.gmtoff } else { -3*3600 }
+    }
 }
 
 /// Botões compartilhados entre GB/GBC/GBA (L/R só existem no GBA).

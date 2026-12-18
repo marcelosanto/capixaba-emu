@@ -2,6 +2,32 @@ use super::*;
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
 
+/// Rename que substitui o destino. No Unix é o rename comum; no
+/// Windows `fs::rename` falha se o destino existe, então usa
+/// MoveFileExW com REPLACE_EXISTING (atômico no mesmo volume).
+pub(super) fn rename_replace(from: &Path, to: &Path) -> io::Result<()> {
+    #[cfg(windows)]
+    {
+        use std::os::windows::ffi::OsStrExt;
+        extern "system" {
+            fn MoveFileExW(existing: *const u16, new_name: *const u16, flags: u32) -> i32;
+        }
+        let wide = |p: &Path| -> Vec<u16> {
+            p.as_os_str().encode_wide().chain(std::iter::once(0)).collect()
+        };
+        // MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH
+        let ok = unsafe { MoveFileExW(wide(from).as_ptr(), wide(to).as_ptr(), 0x1 | 0x8) };
+        if ok == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(())
+    }
+    #[cfg(not(windows))]
+    {
+        fs::rename(from, to)
+    }
+}
+
 pub(super) fn write_atomic(path: &Path, data: &[u8]) -> io::Result<()> {
     let mut name = path.as_os_str().to_owned();
     name.push(format!(".{}.tmp", std::process::id()));
@@ -11,7 +37,7 @@ pub(super) fn write_atomic(path: &Path, data: &[u8]) -> io::Result<()> {
         file.write_all(data)?;
         file.sync_all()?;
         drop(file);
-        fs::rename(&tmp, path)
+        rename_replace(&tmp, path)
     })();
     if result.is_err() {
         let _ = fs::remove_file(&tmp);
@@ -39,7 +65,7 @@ fn publish_no_overwrite(
         Err(_) => {
             // Sem hard link (exFAT/FAT): reserva exclusiva + rename.
             drop(OpenOptions::new().write(true).create_new(true).open(dst)?);
-            match fs::rename(tmp, dst) {
+            match rename_replace(tmp, dst) {
                 Ok(()) => Ok(true),
                 Err(e) => {
                     let _ = fs::remove_file(dst); // desfaz a reserva vazia

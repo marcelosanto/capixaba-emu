@@ -11,13 +11,16 @@ PT-BR, savestates, cheats, frameskip opcional e ROM .zip/.7z.
    emulador extra em GB/GBC/GBA, sem remover o RetroArch; rodar de
    novo atualiza o registro pra pasta atual, sem duplicar).
 3. Reinicie o EmulationStation e escolha o capixaba-emu nas opções de
-   lançamento do jogo (normal ou frameskip auto).
+   lançamento do jogo. É a versão pública limpa: só execução
+   normal, sem diagnóstico/treinamento; frameskip é configurável
+   no menu interno (aba Vídeo).
 
 ## Uso direto (SSH)
 
 ```
 SDL_VIDEODRIVER=kmsdrm ./capixaba-emu play "/caminho/jogo.gba" --fullscreen
-SDL_VIDEODRIVER=kmsdrm ./capixaba-emu play "/caminho/jogo.gba.zip" --fullscreen --frameskip auto
+# Sem ROM (ou com uma pasta) abre o navegador de ROMs:
+SDL_VIDEODRIVER=kmsdrm ./capixaba-emu play /roms --fullscreen
 ```
 
 Saves, estados e cheats ficam ao lado da ROM (ou do .zip/.7z).
@@ -28,7 +31,10 @@ e o save ganha backup `.sav.antes-cheat` antes do primeiro cheat.
 Rewind: segure R3 pra voltar no tempo (intervalo na aba
 Controles). Modo hardcore na aba Jogo bloqueia load de savestate,
 cheats, rewind e câmera lenta; entra/sai só reiniciando.
-Menu de pausa: L3, Guide/FN, Select+X, Select+Start ou Esc. Abas
+Navegador de ROMs: A abre, B volta, X favorita, L/R troca
+Pastas/Recentes/Favoritos; pelo menu (aba Jogo → Trocar de jogo)
+dá pra trocar de jogo sem sair. Menu de pausa: L3, Guide/FN,
+Select+X, Select+Start ou Esc. Abas
 Vídeo/Áudio/Controles/Jogo/Sistema com L/R; ajustes de vídeo (escala,
 filtro LCD, scanlines, cor), áudio (volume, mono/estéreo, latência
 alvo) e demais persistem por jogo em

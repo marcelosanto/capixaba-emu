@@ -1,4 +1,4 @@
-# Capixaba Emu — GB/GBC/GBA em Rust pro R36S (Arch-R)
+# Capixaba Emu — GB/GBC/GBA em Rust pro R36S, PC Linux e Windows
 
 Emulador standalone, sem RetroArch, pensado pro R36S: menu grande em
 PT-BR, controles no padrão do Arch-R, save, savestate e fast-forward
@@ -21,6 +21,12 @@ com ajustes salvos por jogo ou no global:
 | --- | --- | --- |
 | ![Aba Vídeo do menu: escala, suavização, filtro LCD, scanlines, correção de cor, saturação, brilho, contraste, gamma e paleta GB](docs/imagens/menu-video.png) | ![Aba Áudio do menu: som ligado, volume, canais mono/estéreo e latência alvo da fila](docs/imagens/menu-audio.png) | ![Aba Jogo do menu: continuar, savestate em 4 slots, velocidade, frameskip, cheats do banco ou manuais, foto, reiniciar e restaurar backup](docs/imagens/menu-jogo-cheats.png) |
 | Escala, filtro LCD/scanlines, correção de cor e gamma | Volume, mono/estéreo e latência alvo | Savestate, velocidade, frameskip e cheats com nome legível |
+
+Abrir sem ROM cai no **navegador de ROMs** (pastas, recentes,
+favoritos, busca por nome e capa local ao lado do jogo); pelo menu
+(aba Jogo → Trocar de jogo) dá pra trocar sem sair do emulador:
+
+![Navegador de ROMs: abas Pastas, Recentes e Favoritos, lista com sistema de cada jogo e painel de capa](docs/imagens/navegador-roms.png)
 
 ## Estado atual — GB, GBC e GBA
 - **Frontend SDL2** (`capixaba-emu play <rom> [--fullscreen] [--fit]`):
@@ -148,8 +154,9 @@ e acrescenta as notas no topo. Compilar não altera a versão.
 1. **Quirks GB/GBC**: dmg_sound/halt_bug, Mooneye, link cable.
 2. **GBA**: link/serial, SWIs de som, GPIO de sensor solar/giroscópio/
    vibração, rasterização no meio da linha.
-3. **Frontend**: navegador de ROMs, remapeamento de controles,
-   filtros LCD, rewind.
+3. **Frontend**: remapeamento de controles (task 67), port Android
+   via SDL2/SAF (task 89). Navegador de ROMs, filtros LCD, rewind,
+   Windows e AppImage já entraram (0.19.2).
 
 ## Build
 ```sh
@@ -157,7 +164,28 @@ cargo test --release
 cargo build --release
 # pro R36S: scripts/build-r36s.sh (alvo aarch64-unknown-linux-gnu,
 # linker aarch64-linux-gnu-gcc; veja a seção do R36S abaixo)
+# pro Windows (cross mingw, SDL2 oficial baixada pelo script):
+#   sh scripts/build-windows.sh
+# AppImage Linux x86_64 com SDL2 embutida:
+#   sh scripts/build-appimage.sh <versao> target/release/capixaba-emu dist
 ```
+
+## Windows e AppImage
+
+- **Windows**: zip portátil da release com `capixaba-emu.exe` +
+  `SDL2.dll` — extrair e abrir (sem ROM abre o navegador; discos e
+  pastas navegáveis, saves ao lado da ROM). Instalado em
+  `Program Files`, ajustes/biblioteca vão pro `%APPDATA%`.
+- **Linux**: o `.AppImage` da release é um arquivo único com SDL2
+  e banco de cheats embutidos — `chmod +x` e abrir. Ajustes e
+  biblioteca ficam em `~/.config/capixaba-emu/`.
+- **Navegador de ROMs**: A/Enter abre, B/Esc volta, X/F2 favorita,
+  L/R (ou Tab) troca Pastas/Recentes/Favoritos, digitar filtra por
+  nome (sem acento). Recentes, favoritos e pastas fixadas ficam em
+  `capixaba-biblioteca.txt` ao lado do config global (linha
+  `pasta=<caminho>` fixa uma pasta na tela inicial). Capa local:
+  imagem `.bmp`/`.ppm` com o mesmo nome da ROM (`.png` é detectada,
+  mas ainda não decodifica).
 
 ### Teste opcional com ROM local
 
@@ -210,31 +238,55 @@ Baixe o pacote da release, copie a pasta para
 `/storage/capixaba-emu-r36s` e rode `sh instalar-archr.sh` dentro
 dela (no repositório, o script fica em `scripts/instalar-archr.sh`):
 ele faz backup do `es_systems.cfg`, registra o capixaba-emu como
-emulador extra em GB/GBC/GBA no EmulationStation — nas opções
-`capixaba-emu` e `capixaba_auto-emu` — e garante
+emulador extra em GB/GBC/GBA no EmulationStation — só a opção
+`capixaba-emu` (execução normal; frameskip é configurável no
+menu interno) — e garante
 `.zip`/`.7z` nas extensões, sem remover o RetroArch. Ao atualizar de
 versão, copie o pacote novo por cima e rode o instalador de novo:
 ele substitui o registro antigo sem duplicar. Depois reinicie o
 EmulationStation e escolha o capixaba-emu nas opções do jogo.
 
-O Arch-R usa runemu.sh e requer permissão de escrita em `/usr/bin`. O instalador cria `start_capixaba.sh`, `start_capixaba_auto.sh` e, com treino, `start_capixaba_pgo.sh`. Nunca substitui um inicializador sem a marca do projeto. Após atualizar, selecione novamente os modos auto e PGO. Se uma atualização do sistema remover os scripts, rode o instalador de novo.
+O Arch-R usa runemu.sh e requer permissão de escrita em `/usr/bin`. Na release pública o instalador cria só `start_capixaba.sh` e remove registros/inicializadores antigos de diagnóstico (auto/PGO/LOG) com a marca do projeto; nunca substitui um inicializador sem a marca. Se uma atualização do sistema remover os scripts, rode o instalador de novo.
 
-### Treinamento no menu do Arch-R
+### Pacote de desenvolvimento (Normal/PGO/LOG)
 
-Com Python 3, coloque também `treino` e `treinar-archr.py` ao lado de
-`capixaba-emu`. Os executáveis precisam da mesma versão. Rode
-`chmod +x capixaba-emu treino` e `sh instalar-archr.sh`. Reinicie o
-EmulationStation e selecione **capixaba_pgo-emu** para
-um jogo de GB, GBC ou GBA. A sessão roda em primeiro plano a 1x e
-sem frameskip automático. Saia pelo menu para gravar o perfil.
-O modo usa uma cópia da ROM por caminho em `/storage/teste-emu/jogos-pgo/`
-e conserva o progresso de treinamento separado. Reserve espaço no cartão.
-Confira `/storage/teste-emu/pgo.log` e `/storage/teste-emu/perfis-0183/`
-na versão 0.18.3. Não misture perfis de versões diferentes.
+A release pública é limpa: execução normal, frameskip pelo menu
+interno, sem diagnóstico/treinamento expostos (a build pública nem
+compila `diag`/`bench`/`test`/`--perf-log`, que ficam atrás da
+feature `dev-tools`). Quem desenvolve gera no PC o pacote dev,
+com três binários separados da mesma versão:
+
+```sh
+sh scripts/build-dev.sh r36s   # ou pc
+```
+
+- `capixaba-emu` — normal, idêntico ao da release pública.
+- `treino` — instrumentado pra PGO, gera `.profraw` em
+  `/storage/teste-emu/perfis-<versao>/` em sessão isolada.
+- `log` — sem instrumentação, com `dev-tools`: gera `.csv` de
+  desempenho em `/storage/teste-emu/logs/`. Separado do treino
+  porque a instrumentação interferiria nas medições.
+
+Copie a pasta dev pro aparelho, `chmod +x capixaba-emu treino log`
+e rode `sh instalar-archr.sh`: o instalador detecta `treino`/`log`
+(mesma versão do normal, senão aborta) e registra
+**capixaba_pgo-emu** e **capixaba_log-emu** além do normal. Sem
+esses binários, só o normal — voltar pra release pública remove
+as opções dev. Teste simulado do instalador:
+`sh scripts/teste-archr.sh`.
+
+Caminho pra distribuir binário otimizado por PGO no futuro:
+colete os `.profraw` com o treino, rode
+`sh scripts/pgo.sh r36s otimizado <perfis>` no PC, compare na
+mesma cena/estado contra o normal e, aprovado, empacote o
+otimizado como o `capixaba-emu` da release pública
+(`scripts/empacotar-release.sh` aceita qualquer binário) — sem
+treino, log ou ferramentas no pacote.
 
 ## Publicar uma release
 
-O GitHub Actions monta os pacotes R36S e PC Linux e cria a release
+O GitHub Actions monta os pacotes R36S, PC Linux, AppImage e
+Windows (zip portátil com SDL2.dll) e cria a release
 sozinho a partir de uma tag que bata com a versão do `Cargo.toml`
 (use `scripts/nova-versao.py` antes, com as novidades do lote):
 

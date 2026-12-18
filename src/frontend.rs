@@ -20,6 +20,7 @@
 //!   A/Enter confirma, B/Esc volta. Ajustes persistem por jogo
 //!   (`<rom>.cfg`) ou no global, conforme a aba Sistema.
 
+mod browser;
 mod cheats;
 mod color;
 mod config;
@@ -27,6 +28,7 @@ mod storage;
 use color::{filter_pixels, ColorLut};
 use config::{ScaleMode, Scope, Settings, Smoothing};
 use cheats::CheatEntry;
+use browser::{Browser, Library, Mode as BrowserMode};
 use storage::{Battery, write_atomic};
 use crate::font;
 use crate::{make_system_arc, title_of, Input, Kind, System};
@@ -426,6 +428,47 @@ impl Sdl {
         }
     }
 
+    /// Troca o tamanho da textura do jogo ao trocar de sistema
+    /// pelo navegador (GB 160x144 <-> GBA 240x160).
+    fn resize_game(&mut self, game_w: usize, game_h: usize) {
+        if self.game_w == game_w {
+            return;
+        }
+        unsafe {
+            if !self.game_texture.is_null() {
+                SDL_DestroyTexture(self.game_texture);
+            }
+            self.game_texture = SDL_CreateTexture(
+                self.renderer, SDL_PIXELFORMAT_ARGB8888,
+                SDL_TEXTUREACCESS_STREAMING, game_w as c_int, game_h as c_int,
+            );
+            if !self.game_texture.is_null() {
+                SDL_SetTextureBlendMode(self.game_texture, 0);
+                SDL_SetTextureScaleMode(self.game_texture, self.smoothing.sdl_mode());
+            }
+        }
+        self.game_w = game_w;
+    }
+
+    /// Apresenta só o canvas 640x480 (navegador de ROMs, task 68).
+    fn present_browser(&self, canvas: &[u32]) {
+        unsafe {
+            // Canvas do navegador é opaco (alfa 0): sem blend.
+            SDL_SetTextureBlendMode(self.overlay_texture, 0);
+            SDL_UpdateTexture(
+                self.overlay_texture, std::ptr::null(),
+                canvas.as_ptr() as *const c_void, (SCREEN_W * 4) as c_int,
+            );
+            SDL_RenderClear(self.renderer);
+            SDL_RenderCopy(
+                self.renderer, self.overlay_texture,
+                std::ptr::null(), std::ptr::null(),
+            );
+            SDL_RenderPresent(self.renderer);
+            SDL_SetTextureBlendMode(self.overlay_texture, 1); // volta pro overlay do jogo
+        }
+    }
+
     /// Sobe o framebuffer nativo e apresenta escalado pela GPU.
     /// `overlay` Some(canvas) reenvia o overlay; None reutiliza a
     /// textura anterior (menu/FPS/mensagem não mudaram).
@@ -677,6 +720,8 @@ pub struct PlayOptions {
     pub frameskip_set: bool,
     /// Pasta do config global (testes); None = resolução padrão.
     pub config_dir: Option<PathBuf>,
+    /// Pasta inicial do navegador de ROMs (task 68).
+    pub start_dir: Option<PathBuf>,
 }
 
 impl Default for PlayOptions {
@@ -692,6 +737,7 @@ impl Default for PlayOptions {
             frameskip: Frameskip::Off,
             frameskip_set: false,
             config_dir: None,
+            start_dir: None,
         }
     }
 }
@@ -721,13 +767,14 @@ pub const TAB_JOGO: usize = 3;
 pub const TAB_SISTEMA: usize = 4;
 const TABS: [&str; 5] = ["VÍDEO", "ÁUDIO", "CONTROLES", "JOGO", "SISTEMA"];
 /// Linhas por aba (ver menu_row).
-const TAB_ROWS: [usize; 5] = [11, 4, 7, 11, 4];
+const TAB_ROWS: [usize; 5] = [11, 4, 7, 12, 4];
 // Vídeo: Escala, Posição vertical, Suavização, Filtro LCD, Scanlines,
 // Correção de cor, Saturação, Brilho, Contraste, Gamma, Paleta GB
 // Áudio: Som, Volume, Canais, Latência alvo
 // Controles: informações, Rewind ligado/intervalo (task 85;
 // remapeamento é a task 67)
-// Jogo: Continuar, Salvar estado, Carregar estado, Slot, Velocidade,
+// Jogo: Continuar, Trocar de jogo (task 68), Salvar estado,
+// Carregar estado, Slot, Velocidade,
 // Frameskip, Cheats, Tirar foto, Reiniciar jogo, Modo hardcore
 // (task 84), Restaurar backup
 // Sistema: Salvar ajustes em, Mostrar FPS, Restaurar padrões, Sair
@@ -780,6 +827,8 @@ struct App {
     fast_forward: bool,
     resync: bool,
     quit: bool,
+    /// Menu pediu o navegador pra trocar de jogo (task 68).
+    open_browser: bool,
     frames: u64,
     /// Framebuffer convertido (paleta cinza/LUT) em tamanho nativo.
     fb_scratch: Vec<u32>,
@@ -905,6 +954,7 @@ impl App {
             fast_forward: false,
             resync: false,
             quit: false,
+            open_browser: false,
             fb_scratch: Vec::new(),
             overlay_key: None,
             fps_value: 0.0,
@@ -1291,15 +1341,16 @@ impl App {
                 format!("{} quadros", s.rewind_interval)),
             (TAB_CONTROLES, _) => ("Teclado: setas, X, Z, Q/W, Enter".into(), String::new()),
             (TAB_JOGO, 0) => ("Continuar".into(), String::new()),
-            (TAB_JOGO, 1) => ("Salvar estado".into(), String::new()),
-            (TAB_JOGO, 2) => ("Carregar estado".into(), String::new()),
-            (TAB_JOGO, 3) => ("Slot".into(), format!("{}", s.slot)),
-            (TAB_JOGO, 4) => ("Velocidade".into(), match s.speed {
+            (TAB_JOGO, 1) => ("Trocar de jogo".into(), String::new()),
+            (TAB_JOGO, 2) => ("Salvar estado".into(), String::new()),
+            (TAB_JOGO, 3) => ("Carregar estado".into(), String::new()),
+            (TAB_JOGO, 4) => ("Slot".into(), format!("{}", s.slot)),
+            (TAB_JOGO, 5) => ("Velocidade".into(), match s.speed {
                 0 => "0,5× (câmera lenta)".into(),
                 n => format!("{n}×"),
             }),
-            (TAB_JOGO, 5) => ("Frameskip".into(), s.frameskip.label().into()),
-            (TAB_JOGO, 6) => ("Cheats".into(), if self.hardcore {
+            (TAB_JOGO, 6) => ("Frameskip".into(), s.frameskip.label().into()),
+            (TAB_JOGO, 7) => ("Cheats".into(), if self.hardcore {
                 "Bloqueado (hardcore)".into()
             } else { match self.cheats.get(self.cheat_index) {
                 Some(entry) => format!(
@@ -1310,9 +1361,9 @@ impl App {
                 ),
                 None => "Sem códigos".into(),
             } }),
-            (TAB_JOGO, 7) => ("Tirar foto".into(), String::new()),
-            (TAB_JOGO, 8) => ("Reiniciar jogo".into(), String::new()),
-            (TAB_JOGO, 9) => ("Modo hardcore".into(),
+            (TAB_JOGO, 8) => ("Tirar foto".into(), String::new()),
+            (TAB_JOGO, 9) => ("Reiniciar jogo".into(), String::new()),
+            (TAB_JOGO, 10) => ("Modo hardcore".into(),
                 if self.hardcore { "Ligado".into() } else { "Desligado".into() }),
             (TAB_JOGO, _) => ("Restaurar backup".into(), String::new()),
             (TAB_SISTEMA, 0) => ("Salvar ajustes em".into(), match self.scope {
@@ -1392,10 +1443,10 @@ impl App {
                 s.audio_latency_ms =
                     (s.audio_latency_ms as i32 + dir * 10).clamp(20, 150) as u16;
             }
-            (TAB_JOGO, 3) => {
+            (TAB_JOGO, 4) => {
                 s.slot = ((s.slot as i32 - 1 + dir).rem_euclid(4) + 1) as u8;
             }
-            (TAB_JOGO, 4) => {
+            (TAB_JOGO, 5) => {
                 // Câmera lenta (0) fora do hardcore (task 84).
                 let speeds: &[u32] = if self.hardcore { &[1, 2, 4] } else { &[0, 1, 2, 4] };
                 let i = speeds.iter().position(|&v| v == s.speed).unwrap_or(0) as i32;
@@ -1409,8 +1460,8 @@ impl App {
                 let i = all.iter().position(|&v| v == s.rewind_interval).unwrap_or(1) as i32;
                 s.rewind_interval = all[(i + dir).rem_euclid(4) as usize];
             }
-            (TAB_JOGO, 5) => s.frameskip = s.frameskip.cycle(dir),
-            (TAB_JOGO, 6) if !self.cheats.is_empty() => {
+            (TAB_JOGO, 6) => s.frameskip = s.frameskip.cycle(dir),
+            (TAB_JOGO, 7) if !self.cheats.is_empty() => {
                 self.cheat_index =
                     (self.cheat_index as i32 + dir).rem_euclid(self.cheats.len() as i32) as usize;
                 changed = false; // navegar cheat não é ajuste persistido
@@ -1438,16 +1489,24 @@ impl App {
         let row = self.selected[self.tab];
         match (self.tab, row) {
             (TAB_JOGO, 0) => self.menu_open = false,
-            (TAB_JOGO, 1) => self.save_state(),
-            (TAB_JOGO, 2) => self.load_state(),
-            (TAB_JOGO, 6) => self.toggle_cheat(),
-            (TAB_JOGO, 7) => {
+            (TAB_JOGO, 1) => {
+                // Trocar de jogo (task 68): grava o save e volta
+                // pro navegador sem sair do emulador.
+                if self.save_battery() {
+                    self.open_browser = true;
+                    self.menu_open = false;
+                }
+            }
+            (TAB_JOGO, 2) => self.save_state(),
+            (TAB_JOGO, 3) => self.load_state(),
+            (TAB_JOGO, 7) => self.toggle_cheat(),
+            (TAB_JOGO, 8) => {
                 let _ = canvas;
                 self.screenshot()
             }
-            (TAB_JOGO, 8) => self.reset(),
-            (TAB_JOGO, 9) => self.toggle_hardcore(),
-            (TAB_JOGO, 10) => self.restore_backup(),
+            (TAB_JOGO, 9) => self.reset(),
+            (TAB_JOGO, 10) => self.toggle_hardcore(),
+            (TAB_JOGO, 11) => self.restore_backup(),
             (TAB_SISTEMA, 2) => {
                 let hardcore = self.settings.hardcore;
                 self.settings = Settings::default();
@@ -1693,7 +1752,7 @@ impl App {
             }
             // Linhas da aba
             for row in 0..TAB_ROWS[self.tab] {
-                let iy = y + 118 + row as i32 * 28;
+                let iy = y + 112 + row as i32 * 26;
                 let selected = row == self.selected[self.tab];
                 if selected {
                     canvas.rounded(x + 20, iy - 4, w - 40, 27, 8, Some((0x1D4A44, 255)), None);
@@ -1710,11 +1769,11 @@ impl App {
                     canvas.text_h(x + w - 48, iy, 19, 0x7FA8A0, "›");
                 }
             }
-            let help = if self.tab == TAB_JOGO && self.selected[TAB_JOGO] == 9 {
+            let help = if self.tab == TAB_JOGO && self.selected[TAB_JOGO] == 10 {
                 "A confirma: entra/sai só reiniciando o jogo"
             } else if self.tab == TAB_CONTROLES && self.selected[TAB_CONTROLES] >= 4 {
                 "Segure R3 ou Backspace no jogo pra voltar no tempo"
-            } else if self.tab == TAB_JOGO && self.selected[TAB_JOGO] == 6 {
+            } else if self.tab == TAB_JOGO && self.selected[TAB_JOGO] == 7 {
                 self.cheats
                     .get(self.cheat_index)
                     .map(|c| c.name.as_str())
@@ -1929,9 +1988,422 @@ fn auto_skip(lag: Duration, work: Duration, period: Duration, streak: u32) -> bo
     }
 }
 
+
+// ---------- Sessão: navegador <-> jogo (task 68) ----------
+
+enum Outcome {
+    Quit,
+    Browser,
+}
+
+/// Carrega ROM (solto/zip/7z) e detecta o sistema, igual à CLI.
+fn load_game(path: &Path) -> Result<(Arc<[u8]>, Kind), String> {
+    let loaded = crate::archive::load(path)?;
+    let kind = crate::detect(&loaded.bytes).unwrap_or_else(|| {
+        let lower = path.to_string_lossy().to_ascii_lowercase();
+        if lower.ends_with(".gba") {
+            Kind::Gba
+        } else if lower.ends_with(".gbc") {
+            Kind::Gbc
+        } else {
+            Kind::Gb
+        }
+    });
+    Ok((loaded.bytes, kind))
+}
+
+fn library_path(opts: &PlayOptions) -> PathBuf {
+    let global = match &opts.config_dir {
+        Some(dir) => dir.join("capixaba-emu.cfg"),
+        None => config::global_path(),
+    };
+    global.with_file_name("capixaba-biblioteca.txt")
+}
+
+/// Abre direto num jogo; pelo menu dá pra trocar pelo navegador.
 pub fn play(rom: Arc<[u8]>, kind: Kind, rom_path: PathBuf, opts: PlayOptions) -> Result<(), String> {
-    let mut app = App::new(rom, kind, rom_path, &opts).map_err(|e| format!("Erro ao abrir save: {e}"))?;
-    let mut sdl = Sdl::new(opts.fullscreen, app.sys.width(), app.sys.height())?;
+    session(Some((rom, kind, rom_path)), opts)
+}
+
+/// Abre sem ROM: cai no navegador de ROMs (task 68).
+pub fn play_without_rom(opts: PlayOptions) -> Result<(), String> {
+    session(None, opts)
+}
+
+fn session(
+    first: Option<(Arc<[u8]>, Kind, PathBuf)>,
+    opts: PlayOptions,
+) -> Result<(), String> {
+    let mut sdl = Sdl::new(opts.fullscreen, 240, 160)?;
+    let lib_path = library_path(&opts);
+    let mut next = first;
+    loop {
+        let (rom, kind, rom_path) = match next.take() {
+            Some(game) => game,
+            None => {
+                let Some(path) = run_browser(&mut sdl, &opts, &lib_path)? else {
+                    return Ok(());
+                };
+                let (rom, kind) = load_game(&path)?;
+                (rom, kind, path)
+            }
+        };
+        // Recentes/última pasta do navegador (task 68).
+        let mut library = Library::load(lib_path.clone());
+        library.touch_recent(&rom_path);
+        if let Err(e) = library.save() {
+            eprintln!("Biblioteca: {e}");
+        }
+        let app = App::new(rom, kind, rom_path, &opts)
+            .map_err(|e| format!("Erro ao abrir save: {e}"))?;
+        sdl.resize_game(app.sys.width(), app.sys.height());
+        sdl.clear_audio();
+        match run_game(app, &mut sdl, &opts)? {
+            Outcome::Quit => return Ok(()),
+            Outcome::Browser => continue,
+        }
+    }
+}
+
+/// Loop do navegador: desenha no canvas 640x480 e apresenta pela
+/// textura de overlay. Devolve a ROM escolhida ou None (sair).
+fn run_browser(
+    sdl: &mut Sdl,
+    opts: &PlayOptions,
+    lib_path: &Path,
+) -> Result<Option<PathBuf>, String> {
+    let library = Library::load(lib_path.to_path_buf());
+    let mut browser = Browser::new(library, opts.start_dir.clone());
+    let mut canvas = Canvas::new();
+    let frame_time = Duration::from_secs_f64(1.0 / 59.73);
+    let mut next_frame = Instant::now();
+    let mut frames = 0u64;
+    let mut axis_cooldown = 0u32;
+    let mut axis_x = 0i16;
+    let mut axis_y = 0i16;
+    // Capa decodificada só quando a seleção muda.
+    let mut cover_cache: Option<(PathBuf, Option<browser::Cover>)> = None;
+    loop {
+        let mut chosen: Option<PathBuf> = None;
+        let mut quit = false;
+        loop {
+            let mut event = [0u8; 56];
+            let has = unsafe { SDL_PollEvent(event.as_mut_ptr()) };
+            if has == 0 {
+                break;
+            }
+            let ev_type = u32::from_le_bytes(event[0..4].try_into().unwrap());
+            match ev_type {
+                EV_QUIT => quit = true,
+                EV_KEYDOWN => {
+                    let sym = i32::from_le_bytes(event[20..24].try_into().unwrap());
+                    match sym {
+                        27 => {
+                            if !browser.back() {
+                                quit = true;
+                            }
+                        }
+                        1073741906 => browser.move_selection(-1), // cima
+                        1073741905 => browser.move_selection(1),  // baixo
+                        1073741904 => browser.move_selection(-12), // esquerda: página
+                        1073741903 => browser.move_selection(12),  // direita: página
+                        1073741898 => browser.selected = 0,        // Home
+                        1073741901 => browser.move_selection(i32::MAX / 2), // End
+                        13 => chosen = browser.activate(),          // Enter
+                        9 => {
+                            // Tab: Pastas -> Recentes -> Favoritos
+                            let mode = browser.mode.cycle(1);
+                            browser.set_mode(mode);
+                        }
+                        1073741883 => browser.toggle_favorite_selected(), // F2
+                        8 => {
+                            // Backspace apaga a busca; sem busca, volta.
+                            if browser.query.is_empty() {
+                                if !browser.back() {
+                                    quit = true;
+                                }
+                            } else {
+                                browser.erase_query();
+                            }
+                        }
+                        // Digitar filtra (busca por nome, sem acento).
+                        32..=126 => {
+                            if let Some(ch) = char::from_u32(sym as u32) {
+                                browser.type_query(ch);
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                EV_CONTROLLER_BUTTONDOWN => match event[12] {
+                    11 => browser.move_selection(-1),
+                    12 => browser.move_selection(1),
+                    13 => browser.move_selection(-12),
+                    14 => browser.move_selection(12),
+                    0 | 6 => chosen = browser.activate(), // A/Start
+                    1 => {
+                        if !browser.back() {
+                            quit = true;
+                        }
+                    }
+                    2 => browser.toggle_favorite_selected(), // X
+                    3 => browser.query.clear(),              // Y limpa busca
+                    9 => {
+                        let mode = browser.mode.cycle(-1);
+                        browser.set_mode(mode);
+                    }
+                    10 => {
+                        let mode = browser.mode.cycle(1);
+                        browser.set_mode(mode);
+                    }
+                    _ => {}
+                },
+                EV_CONTROLLER_AXIS => {
+                    let value = i16::from_le_bytes(event[16..18].try_into().unwrap());
+                    match event[12] {
+                        0 => axis_x = value,
+                        1 => axis_y = value,
+                        _ => {}
+                    }
+                }
+                EV_CONTROLLER_DEVICEADDED => sdl.open_controller(),
+                EV_CONTROLLER_DEVICEREMOVED => sdl.close_controller(),
+                _ => {}
+            }
+        }
+        // Analógico navega com pausa entre passos.
+        if axis_cooldown > 0 {
+            axis_cooldown -= 1;
+        } else if axis_y > 16000 {
+            browser.move_selection(1);
+            axis_cooldown = 9;
+        } else if axis_y < -16000 {
+            browser.move_selection(-1);
+            axis_cooldown = 9;
+        } else if axis_x > 16000 {
+            browser.move_selection(12);
+            axis_cooldown = 12;
+        } else if axis_x < -16000 {
+            browser.move_selection(-12);
+            axis_cooldown = 12;
+        }
+        if let Some(path) = chosen {
+            if let Some(dir) = path.parent() {
+                browser.library.last_dir = Some(dir.to_path_buf());
+            }
+            if let Err(e) = browser.library.save() {
+                eprintln!("Biblioteca: {e}");
+            }
+            return Ok(Some(path));
+        }
+        draw_browser(&mut canvas, &browser, &mut cover_cache);
+        sdl.present_browser(&canvas.px);
+        frames += 1;
+        if let Some(max) = opts.max_frames {
+            if frames >= max {
+                quit = true;
+            }
+        }
+        if quit {
+            if let Some(path) = &opts.screenshot {
+                let mut ppm = format!("P6\n{SCREEN_W} {SCREEN_H}\n255\n").into_bytes();
+                for px in &canvas.px {
+                    ppm.extend_from_slice(&[(px >> 16) as u8, (px >> 8) as u8, *px as u8]);
+                }
+                std::fs::write(path, ppm).map_err(|e| format!("screenshot: {e}"))?;
+            }
+            if let Err(e) = browser.library.save() {
+                eprintln!("Biblioteca: {e}");
+            }
+            return Ok(None);
+        }
+        let now = Instant::now();
+        next_frame = frame_deadline(next_frame, frame_time, now);
+        if next_frame > now {
+            std::thread::sleep(next_frame - now);
+        }
+    }
+}
+
+fn truncate_to_width(text: &str, height: usize, max_w: i32) -> String {
+    if font::text_width(text, height) as i32 <= max_w {
+        return text.to_owned();
+    }
+    let mut out = String::new();
+    for ch in text.chars() {
+        if font::text_width(&format!("{out}{ch}…"), height) as i32 > max_w {
+            break;
+        }
+        out.push(ch);
+    }
+    out.push('…');
+    out
+}
+
+/// Tela do navegador no mesmo visual do menu (task 68).
+fn draw_browser(
+    canvas: &mut Canvas,
+    browser: &Browser,
+    cover_cache: &mut Option<(PathBuf, Option<browser::Cover>)>,
+) {
+    canvas.alpha_mode = false;
+    canvas.fill(0x101418);
+    let (x, y, w, h) = (24, 14, 592, 452);
+    canvas.rounded(x, y, w, h, 14, Some((0x14202A, 255)), Some(0x2EC4B6));
+    canvas.text_centered_h(
+        y + 12,
+        28,
+        0xFFFFFF,
+        concat!("CAPIXABA EMU ", env!("CARGO_PKG_VERSION")),
+    );
+    // Abas Pastas/Recentes/Favoritos
+    let modes = [BrowserMode::Pastas, BrowserMode::Recentes, BrowserMode::Favoritos];
+    let widths: Vec<i32> = modes
+        .iter()
+        .map(|m| font::text_width(m.label(), 16) as i32 + 24)
+        .collect();
+    let total: i32 = widths.iter().sum::<i32>() + 16;
+    let mut tx = x + (w - total) / 2;
+    for (i, mode) in modes.iter().enumerate() {
+        if *mode == browser.mode {
+            canvas.rounded(tx, y + 48, widths[i], 28, 8, Some((0x1D4A44, 255)), Some(0x2EC4B6));
+        }
+        let color = if *mode == browser.mode { 0xFFFFFF } else { 0x8FA8AE };
+        let tw = font::text_width(mode.label(), 16) as i32;
+        canvas.text_h(tx + (widths[i] - tw) / 2, y + 53, 16, color, mode.label());
+        tx += widths[i] + 8;
+    }
+    let context = truncate_to_width(&browser.context_label(), 15, w - 48);
+    canvas.text_h(x + 24, y + 84, 15, 0x9AD1C8, &context);
+    if !browser.query.is_empty() {
+        let query = format!("Busca: {}", browser.query);
+        canvas.text_right_h(x + w - 24, y + 84, 15, 0x2EC4B6, &query);
+    }
+    // Lista (esquerda) + capa/detalhe (direita)
+    let list_x = x + 16;
+    let list_w = 372;
+    let list_y = y + 108;
+    let row_h = 26;
+    let visible = 12usize;
+    let start = browser
+        .selected
+        .saturating_sub(visible - 1)
+        .min(browser.entries.len().saturating_sub(visible));
+    if browser.entries.is_empty() {
+        let empty = match browser.mode {
+            BrowserMode::Pastas => "Nenhuma ROM nesta pasta",
+            BrowserMode::Recentes => "Nenhum jogo aberto ainda",
+            BrowserMode::Favoritos => "Nenhum favorito (X ou F2 favorita)",
+        };
+        canvas.text_h(list_x + 12, list_y + 8, 17, 0x8FA8AE, empty);
+    }
+    for (i, entry) in browser.entries.iter().enumerate().skip(start).take(visible) {
+        let iy = list_y + (i - start) as i32 * row_h;
+        let selected = i == browser.selected;
+        if selected {
+            canvas.rounded(list_x, iy - 3, list_w, 25, 7, Some((0x1D4A44, 255)), None);
+            canvas.text_h(list_x + 8, iy, 17, 0x2EC4B6, ">");
+        }
+        let favorite = browser.library.is_favorite(&entry.path);
+        let label = if entry.is_dir {
+            format!("[{}]", entry.name)
+        } else {
+            entry.name.clone()
+        };
+        let label = truncate_to_width(&label, 17, list_w - 92);
+        let color = if selected {
+            0xFFFFFF
+        } else if entry.is_dir {
+            0x9AD1C8
+        } else {
+            0xC8D6DA
+        };
+        canvas.text_h(list_x + 28, iy, 17, color, &label);
+        if favorite {
+            canvas.text_h(list_x + list_w - 66, iy, 17, 0xFFD166, "*");
+        }
+        canvas.text_right_h(
+            list_x + list_w - 10,
+            iy,
+            14,
+            0x7FA8A0,
+            entry.system_label(),
+        );
+    }
+    // Painel da capa
+    let (cx, cy, cw, ch) = (x + 404, list_y, 164, 250);
+    canvas.rounded(cx, cy, cw, ch, 10, Some((0x0E181F, 255)), Some(0x27555C));
+    if let Some(entry) = browser.selected_entry() {
+        let cover = if entry.is_dir {
+            None
+        } else {
+            match browser::cover_path(&entry.path) {
+                Some(path) => {
+                    if cover_cache.as_ref().map(|(p, _)| p) != Some(&path) {
+                        let decoded = browser::decode_cover(&path);
+                        *cover_cache = Some((path, decoded));
+                    }
+                    cover_cache.as_ref().and_then(|(_, d)| d.as_ref())
+                }
+                None => None,
+            }
+        };
+        match cover {
+            Some((iw, ih, pixels)) => {
+                let scale = ((cw - 16) as f32 / *iw as f32)
+                    .min((ch - 56) as f32 / *ih as f32);
+                let (dw, dh) = (
+                    (*iw as f32 * scale).max(1.0) as i32,
+                    (*ih as f32 * scale).max(1.0) as i32,
+                );
+                let (ox, oy) = (cx + (cw - dw) / 2, cy + 12);
+                for py in 0..dh {
+                    let sy = (py as usize * ih / dh.max(1) as usize).min(ih - 1);
+                    for px in 0..dw {
+                        let sx = (px as usize * iw / dw.max(1) as usize).min(iw - 1);
+                        let (dx, dy) = (ox + px, oy + py);
+                        if dx >= 0 && dy >= 0 && dx < SCREEN_W as i32 && dy < SCREEN_H as i32 {
+                            canvas.px[dy as usize * SCREEN_W + dx as usize] =
+                                pixels[sy * iw + sx];
+                        }
+                    }
+                }
+            }
+            None => {
+                let label = if entry.is_dir { "Pasta" } else { entry.system_label() };
+                let tw = font::text_width(label, 30) as i32;
+                canvas.text_h(cx + (cw - tw) / 2, cy + 90, 30, 0x2EC4B6, label);
+            }
+        }
+        let name = truncate_to_width(&entry.name, 15, cw - 16);
+        let tw = font::text_width(&name, 15) as i32;
+        canvas.text_h(cx + (cw - tw) / 2, cy + ch - 40, 15, 0xDCE8EA, &name);
+        let detail = if browser.library.is_favorite(&entry.path) {
+            "Favorito"
+        } else {
+            entry.system_label()
+        };
+        let tw = font::text_width(detail, 14) as i32;
+        canvas.text_h(cx + (cw - tw) / 2, cy + ch - 20, 14, 0x7FA8A0, detail);
+    }
+    let count = format!(
+        "{}/{}",
+        if browser.entries.is_empty() { 0 } else { browser.selected + 1 },
+        browser.entries.len()
+    );
+    canvas.text_h(x + 24, y + h - 52, 14, 0x7FA8A0, &count);
+    if !browser.message.is_empty() {
+        canvas.text_right_h(x + w - 24, y + h - 52, 14, 0xFFD166, &browser.message);
+    }
+    canvas.text_centered_h(
+        y + h - 28,
+        14,
+        0x7FA8A0,
+        "A abre   B volta   X favorita   L/R listas   digite pra buscar",
+    );
+}
+
+fn run_game(mut app: App, sdl: &mut Sdl, opts: &PlayOptions) -> Result<Outcome, String> {
     let mut canvas = Canvas::new();
     let frame_time = Duration::from_secs_f64(1.0 / 59.73);
     let mut next_frame = Instant::now();
@@ -1963,7 +2435,7 @@ pub fn play(rom: Arc<[u8]>, kind: Kind, rom_path: PathBuf, opts: PlayOptions) ->
     let mut filter_cache: Option<(i32, i32, u8, u8)> = None;
     let session_start = Instant::now();
 
-    while !app.quit {
+    while !app.quit && !app.open_browser {
         let before = (app.menu_open, app.fast_forward, app.settings.speed, app.settings.sound_on, app.settings.frameskip, app.settings.audio_latency_ms);
         // Eventos
         loop {
@@ -2269,6 +2741,7 @@ pub fn play(rom: Arc<[u8]>, kind: Kind, rom_path: PathBuf, opts: PlayOptions) ->
         }
         if let Some(max) = opts.max_frames {
             if app.frames >= max {
+                app.quit = true;
                 break;
             }
         }
@@ -2290,6 +2763,11 @@ pub fn play(rom: Arc<[u8]>, kind: Kind, rom_path: PathBuf, opts: PlayOptions) ->
         std::fs::write(path, ppm).map_err(|e| format!("screenshot: {e}"))?;
     }
     if !app.save_battery() { return Err("Falha ao gravar save".into()); }
+    let outcome = if app.open_browser && !app.quit {
+        Outcome::Browser
+    } else {
+        Outcome::Quit
+    };
     if perf_file.is_some() {
         eprintln!(
             "sessão: {} frames em {:.1}s (log de desempenho gravado)",
@@ -2297,7 +2775,7 @@ pub fn play(rom: Arc<[u8]>, kind: Kind, rom_path: PathBuf, opts: PlayOptions) ->
             session_start.elapsed().as_secs_f64()
         );
     }
-    Ok(())
+    Ok(outcome)
 }
 
 #[cfg(test)]

@@ -184,6 +184,8 @@ pub fn bank_dirs(rom_path: &Path) -> Vec<PathBuf> {
     if let Ok(exe) = std::env::current_exe() {
         if let Some(dir) = exe.parent() {
             dirs.push(dir.join("cheats"));
+            // AppImage/instalado: usr/bin -> usr/share/capixaba-emu/cheats
+            dirs.push(dir.join("../share/capixaba-emu/cheats"));
         }
     }
     if let Some(dir) = rom_path.parent() {

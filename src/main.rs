@@ -1,13 +1,19 @@
 //! CLI headless: info / run (dump PPM) / bench.
 //! O frontend gráfico (SDL2, menu grande) entra depois, usando o mesmo core.
 
+#[cfg(feature = "dev-tools")]
 use capixaba_emu::gb::Gb;
+#[cfg(feature = "dev-tools")]
 use capixaba_emu::gba::Gba;
 use capixaba_emu::frontend::{
-    play, Frameskip, PlayOptions, TAB_AUDIO, TAB_CONTROLES, TAB_JOGO, TAB_SISTEMA, TAB_VIDEO,
+    play, play_without_rom, Frameskip, PlayOptions, TAB_AUDIO, TAB_CONTROLES, TAB_JOGO,
+    TAB_SISTEMA, TAB_VIDEO,
 };
-use capixaba_emu::{detect, title_of, Kind, System};
+use capixaba_emu::{detect, title_of, Kind};
+#[cfg(feature = "dev-tools")]
+use capixaba_emu::System;
 use std::path::PathBuf;
+#[cfg(feature = "dev-tools")]
 use std::time::Instant;
 
 fn load(path: &str) -> (capixaba_emu::archive::LoadedRom, Kind) {
@@ -37,7 +43,95 @@ fn main() {
         println!("capixaba-emu {}", env!("CARGO_PKG_VERSION"));
         return;
     }
-    let usage = "uso: capixaba-emu <play|info|run|bench|diag|test> <rom[.zip|.7z]> [opções]\n  play: --fullscreen --menu[=video|audio|controles|jogo|sistema] --fit --frames N --screenshot arq.ppm --perf-log arq.csv --frameskip auto|0|1|2\n  test: roda test ROM GB (Blargg/Mooneye) [frames]";
+    #[cfg(feature = "dev-tools")]
+    let usage = "uso: capixaba-emu [play] [rom[.zip|.7z]|pasta] [opções]  (sem ROM abre o navegador)\n       capixaba-emu <info|run|bench|diag|test> <rom[.zip|.7z]> [opções]\n  play: --fullscreen --menu[=video|audio|controles|jogo|sistema] --fit --frames N --screenshot arq.ppm --perf-log arq.csv --frameskip auto|0|1|2\n  test: roda test ROM GB (Blargg/Mooneye) [frames]";
+    #[cfg(not(feature = "dev-tools"))]
+    let usage = "uso: capixaba-emu [play] [rom[.zip|.7z]|pasta] [opções]  (sem ROM abre o navegador)\n  play: --fullscreen --menu[=video|audio|controles|jogo|sistema] --fit --frames N --screenshot arq.ppm --frameskip auto|0|1|2";
+    // Sem comando, só "play", caminho de pasta ou ROM solta:
+    // navegador de ROMs ou jogo direto (task 68).
+    let command = args.get(1).map(String::as_str);
+    let play_like = matches!(command, None | Some("play"))
+        || command.is_some_and(|c| {
+            #[cfg(feature = "dev-tools")]
+            {
+                !matches!(c, "info" | "run" | "bench" | "diag" | "test")
+            }
+            #[cfg(not(feature = "dev-tools"))]
+            {
+                c != "info"
+            }
+        });
+    if play_like {
+        let mut opts = PlayOptions::default();
+        let mut rom_arg: Option<String> = None;
+        let mut i = if command == Some("play") { 2 } else { 1 };
+        while i < args.len() {
+            match args[i].as_str() {
+                "--fullscreen" => opts.fullscreen = true,
+                "--menu" => opts.start_in_menu = true,
+                other if other.starts_with("--menu=") => {
+                    opts.start_in_menu = true;
+                    opts.start_tab = match &other["--menu=".len()..] {
+                        "video" | "vídeo" => TAB_VIDEO,
+                        "audio" | "áudio" => TAB_AUDIO,
+                        "controles" => TAB_CONTROLES,
+                        "sistema" => TAB_SISTEMA,
+                        _ => TAB_JOGO,
+                    };
+                }
+                "--fit" => opts.fit_screen = true,
+                "--frames" => {
+                    i += 1;
+                    opts.max_frames = args.get(i).and_then(|s| s.parse().ok());
+                }
+                "--screenshot" => {
+                    i += 1;
+                    opts.screenshot = args.get(i).map(PathBuf::from);
+                }
+                #[cfg(feature = "dev-tools")]
+                "--perf-log" => {
+                    i += 1;
+                    opts.perf_log = args.get(i).map(PathBuf::from);
+                }
+                "--frameskip" => {
+                    i += 1;
+                    match args.get(i).and_then(|s| Frameskip::parse(s)) {
+                        Some(f) => {
+                            opts.frameskip = f;
+                            opts.frameskip_set = true;
+                        }
+                        None => {
+                            eprintln!("--frameskip espera auto, 0, 1 ou 2");
+                            std::process::exit(2);
+                        }
+                    }
+                }
+                other if other.starts_with("--") => eprintln!("opção ignorada: {other}"),
+                other => {
+                    if rom_arg.is_none() {
+                        rom_arg = Some(other.to_owned());
+                    }
+                }
+            }
+            i += 1;
+        }
+        let result = match rom_arg {
+            Some(path) if std::path::Path::new(&path).is_dir() => {
+                opts.start_dir = Some(PathBuf::from(path));
+                play_without_rom(opts)
+            }
+            Some(path) => {
+                let (loaded, kind) = load(&path);
+                play(loaded.bytes.clone(), kind, PathBuf::from(path), opts)
+            }
+            None => play_without_rom(opts),
+        };
+        if let Err(e) = result {
+            eprintln!("{e}");
+            std::process::exit(1);
+        }
+        return;
+    }
     if args.len() < 3 {
         eprintln!("{usage}");
         std::process::exit(2);
@@ -45,55 +139,7 @@ fn main() {
     let (loaded, kind) = load(&args[2]);
     let rom = loaded.bytes.clone(); // Arc: clone barato
     match args[1].as_str() {
-        "play" => {
-            let mut opts = PlayOptions::default();
-            let mut i = 3;
-            while i < args.len() {
-                match args[i].as_str() {
-                    "--fullscreen" => opts.fullscreen = true,
-                    "--menu" => opts.start_in_menu = true,
-                    other if other.starts_with("--menu=") => {
-                        opts.start_in_menu = true;
-                        opts.start_tab = match &other["--menu=".len()..] {
-                            "video" | "vídeo" => TAB_VIDEO,
-                            "audio" | "áudio" => TAB_AUDIO,
-                            "controles" => TAB_CONTROLES,
-                            "sistema" => TAB_SISTEMA,
-                            _ => TAB_JOGO,
-                        };
-                    }
-                    "--fit" => opts.fit_screen = true,
-                    "--frames" => {
-                        i += 1;
-                        opts.max_frames = args.get(i).and_then(|s| s.parse().ok());
-                    }
-                    "--screenshot" => {
-                        i += 1;
-                        opts.screenshot = args.get(i).map(PathBuf::from);
-                    }
-                    "--perf-log" => {
-                        i += 1;
-                        opts.perf_log = args.get(i).map(PathBuf::from);
-                    }
-                    "--frameskip" => {
-                        i += 1;
-                        match args.get(i).and_then(|s| Frameskip::parse(s)) {
-                            Some(f) => { opts.frameskip = f; opts.frameskip_set = true; }
-                            None => {
-                                eprintln!("--frameskip espera auto, 0, 1 ou 2");
-                                std::process::exit(2);
-                            }
-                        }
-                    }
-                    other => eprintln!("opção ignorada: {other}"),
-                }
-                i += 1;
-            }
-            if let Err(e) = play(rom, kind, PathBuf::from(&args[2]), opts) {
-                eprintln!("{e}");
-                std::process::exit(1);
-            }
-        }
+        #[cfg(feature = "dev-tools")]
         "test" => {
             // Roda uma test ROM (Blargg/Mooneye): saída serial e/ou
             // protocolo de memória do Blargg ($A000 status, $A004 texto)
@@ -148,6 +194,7 @@ fn main() {
                     rom.get(0x149).copied().unwrap_or(0));
             }
         }
+        #[cfg(feature = "dev-tools")]
         "diag" => {
             // Roda N frames e imprime o estado interno (GBA)
             let frames: u32 = args.get(3).and_then(|s| s.parse().ok()).unwrap_or(600);
@@ -174,6 +221,7 @@ fn main() {
             eprintln!("{frames} quadros em {:.2?} ({:.1} fps de diagnóstico)",
                 elapsed, frames as f64 / elapsed.as_secs_f64().max(1e-9));
         }
+        #[cfg(feature = "dev-tools")]
         "run" | "bench" => {
             let frames: u32 = args.get(3).and_then(|s| s.parse().ok()).unwrap_or(60);
             let mut sys = capixaba_emu::make_system_arc(rom, kind);

@@ -58,14 +58,61 @@ jobs:
               run: |
                   sh scripts/empacotar-release.sh "${GITHUB_REF_NAME#v}" \
                       - target/release/capixaba-emu dist
+            - name: AppImage Linux x86_64 (SDL2 embutida)
+              run: |
+                  sh scripts/build-appimage.sh "${GITHUB_REF_NAME#v}" \
+                      target/release/capixaba-emu dist
             - uses: actions/upload-artifact@v4
               with:
                   name: release-pc
+                  path: |
+                      dist/*.zip
+                      dist/*.AppImage
+                  if-no-files-found: error
+
+    build-windows:
+        runs-on: windows-latest
+        steps:
+            - uses: actions/checkout@v4
+            - uses: dtolnay/rust-toolchain@stable
+              with:
+                  components: clippy
+            - name: Baixar SDL2 (pacote devel VC)
+              shell: pwsh
+              run: |
+                  $version = "2.30.11"
+                  Invoke-WebRequest "https://github.com/libsdl-org/SDL/releases/download/release-$version/SDL2-devel-$version-VC.zip" -OutFile sdl2.zip
+                  Expand-Archive sdl2.zip -DestinationPath sdl2
+                  $lib = (Resolve-Path "sdl2/SDL2-$version/lib/x64").Path
+                  "SDL2_LIB_DIR=$lib" | Out-File -FilePath $env:GITHUB_ENV -Append
+                  "SDL2_DLL=$lib/SDL2.dll" | Out-File -FilePath $env:GITHUB_ENV -Append
+                  $lib | Out-File -FilePath $env:GITHUB_PATH -Append
+            - name: Conferir versão da tag
+              shell: pwsh
+              run: |
+                  $version = $env:GITHUB_REF_NAME -replace '^v', ''
+                  if (-not (Select-String -Path Cargo.toml -Pattern "^version = `"$version`"" -Quiet)) {
+                      Write-Error "Tag $env:GITHUB_REF_NAME não bate com Cargo.toml"; exit 1 }
+            - name: Testes e clippy (Windows)
+              run: |
+                  cargo test --release --locked
+                  cargo clippy --release --all-targets --locked -- -D warnings
+            - name: Gerar banco de cheats (libretro-database)
+              shell: bash
+              run: sh scripts/gerar-banco-cheats.sh
+            - name: Empacotar (zip portátil com SDL2.dll)
+              shell: bash
+              run: |
+                  sh scripts/empacotar-release.sh "${GITHUB_REF_NAME#v}" \
+                      - - dist target/release/capixaba-emu.exe "$SDL2_DLL"
+            - uses: actions/upload-artifact@v4
+              with:
+                  name: release-windows
                   path: dist/*.zip
                   if-no-files-found: error
 
     release:
-        needs: [build-r36s, build-pc]
+        needs: [build-r36s, build-pc, build-windows]
         runs-on: ubuntu-latest
         steps:
             - uses: actions/checkout@v4
@@ -88,10 +135,15 @@ jobs:
                       echo
                       echo "Baixe \`capixaba-emu-r36s-v$version.zip\`, copie a pasta para \`/storage/capixaba-emu-r36s\`, rode \`sh instalar-archr.sh\` uma vez e reinicie o EmulationStation."
                       echo
+                      echo "## PC (Windows e Linux)"
+                      echo
+                      echo "Windows: baixe \`capixaba-emu-windows-v$version.zip\`, extraia e abra \`capixaba-emu.exe\` (a SDL2.dll já vai junto; sem ROM abre o navegador)."
+                      echo "Linux: \`capixaba-emu-v$version-x86_64.AppImage\` é um arquivo único com SDL2 embutida — dê permissão de execução e abra; ou use o zip \`capixaba-emu-pc-linux-v$version.zip\`."
+                      echo
                       echo "## SHA-256"
                       echo
                       echo '```'
-                      (cd dist && sha256sum *.zip)
+                      (cd dist && sha256sum *.zip *.AppImage)
                       echo '```'
                   } >> notas.md
                   cat notas.md
@@ -99,6 +151,6 @@ jobs:
               env:
                   GH_TOKEN: ${{ github.token }}
               run: |
-                  gh release create "$GITHUB_REF_NAME" dist/*.zip \
+                  gh release create "$GITHUB_REF_NAME" dist/*.zip dist/*.AppImage \
                       --title "capixaba-emu $GITHUB_REF_NAME" \
                       --notes-file notas.md

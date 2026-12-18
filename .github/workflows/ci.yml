@@ -33,3 +33,27 @@ jobs:
                   name: capixaba-emu-aarch64
                   path: target/aarch64-unknown-linux-gnu/r36s/capixaba-emu
                   if-no-files-found: error
+
+    build-windows:
+        runs-on: windows-latest
+        steps:
+            - uses: actions/checkout@v4
+            - uses: dtolnay/rust-toolchain@stable
+            - name: Baixar SDL2 (pacote devel VC)
+              shell: pwsh
+              run: |
+                  $version = "2.30.11"
+                  Invoke-WebRequest "https://github.com/libsdl-org/SDL/releases/download/release-$version/SDL2-devel-$version-VC.zip" -OutFile sdl2.zip
+                  Expand-Archive sdl2.zip -DestinationPath sdl2
+                  $lib = (Resolve-Path "sdl2/SDL2-$version/lib/x64").Path
+                  "SDL2_LIB_DIR=$lib" | Out-File -FilePath $env:GITHUB_ENV -Append
+                  $lib | Out-File -FilePath $env:GITHUB_PATH -Append
+            - name: Build e testes Windows
+              run: |
+                  cargo test --release
+                  cargo build --release
+            - uses: actions/upload-artifact@v4
+              with:
+                  name: capixaba-emu-windows
+                  path: target/release/capixaba-emu.exe
+                  if-no-files-found: error

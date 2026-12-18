@@ -369,22 +369,37 @@ pub fn global_path() -> PathBuf {
     if let Some(dir) = std::env::var_os("CAPIXABA_CONFIG_DIR") {
         return PathBuf::from(dir).join("capixaba-emu.cfg");
     }
-    if let Ok(exe) = std::env::current_exe() {
-        if let Some(dir) = exe.parent() {
-            // target/release e afins são pasta de build, não de uso:
-            // lá o global iria parar no XDG/HOME do desenvolvedor.
-            let build_dir = dir.file_name().is_some_and(|n| {
-                n == "release" || n == "debug" || n == "r36s"
-            });
-            if !build_dir {
-                return dir.join("capixaba-emu.cfg");
+    // AppImage: o executável roda de um mount somente leitura;
+    // config/biblioteca vão pro XDG/HOME como num app instalado.
+    let appimage = std::env::var_os("APPIMAGE").is_some();
+    if !appimage {
+        if let Ok(exe) = std::env::current_exe() {
+            if let Some(dir) = exe.parent() {
+                // target/release e afins são pasta de build, não de uso:
+                // lá o global iria parar no XDG/HOME do desenvolvedor.
+                let build_dir = dir.file_name().is_some_and(|n| {
+                    n == "release" || n == "debug" || n == "r36s"
+                });
+                // Windows em Program Files não é gravável: cai pro
+                // APPDATA (zip portátil continua ao lado do exe).
+                let program_files = dir
+                    .to_string_lossy()
+                    .to_ascii_lowercase()
+                    .contains("program files");
+                if !build_dir && !program_files {
+                    return dir.join("capixaba-emu.cfg");
+                }
             }
         }
+    }
+    #[cfg(windows)]
+    if let Some(appdata) = std::env::var_os("APPDATA") {
+        return PathBuf::from(appdata).join("capixaba-emu").join("config.cfg");
     }
     if let Some(xdg) = std::env::var_os("XDG_CONFIG_HOME") {
         return PathBuf::from(xdg).join("capixaba-emu").join("config.cfg");
     }
-    if let Some(home) = std::env::var_os("HOME") {
+    if let Some(home) = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")) {
         return PathBuf::from(home)
             .join(".config")
             .join("capixaba-emu")

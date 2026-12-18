@@ -1,5 +1,13 @@
 # Novidades do Capixaba Emu
 
+## 0.19.2 — 2026-12-18
+
+- Navegador de ROMs interno: abrir sem ROM cai na lista de jogos, com pastas, recentes, favoritos, busca por nome e capa local; pelo menu dá pra trocar de jogo sem sair do emulador.
+- Versão Windows: zip portátil com a SDL2.dll junto — extrair e abrir o capixaba-emu.exe, sem instalar nada; saves e ajustes continuam ao lado da ROM.
+- AppImage Linux: um arquivo único com SDL2 embutida pra rodar em qualquer distro sem instalar; banco de cheats vai dentro e os ajustes ficam na pasta do usuário.
+- Release pública limpa: só a execução normal no menu do Arch-R (frameskip configurável no menu interno), sem opções de diagnóstico ou treinamento; essas ficam no pacote de desenvolvimento gerado no PC, com Normal, PGO (.profraw) e LOG (.csv) separados.
+- Releases automáticas agora geram R36S, PC Linux, AppImage e Windows de uma vez ao enviar a tag da versão.
+
 ## 0.19.1 — 2026-12-18
 
 - Rewind: segure R3 (ou Backspace no teclado) pra voltar no tempo; intervalo de captura ajustável na aba Controles, anel de estados só em memória (até 24 MiB) e sem tocar no save do jogo.

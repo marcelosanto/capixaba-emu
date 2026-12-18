@@ -1,6 +1,6 @@
 [package]
 name = "capixaba-emu"
-version = "0.19.1"
+version = "0.19.2"
 edition = "2021"
 description = "Emulador GB/GBC/GBA em Rust, standalone, pensado pro R36S (Arch-R) — sem RetroArch"
 license = "MIT"
@@ -9,6 +9,9 @@ authors = ["Marcelo Santos"]
 [features]
 default = ["frontend"]
 frontend = []
+# Ferramentas de desenvolvimento (diag/bench/test e --perf-log).
+# A build pública das releases NÃO ativa: só execução normal.
+dev-tools = []
 
 [profile.release]
 opt-level = 3
