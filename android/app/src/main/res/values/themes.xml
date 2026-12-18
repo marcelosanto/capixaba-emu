@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.Capixaba" parent="android:Theme.NoTitleBar.Fullscreen">
+        <item name="android:windowBackground">#101418</item>
+    </style>
+</resources>
