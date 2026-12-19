@@ -1375,3 +1375,98 @@ fn estado_reconstroi_paginas_rom_waitcnt_e_irq() {
         assert_eq!(g.bus.read32(0x0c000000), 0x12345678);
     }
 }
+
+#[test]
+fn rtc_excesso_de_pulsos_aguarda_novo_cs() {
+    let mut b = rtc_bus();
+    for (cmd, n) in [(0x63, 1), (0x65, 7), (0x67, 3), (0x69, 2)] {
+        rtc_cmd(&mut b, cmd);
+        for _ in 0..n { rtc_recv_byte(&mut b); }
+        for _ in 0..40 { assert_eq!(rtc_recv_byte(&mut b), 0); }
+        assert_eq!(b.rtc.bit_count, n * 8);
+    }
+    rtc_cmd(&mut b, 0x62);
+    rtc_send_byte(&mut b, 6);
+    for _ in 0..40 { rtc_send_byte(&mut b, 0xff); }
+    assert_eq!(b.rtc.in_bytes, [6]);
+    rtc_cmd(&mut b, 0x63);
+    assert_eq!(rtc_recv_byte(&mut b), 6);
+}
+
+#[test]
+fn rtc_retomada_em_cada_borda() {
+    let mut g = Gba::new(rtc_bus().rom.to_vec());
+    g.bus.write16(0x080000c8, 1);
+    let date = [0x26, 0x12, 0x15, 0x02, 0x20, 0x40, 0x30];
+    for cmd in [0x64u8, 0x65, 0x63] {
+        g.bus.rtc.write_data(0);
+        let mut out = [0u8; 7];
+        let count = if cmd == 0x63 { 16 } else { 64 };
+        for i in 0..count {
+            let v = if i < 8 { cmd } else if cmd == 0x64 { date[i / 8 - 1] } else { 0 };
+            let low = 4 | (((v >> (i % 8)) & 1) as u16) << 1;
+            for level in [low, low | 1] {
+                g.bus.rtc.write_data(level);
+                let state = g.save_state();
+                let bit = g.bus.rtc.sio_out;
+                assert!(g.load_state(&state));
+                assert_eq!(g.bus.rtc.sio_out, bit);
+                // Repetir o mesmo nível não pode produzir outra borda.
+                g.bus.rtc.write_data(level);
+                assert!(state == g.save_state());
+            }
+            if i >= 8 && g.bus.rtc.sio_out {
+                out[i / 8 - 1] |= 1 << (i % 8);
+            }
+            if cmd == 0x65 && i == 8 {
+                // O retorno serial é a foto do início da leitura.
+                g.bus.rtc.advance_second();
+            }
+        }
+        match cmd {
+            0x64 => assert_eq!(g.bus.rtc.datetime, [26, 12, 15, 2, 20, 40, 30]),
+            0x65 => assert_eq!(out, date),
+            _ => assert_eq!(out[0], 2),
+        }
+    }
+}
+
+#[test]
+fn rtc_estado_antigo_e_extensao_invalida() {
+    let mut g = Gba::new(rtc_bus().rom.to_vec());
+    g.bus.write16(0x080000c8, 1);
+    rtc_cmd(&mut g.bus, 0x63);
+    let state = g.save_state();
+    let offset = state.windows(4).rposition(|w| w == b"RTC2").unwrap();
+    let seal = |mut body: Vec<u8>, id| {
+        crate::seal_state(&mut body, id);
+        body
+    };
+    let id = g.bus.rom_fingerprint;
+    for index in [4, 6, 7, 8] {
+        let mut body = state[..state.len() - 16].to_vec();
+        body[offset + index] = 0xff;
+        assert!(!g.load_state(&seal(body, id)));
+        assert!(state == g.save_state());
+    }
+    assert!(!g.load_state(&seal(state[..state.len() - 17].to_vec(), id)));
+    assert!(state == g.save_state());
+    // RTC1 com e sem TIM1 não conhece os bits que já foram enviados.
+    for end in [offset, offset - 24] {
+        assert!(g.load_state(&seal(state[..end].to_vec(), id)));
+        rtc_cmd(&mut g.bus, 0x63);
+        assert_eq!(rtc_recv_byte(&mut g.bus), 2);
+    }
+}
+
+#[cfg(feature = "dev-tools")]
+#[test]
+fn rtc_epoca_fixa_somente_no_boot_do_benchmark() {
+    let mut g = Gba::benchmark_boot(rtc_bus().rom);
+    assert_eq!(g.bus.rtc.datetime, [0, 1, 1, 6, 0, 0, 0]);
+    g.bus.rtc.tick(CPU_HZ as u32);
+    let state = g.save_state();
+    let mut other = Gba::new_arc(g.bus.rom.clone());
+    assert!(other.load_state(&state));
+    assert_eq!(other.bus.rtc.datetime, [0, 1, 1, 6, 0, 0, 1]);
+}

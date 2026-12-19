@@ -99,6 +99,14 @@ impl Gba {
         Self::new_arc(rom.into())
     }
 
+    /// Época reproduzível exclusiva do benchmark sem estado (sábado, 01/01/2000).
+    #[cfg(feature = "dev-tools")]
+    pub fn benchmark_boot(rom: Arc<[u8]>) -> Self {
+        let mut gba = Self::new_arc(rom);
+        gba.bus.rtc.datetime = [0, 1, 1, 6, 0, 0, 0];
+        gba
+    }
+
     pub fn new_arc(rom: Arc<[u8]>) -> Self {
         let title = rom
             .get(0xA0..0xAC)

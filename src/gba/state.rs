@@ -210,6 +210,17 @@ impl Bus {
             self.access_cycles,
             self.dma_cycles
         );
+        // RTC1 já contém os níveis CS e SCK em data. Só uma transferência
+        // ativa precisa do sufixo RTC2 após TIM1, antes do selo.
+        if r.present && r.cs {
+            out.extend_from_slice(b"RTC2");
+            out.extend_from_slice(&[
+                r.command.is_some() as u8, r.command.unwrap_or(0),
+                r.bit_count, r.bits as u8, r.sio_out as u8,
+            ]);
+            out.extend_from_slice(&r.out_bytes);
+            out.extend_from_slice(&r.in_bytes);
+        }
     }
 
     fn read_devices(&mut self, r: &mut Reader<'_>) -> Option<()> {
@@ -318,6 +329,7 @@ impl Bus {
                     return None;
                 }
                 self.rtc.data = word!(0xF) as u16;
+                self.rtc.sck = self.rtc.data & 1 != 0;
                 self.rtc.direction = word!(0xF) as u16;
                 self.rtc.control = word!(1) as u16;
                 self.rtc.status = word!(0xFF) as u8;
@@ -337,6 +349,9 @@ impl Bus {
                     self.prefetch_halfwords = word!(8) as u8;
                     self.access_cycles = r.u32()?;
                     self.dma_cycles = r.u32()?;
+                    if r.remaining() > 0 {
+                        self.rtc.read_serial(r)?;
+                    }
                 }
             }
         } else {
@@ -355,6 +370,46 @@ impl Bus {
             s.pending_noise = io16(0x07C);
             s.ch3_freq = io16(0x074) as u32 & 0x7FF;
         }
+        Some(())
+    }
+}
+
+impl super::bus::Rtc {
+    fn read_serial(&mut self, r: &mut Reader<'_>) -> Option<()> {
+        if !self.present || self.data & 4 == 0 || r.take(4)? != b"RTC2" {
+            return None;
+        }
+        let [has_cmd, cmd, count, bits, sio] = <[u8; 5]>::try_from(r.take(5)?).ok()?;
+        if has_cmd > 1 || sio > 1 {
+            return None;
+        }
+        let len = Self::payload_len(cmd);
+        if has_cmd == 0 {
+            if cmd != 0 || count >= 8 || sio != 0 {
+                return None;
+            }
+        } else if count as usize > len * 8 {
+            return None;
+        } else if cmd & 1 != 0 {
+            if bits != 0 || (count == 0 && sio != 0) {
+                return None;
+            }
+            // A resposta pode conter uma hora anterior à do relógio atual.
+            self.out_bytes.extend_from_slice(r.take(len)?);
+        } else {
+            if sio != 0 {
+                return None;
+            }
+            self.in_bytes.extend_from_slice(r.take(count as usize / 8)?);
+        }
+        if bits >> (count % 8) != 0 {
+            return None;
+        }
+        self.cs = true;
+        self.command = (has_cmd != 0).then_some(cmd);
+        self.bit_count = count;
+        self.bits = bits as u32;
+        self.sio_out = sio != 0;
         Some(())
     }
 }

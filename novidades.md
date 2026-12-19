@@ -2,6 +2,9 @@
 
 ## 0.19.6 — 2026-12-19
 
+- Corrigido um encerramento durante leituras prolongadas do relógio de cartuchos GBA.
+- Os estados do GBA agora preservam comunicações em andamento com o relógio do cartucho. Estados anteriores continuam aceitos.
+- O benchmark GBA sem estado inicia sempre na mesma data e hora para permitir comparações reproduzíveis. O relógio das partidas normais continua usando a hora local.
 - Corrigido o erro de compilação no Linux ao identificar controles pela SDL2.
 - Corrigido um encerramento ao carregar estados do GBA. A leitura do cartucho e a temporização voltam a usar os dados da partida restaurada.
 - Ferramentas de desenvolvimento do R36S agora comparam cenas salvas, detalham travamentos e permitem treinar a otimização com quatro jogos na mesma versão.

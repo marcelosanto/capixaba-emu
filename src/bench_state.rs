@@ -35,13 +35,16 @@ pub fn run(args: &[String]) -> Result<(), String> {
     if !matches!(kind, Kind::Gba) {
         return Err("somente GBA".into());
     }
-    let mut g = Gba::new_arc(loaded.bytes);
-    if args[1] != "-" {
+    let mut g = if args[1] == "-" {
+        Gba::benchmark_boot(loaded.bytes)
+    } else {
+        let mut g = Gba::new_arc(loaded.bytes);
         let state = std::fs::read(&args[1]).map_err(|e| e.to_string())?;
         if !state.starts_with(b"CAPGBA03") || !g.load_state(&state) {
             return Err("estado incompatível ou inválido. Use CAPGBA03 da mesma ROM".into());
         }
-    }
+        g
+    };
     let input = Input {
         a: mask & 1 != 0,
         b: mask & 2 != 0,

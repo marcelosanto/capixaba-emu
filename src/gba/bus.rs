@@ -227,13 +227,26 @@ impl Rtc {
         }
     }
 
+    // Cada comando válido tem tamanho fixo. Reset e comandos desconhecidos
+    // não recebem dados, mesmo se o jogo continuar pulsando SCK.
+    pub(super) fn payload_len(cmd: u8) -> usize {
+        match cmd {
+            0x62 | 0x63 => 1,
+            0x64 | 0x65 => 7,
+            0x66 | 0x67 => 3,
+            0x68 | 0x69 => 2,
+            _ => 0,
+        }
+    }
+
     pub(super) fn write_data(&mut self, val: u16) {
         let sck = val & 1 != 0;
         let sio = val & 2 != 0;
         let cs = val & 4 != 0;
         self.data = val;
-        if cs && !self.cs {
-            // início de transferência
+        if cs != self.cs {
+            // Encerrar ou iniciar uma transferência libera a linha SIO.
+            self.sio_out = false;
             self.bits = 0;
             self.bit_count = 0;
             self.command = None;
@@ -253,10 +266,14 @@ impl Rtc {
             } else if !self.out_bytes.is_empty() {
                 // leitura: apresenta o próximo bit no SIO
                 let total = self.bit_count as usize;
-                let byte = self.out_bytes[total / 8];
-                self.sio_out = (byte >> (total % 8)) & 1 != 0;
-                self.bit_count += 1;
-            } else {
+                if let Some(byte) = self.out_bytes.get(total / 8) {
+                    self.sio_out = (byte >> (total % 8)) & 1 != 0;
+                    self.bit_count += 1;
+                } else {
+                    // Resposta esgotada: ignorar pulsos até CS reiniciar.
+                    self.sio_out = false;
+                }
+            } else if self.command.is_some_and(|cmd| self.in_bytes.len() < Self::payload_len(cmd)) {
                 // escrita: acumula bits LSB-first
                 if sio {
                     self.bits |= 1 << (self.bit_count % 8);
