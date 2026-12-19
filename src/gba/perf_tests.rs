@@ -118,7 +118,8 @@ fn region_counts_include_block_copies_but_exclude_speculative_reads() {
     assert!(b.copy_block(0x02000000, 0x03000000, 4, 4, false));
     let p = &b.profile;
     assert_eq!((p.fetch_arm, p.fetch_thumb), (2, 1));
-    assert_eq!((p.cache_hits, p.cache_misses), (1, 2));
+    // As duas buscas ARM consultam o cache. Thumb lê diretamente.
+    assert_eq!((p.cache_hits, p.cache_misses), (1, 1));
     assert_eq!((p.regions[2], p.regions[3], p.regions[4], p.regions[8]), (4, 4, 1, 3));
     assert_eq!(p.regions.iter().sum::<u64>(), p.bus_accesses);
     b.profile.reset();

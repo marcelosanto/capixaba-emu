@@ -968,15 +968,26 @@ impl Bus {
         (op, kind)
     }
 
-    /// Busca Thumb: (opcode, hi nibble pré-decodificado).
+    /// Busca Thumb direta: o índice da LUT já é o byte alto da instrução.
     #[inline(always)]
     pub fn fetch16_decoded(&mut self, addr: u32) -> (u16, u8) {
         let addr = addr & !1;
         self.charge_fetch(addr, 2);
-        if let Some((op, kind)) = self.fetch_cached(addr, true) {
-            return (op as u16, kind);
-        }
-        let op = self.read16_inner(addr);
+        // Evita consultar e preencher o cache de 48 KiB para obter
+        // apenas dois bytes. A cobrança de WAITCNT continua acima.
+        let op = match addr >> 24 {
+            0x08..=0x0C if !(0x0800_00C4..=0x0800_00C8).contains(&addr) => {
+                let off = addr as usize & 0x01ff_fffe;
+                if off + 2 <= self.rom.len() {
+                    read_u16_at(&self.rom, off)
+                } else {
+                    0xffff
+                }
+            }
+            0x03 => read_u16_at(&*self.iwram, addr as usize & 0x7ffe),
+            0x02 => read_u16_at(&*self.ewram, addr as usize & 0x3_fffe),
+            _ => self.read16_inner(addr),
+        };
         (op, THUMB_LUT[(op >> 8) as usize])
     }
 

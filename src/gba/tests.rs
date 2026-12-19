@@ -1287,3 +1287,35 @@ fn fifo_directsound_tem_teto_de_32_bytes() {
     assert_eq!(g.bus.fifo[0].len(), 32);
     assert_eq!(g.bus.fifo[1].len(), 32);
 }
+
+#[test]
+fn zelda_dma3_le_save_apos_reinicio_com_preenchimento_alto() {
+    for code in [b"AZLE", b"BZME", b"BZMP"] {
+        let mut rom = vec![0xff; 512];
+        rom[0xac..0xb0].copy_from_slice(code);
+        let mut game = Gba::new(rom.clone());
+        let payload = 0xdec0_1234_abcd_0001u64;
+        let mut write = vec![1, 0];
+        write.extend([0; 4]);
+        write.extend([1; 10]); // último bloco de 8 bytes
+        write.extend((0..64).rev().map(|i| ((payload >> i) & 1) as u8));
+        write.push(0);
+        eeprom_transfer(&mut game.bus, &write);
+        let mut restart = Gba::new(rom);
+        restart.load_save_ram(game.save_ram());
+        let b = &mut restart.bus;
+        let mut read = [1; 17];
+        read[2..6].fill(0);
+        eeprom_transfer(b, &read);
+        b.write32(0x040000d4, 0x0d000000);
+        b.write32(0x040000d8, 0x02001000);
+        b.write32(0x040000dc, 0x80000044);
+        let value = (4..68).fold(0u64, |v, i| v << 1 | b.read16(0x02001000 + i * 2) as u64);
+        assert_eq!(value, payload);
+        // A tolerância na leitura não autoriza gravar comandos malformados.
+        write[16] ^= 1;
+        write[80] = 1;
+        eeprom_transfer(b, &write);
+        assert_eq!(restart.save_ram(), game.save_ram());
+    }
+}
