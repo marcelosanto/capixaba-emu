@@ -1,0 +1,956 @@
+//! Sessão navegador <-> jogo e loop principal (extraído na 0.19.5).
+use super::*;
+
+#[cfg(test)]
+pub(super) fn audio_ready(bytes: u32) -> bool {
+    bytes >= 2 * 1024 * 4 // dois buffers estéreo i16, cerca de 46 ms
+}
+
+/// Reserva inicial conforme a latência alvo (task 66): enche até
+/// o alvo (mínimo um buffer SDL, máximo ~150 ms) antes de tocar.
+pub(super) fn audio_ready_alvo(bytes: u32, alvo_ms: u16) -> bool {
+    let alvo_bytes = (alvo_ms as u32 * 176_400 / 1000).clamp(4096, 26_460);
+    bytes >= alvo_bytes
+}
+
+pub(super) fn frame_deadline(previous: Instant, period: Duration, now: Instant) -> Instant {
+    let deadline = previous + period;
+    if now.saturating_duration_since(deadline) > Duration::from_millis(50) {
+        now
+    } else {
+        deadline
+    }
+}
+
+// Não sacrificar uma imagem por um pico isolado. Só permitir o segundo
+// salto quando o atraso já exceder um quadro inteiro.
+pub(super) fn auto_skip(lag: Duration, work: Duration, period: Duration, streak: u32) -> bool {
+    match streak {
+        0 => lag >= period / 2 || (lag >= period / 6 && work > period),
+        1 => lag >= period,
+        _ => false,
+    }
+}
+
+
+// ---------- Sessão: navegador <-> jogo (task 68) ----------
+
+pub(super) enum Outcome {
+    Quit,
+    Browser,
+}
+
+/// Carrega ROM (solto/zip/7z) e detecta o sistema, igual à CLI.
+pub(super) fn load_game(path: &Path) -> Result<(Arc<[u8]>, Kind), String> {
+    let loaded = crate::archive::load(path)?;
+    let kind = crate::detect(&loaded.bytes).unwrap_or_else(|| {
+        let lower = path.to_string_lossy().to_ascii_lowercase();
+        if lower.ends_with(".gba") {
+            Kind::Gba
+        } else if lower.ends_with(".gbc") {
+            Kind::Gbc
+        } else {
+            Kind::Gb
+        }
+    });
+    Ok((loaded.bytes, kind))
+}
+
+pub(super) fn library_path(opts: &PlayOptions) -> PathBuf {
+    let global = match &opts.config_dir {
+        Some(dir) => dir.join("capixaba-emu.cfg"),
+        None => config::global_path(),
+    };
+    global.with_file_name("capixaba-biblioteca.txt")
+}
+
+/// Abre direto num jogo; pelo menu dá pra trocar pelo navegador.
+pub fn play(rom: Arc<[u8]>, kind: Kind, rom_path: PathBuf, opts: PlayOptions) -> Result<(), String> {
+    session(Some((rom, kind, rom_path)), opts)
+}
+
+/// Abre sem ROM: cai no navegador de ROMs (task 68).
+pub fn play_without_rom(opts: PlayOptions) -> Result<(), String> {
+    session(None, opts)
+}
+
+/// Mensagem curta pro rodapé do navegador (cabe na largura).
+pub(super) fn truncate_notice(msg: &str) -> String {
+    let mut out: String = msg.chars().take(64).collect();
+    if msg.chars().count() > 64 {
+        out.push('…');
+    }
+    out
+}
+
+pub(super) fn session(
+    first: Option<(Arc<[u8]>, Kind, PathBuf)>,
+    opts: PlayOptions,
+) -> Result<(), String> {
+    let mut sdl = Sdl::new(opts.fullscreen, 240, 160)?;
+    let lib_path = library_path(&opts);
+    let mut next = first;
+    // Erro ao abrir ROM/save NÃO fecha o app (no Android, .7z sem
+    // decodificador fechava tudo): volta pro navegador avisando.
+    let mut notice: Option<String> = None;
+    loop {
+        let (rom, kind, rom_path) = match next.take() {
+            Some(game) => game,
+            None => {
+                let Some(path) =
+                    run_browser(&mut sdl, &opts, &lib_path, notice.take())?
+                else {
+                    return Ok(());
+                };
+                match load_game(&path) {
+                    Ok((rom, kind)) => (rom, kind, path),
+                    Err(e) => {
+                        eprintln!("Abrir ROM: {e}");
+                        notice = Some(truncate_notice(&e));
+                        continue;
+                    }
+                }
+            }
+        };
+        // Recentes/última pasta do navegador (task 68).
+        let mut library = Library::load(lib_path.clone());
+        library.touch_recent(&rom_path);
+        if let Err(e) = library.save() {
+            eprintln!("Biblioteca: {e}");
+        }
+        let app = match App::new(rom, kind, rom_path, &opts) {
+            Ok(app) => app,
+            Err(e) => {
+                eprintln!("Abrir save: {e}");
+                notice = Some(truncate_notice(&format!("Erro ao abrir save: {e}")));
+                continue;
+            }
+        };
+        sdl.resize_game(app.sys.width(), app.sys.height());
+        sdl.clear_audio();
+        match run_game(app, &mut sdl, &opts)? {
+            Outcome::Quit => return Ok(()),
+            Outcome::Browser => continue,
+        }
+    }
+}
+
+/// Toque/clique no navegador (coordenada lógica): botão Voltar,
+/// abas trocam o modo, linha seleciona e toque de novo abre.
+/// Devolve (ROM escolhida, sair).
+pub(super) fn browser_tap(browser: &mut Browser, x: i32, y: i32) -> (Option<PathBuf>, bool) {
+    if (36..120).contains(&x) && (22..52).contains(&y) {
+        return (None, !browser.back());
+    }
+    if (62..90).contains(&y) && (150..490).contains(&x) {
+        let modes = [BrowserMode::Pastas, BrowserMode::Recentes, BrowserMode::Favoritos];
+        browser.set_mode(modes[((x - 150) / 114).clamp(0, 2) as usize]);
+    } else if (40..412).contains(&x) && y >= 119 {
+        let row = ((y - 119) / 26) as usize;
+        if row < 12 {
+            let start = browser
+                .selected
+                .saturating_sub(11)
+                .min(browser.entries.len().saturating_sub(12));
+            let idx = start + row;
+            if idx < browser.entries.len() {
+                if idx == browser.selected {
+                    return (browser.activate(), false);
+                }
+                browser.selected = idx;
+            }
+        }
+    }
+    (None, false)
+}
+
+/// Loop do navegador: desenha no canvas 640x480 e apresenta pela
+/// textura de overlay. Devolve a ROM escolhida ou None (sair).
+pub(super) fn run_browser(
+    sdl: &mut Sdl,
+    opts: &PlayOptions,
+    lib_path: &Path,
+    notice: Option<String>,
+) -> Result<Option<PathBuf>, String> {
+    let library = Library::load(lib_path.to_path_buf());
+    let mut browser = Browser::new(library, opts.start_dir.clone());
+    if let Some(msg) = notice {
+        browser.message = msg;
+    }
+    let mut canvas = Canvas::new();
+    let frame_time = Duration::from_secs_f64(1.0 / 59.73);
+    let mut next_frame = Instant::now();
+    let mut frames = 0u64;
+    let mut axis_cooldown = 0u32;
+    let mut axis_x = 0i16;
+    let mut axis_y = 0i16;
+    // Capa decodificada só quando a seleção muda.
+    let mut cover_cache: Option<(PathBuf, Option<browser::Cover>)> = None;
+    loop {
+        let mut chosen: Option<PathBuf> = None;
+        let mut quit = false;
+        loop {
+            let mut event = [0u8; 56];
+            let has = unsafe { SDL_PollEvent(event.as_mut_ptr()) };
+            if has == 0 {
+                break;
+            }
+            let ev_type = u32::from_le_bytes(event[0..4].try_into().unwrap());
+            match ev_type {
+                EV_QUIT => quit = true,
+                EV_KEYDOWN => {
+                    let sym = i32::from_le_bytes(event[20..24].try_into().unwrap());
+                    match sym {
+                        27 => {
+                            if !browser.back() {
+                                quit = true;
+                            }
+                        }
+                        1073741906 => browser.move_selection(-1), // cima
+                        1073741905 => browser.move_selection(1),  // baixo
+                        1073741904 => browser.move_selection(-12), // esquerda: página
+                        1073741903 => browser.move_selection(12),  // direita: página
+                        1073741898 => browser.selected = 0,        // Home
+                        1073741901 => browser.move_selection(i32::MAX / 2), // End
+                        13 => chosen = browser.activate(),          // Enter
+                        9 => {
+                            // Tab: Pastas -> Recentes -> Favoritos
+                            let mode = browser.mode.cycle(1);
+                            browser.set_mode(mode);
+                        }
+                        1073741883 => browser.toggle_favorite_selected(), // F2
+                        8 => {
+                            // Backspace apaga a busca; sem busca, volta.
+                            if browser.query.is_empty() {
+                                if !browser.back() {
+                                    quit = true;
+                                }
+                            } else {
+                                browser.erase_query();
+                            }
+                        }
+                        // Digitar filtra (busca por nome, sem acento).
+                        32..=126 => {
+                            if let Some(ch) = char::from_u32(sym as u32) {
+                                browser.type_query(ch);
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                EV_CONTROLLER_BUTTONDOWN => match event[12] {
+                    11 => browser.move_selection(-1),
+                    12 => browser.move_selection(1),
+                    13 => browser.move_selection(-12),
+                    14 => browser.move_selection(12),
+                    0 | 6 => chosen = browser.activate(), // A/Start
+                    1 => {
+                        if !browser.back() {
+                            quit = true;
+                        }
+                    }
+                    2 => browser.toggle_favorite_selected(), // X
+                    3 => browser.query.clear(),              // Y limpa busca
+                    9 => {
+                        let mode = browser.mode.cycle(-1);
+                        browser.set_mode(mode);
+                    }
+                    10 => {
+                        let mode = browser.mode.cycle(1);
+                        browser.set_mode(mode);
+                    }
+                    _ => {}
+                },
+                EV_CONTROLLER_AXIS => {
+                    let value = i16::from_le_bytes(event[16..18].try_into().unwrap());
+                    match event[12] {
+                        0 => axis_x = value,
+                        1 => axis_y = value,
+                        _ => {}
+                    }
+                }
+                EV_CONTROLLER_DEVICEADDED => sdl.open_controller(),
+                EV_CONTROLLER_DEVICEREMOVED => sdl.close_controller(),
+                EV_FINGERDOWN => {
+                    let (_, nx, ny) = finger_event(&event);
+                    let (x, y) = sdl.to_logical(nx, ny);
+                    let (ox, oy) = sdl.origin();
+                    let (c, q) = browser_tap(&mut browser, x - ox, y - oy);
+                    chosen = c;
+                    quit = quit || q;
+                }
+                EV_MOUSEBUTTONDOWN => {
+                    if let Some((px, py)) = mouse_event(&event, true) {
+                        let (x, y) = sdl.mouse_to_logical(px, py);
+                        let (ox, oy) = sdl.origin();
+                        let (c, q) = browser_tap(&mut browser, x - ox, y - oy);
+                        chosen = c;
+                        quit = quit || q;
+                    }
+                }
+                EV_APP_TERMINATING => quit = true,
+                _ => {}
+            }
+        }
+        // Analógico navega com pausa entre passos.
+        if axis_cooldown > 0 {
+            axis_cooldown -= 1;
+        } else if axis_y > 16000 {
+            browser.move_selection(1);
+            axis_cooldown = 9;
+        } else if axis_y < -16000 {
+            browser.move_selection(-1);
+            axis_cooldown = 9;
+        } else if axis_x > 16000 {
+            browser.move_selection(12);
+            axis_cooldown = 12;
+        } else if axis_x < -16000 {
+            browser.move_selection(-12);
+            axis_cooldown = 12;
+        }
+        if let Some(path) = chosen {
+            if let Some(dir) = path.parent() {
+                browser.library.last_dir = Some(dir.to_path_buf());
+            }
+            if let Err(e) = browser.library.save() {
+                eprintln!("Biblioteca: {e}");
+            }
+            return Ok(Some(path));
+        }
+        sdl.sync_logical();
+        draw_browser(&mut canvas, &browser, &mut cover_cache);
+        sdl.present_browser(&canvas.px);
+        frames += 1;
+        if let Some(max) = opts.max_frames {
+            if frames >= max {
+                quit = true;
+            }
+        }
+        if quit {
+            if let Some(path) = &opts.screenshot {
+                let mut ppm = format!("P6\n{SCREEN_W} {SCREEN_H}\n255\n").into_bytes();
+                for px in &canvas.px {
+                    ppm.extend_from_slice(&[(px >> 16) as u8, (px >> 8) as u8, *px as u8]);
+                }
+                std::fs::write(path, ppm).map_err(|e| format!("screenshot: {e}"))?;
+            }
+            if let Err(e) = browser.library.save() {
+                eprintln!("Biblioteca: {e}");
+            }
+            return Ok(None);
+        }
+        let now = Instant::now();
+        next_frame = frame_deadline(next_frame, frame_time, now);
+        if next_frame > now {
+            std::thread::sleep(next_frame - now);
+        }
+    }
+}
+
+pub(super) fn truncate_to_width(text: &str, height: usize, max_w: i32) -> String {
+    if font::text_width(text, height) as i32 <= max_w {
+        return text.to_owned();
+    }
+    let mut out = String::new();
+    for ch in text.chars() {
+        if font::text_width(&format!("{out}{ch}…"), height) as i32 > max_w {
+            break;
+        }
+        out.push(ch);
+    }
+    out.push('…');
+    out
+}
+
+/// Tela do navegador no mesmo visual do menu (task 68).
+pub(super) fn draw_browser(
+    canvas: &mut Canvas,
+    browser: &Browser,
+    cover_cache: &mut Option<(PathBuf, Option<browser::Cover>)>,
+) {
+    canvas.alpha_mode = false;
+    canvas.fill(0x101418);
+    let (x, y, w, h) = (24, 14, 592, 452);
+    canvas.rounded(x, y, w, h, 14, Some((0x14202A, 255)), Some(0x2EC4B6));
+    canvas.text_centered_h(
+        y + 12,
+        28,
+        0xFFFFFF,
+        concat!("CAPIXABA EMU ", env!("CARGO_PKG_VERSION")),
+    );
+    // Botão Voltar tocável/clicável (Android não tem B físico aqui).
+    canvas.rounded(36, 22, 84, 30, 8, Some((0x1D4A44, 255)), Some(0x2EC4B6));
+    canvas.text_h(48, 29, 16, 0xFFFFFF, "< Voltar");
+    // Abas Pastas/Recentes/Favoritos
+    let modes = [BrowserMode::Pastas, BrowserMode::Recentes, BrowserMode::Favoritos];
+    let widths: Vec<i32> = modes
+        .iter()
+        .map(|m| font::text_width(m.label(), 16) as i32 + 24)
+        .collect();
+    let total: i32 = widths.iter().sum::<i32>() + 16;
+    let mut tx = x + (w - total) / 2;
+    for (i, mode) in modes.iter().enumerate() {
+        if *mode == browser.mode {
+            canvas.rounded(tx, y + 48, widths[i], 28, 8, Some((0x1D4A44, 255)), Some(0x2EC4B6));
+        }
+        let color = if *mode == browser.mode { 0xFFFFFF } else { 0x8FA8AE };
+        let tw = font::text_width(mode.label(), 16) as i32;
+        canvas.text_h(tx + (widths[i] - tw) / 2, y + 53, 16, color, mode.label());
+        tx += widths[i] + 8;
+    }
+    let context = truncate_to_width(&browser.context_label(), 15, w - 48);
+    canvas.text_h(x + 24, y + 84, 15, 0x9AD1C8, &context);
+    if !browser.query.is_empty() {
+        let query = format!("Busca: {}", browser.query);
+        canvas.text_right_h(x + w - 24, y + 84, 15, 0x2EC4B6, &query);
+    }
+    // Lista (esquerda) + capa/detalhe (direita)
+    let list_x = x + 16;
+    let list_w = 372;
+    let list_y = y + 108;
+    let row_h = 26;
+    let visible = 12usize;
+    let start = browser
+        .selected
+        .saturating_sub(visible - 1)
+        .min(browser.entries.len().saturating_sub(visible));
+    if browser.entries.is_empty() {
+        let empty = match browser.mode {
+            BrowserMode::Pastas => "Nenhuma ROM nesta pasta",
+            BrowserMode::Recentes => "Nenhum jogo aberto ainda",
+            BrowserMode::Favoritos => "Nenhum favorito (X ou F2 favorita)",
+        };
+        canvas.text_h(list_x + 12, list_y + 8, 17, 0x8FA8AE, empty);
+    }
+    for (i, entry) in browser.entries.iter().enumerate().skip(start).take(visible) {
+        let iy = list_y + (i - start) as i32 * row_h;
+        let selected = i == browser.selected;
+        if selected {
+            canvas.rounded(list_x, iy - 3, list_w, 25, 7, Some((0x1D4A44, 255)), None);
+            canvas.text_h(list_x + 8, iy, 17, 0x2EC4B6, ">");
+        }
+        let favorite = browser.library.is_favorite(&entry.path);
+        let label = if entry.is_dir {
+            format!("[{}]", entry.name)
+        } else {
+            entry.name.clone()
+        };
+        let label = truncate_to_width(&label, 17, list_w - 92);
+        let color = if selected {
+            0xFFFFFF
+        } else if entry.is_dir {
+            0x9AD1C8
+        } else {
+            0xC8D6DA
+        };
+        canvas.text_h(list_x + 28, iy, 17, color, &label);
+        if favorite {
+            canvas.text_h(list_x + list_w - 66, iy, 17, 0xFFD166, "*");
+        }
+        canvas.text_right_h(
+            list_x + list_w - 10,
+            iy,
+            14,
+            0x7FA8A0,
+            entry.system_label(),
+        );
+    }
+    // Painel da capa
+    let (cx, cy, cw, ch) = (x + 404, list_y, 164, 250);
+    canvas.rounded(cx, cy, cw, ch, 10, Some((0x0E181F, 255)), Some(0x27555C));
+    if let Some(entry) = browser.selected_entry() {
+        let cover = if entry.is_dir {
+            None
+        } else {
+            match browser::cover_path(&entry.path) {
+                Some(path) => {
+                    if cover_cache.as_ref().map(|(p, _)| p) != Some(&path) {
+                        let decoded = browser::decode_cover(&path);
+                        *cover_cache = Some((path, decoded));
+                    }
+                    cover_cache.as_ref().and_then(|(_, d)| d.as_ref())
+                }
+                None => None,
+            }
+        };
+        match cover {
+            Some((iw, ih, pixels)) => {
+                let scale = ((cw - 16) as f32 / *iw as f32)
+                    .min((ch - 56) as f32 / *ih as f32);
+                let (dw, dh) = (
+                    (*iw as f32 * scale).max(1.0) as i32,
+                    (*ih as f32 * scale).max(1.0) as i32,
+                );
+                let (ox, oy) = (cx + (cw - dw) / 2, cy + 12);
+                for py in 0..dh {
+                    let sy = (py as usize * ih / dh.max(1) as usize).min(ih - 1);
+                    for px in 0..dw {
+                        let sx = (px as usize * iw / dw.max(1) as usize).min(iw - 1);
+                        let (dx, dy) = (ox + px, oy + py);
+                        if dx >= 0 && dy >= 0 && dx < SCREEN_W as i32 && dy < SCREEN_H as i32 {
+                            canvas.px[dy as usize * SCREEN_W + dx as usize] =
+                                pixels[sy * iw + sx];
+                        }
+                    }
+                }
+            }
+            None => {
+                let label = if entry.is_dir { "Pasta" } else { entry.system_label() };
+                let tw = font::text_width(label, 30) as i32;
+                canvas.text_h(cx + (cw - tw) / 2, cy + 90, 30, 0x2EC4B6, label);
+            }
+        }
+        let name = truncate_to_width(&entry.name, 15, cw - 16);
+        let tw = font::text_width(&name, 15) as i32;
+        canvas.text_h(cx + (cw - tw) / 2, cy + ch - 40, 15, 0xDCE8EA, &name);
+        let detail = if browser.library.is_favorite(&entry.path) {
+            "Favorito"
+        } else {
+            entry.system_label()
+        };
+        let tw = font::text_width(detail, 14) as i32;
+        canvas.text_h(cx + (cw - tw) / 2, cy + ch - 20, 14, 0x7FA8A0, detail);
+    }
+    let count = format!(
+        "{}/{}",
+        if browser.entries.is_empty() { 0 } else { browser.selected + 1 },
+        browser.entries.len()
+    );
+    canvas.text_h(x + 24, y + h - 52, 14, 0x7FA8A0, &count);
+    if !browser.message.is_empty() {
+        canvas.text_right_h(x + w - 24, y + h - 52, 14, 0xFFD166, &browser.message);
+    }
+    canvas.text_centered_h(
+        y + h - 28,
+        14,
+        0x7FA8A0,
+        "A abre   B volta   X favorita   L/R listas   digite pra buscar",
+    );
+}
+
+pub(super) fn run_game(mut app: App, sdl: &mut Sdl, opts: &PlayOptions) -> Result<Outcome, String> {
+    let mut canvas = Canvas::new();
+    let mut touch_canvas = Canvas::new();
+    let frame_time = Duration::from_secs_f64(1.0 / 59.73);
+    let mut next_frame = Instant::now();
+    // Janela de 60 apresentações. A duração real varia com a carga.
+    let mut perf_file = match &opts.perf_log {
+        Some(path) => {
+            let mut f = std::fs::File::create(path)
+                .map_err(|e| format!("perf-log: {e}"))?;
+            use std::io::Write;
+            writeln!(f, "bloco,sistema,fps_capacidade,frame_ms_medio,frame_ms_p95,frame_ms_max,velocidade,menu_aberto,frame_real_ms_medio,frame_real_ms_max,hitches,rss_kb,audio_fila_ms,audio_underruns,tempo_s,fps_real,quadros_jogo,core_ms,cpu_ms,bus_ms,irq_ms,ppu_ms,timers_ms,dma_ms,som_rtc_ms,audio_sdl_ms,overlay_ms,apresentacao_ms,frameskip_pulados,bus_bios,bus_ewram,bus_iwram,bus_io,bus_palette,bus_vram,bus_oam,bus_gamepak,bus_save,bus_outros,fetch_arm,fetch_thumb,icache_hits,icache_misses,irq_entradas,bateria_pct,temperatura_c,cpu_mhz").map_err(|e|format!("perf-log: {e}"))?;
+            Some(f)
+        }
+        None => None,
+    };
+    let mut perf_samples: Vec<f64> = Vec::with_capacity(60);
+    let mut perf_real: Vec<f64> = Vec::with_capacity(60);
+    let mut perf_hitches = 0u32;
+    let mut perf_underruns = 0u32;
+    let mut perf_skipped = 0u32;
+    let mut skip_streak = 0u32;
+    let mut fixed_counter = 0u32;
+    let mut prev_work = Duration::ZERO;
+    let mut perf_audio_ms = 0.0f64;
+    let mut last_frame_at: Option<Instant> = None;
+    let mut perf_block = 0u64;
+    let mut counts = [0u64; 15];
+    let mut parts = [0.0f64; 11];
+    let mut playing = 0u32;
+    let mut filter_cache: Option<(i32, i32, u8, u8)> = None;
+    let session_start = Instant::now();
+
+    while !app.quit && !app.open_browser {
+        let (lw, lh) = sdl.sync_logical();
+        app.set_touch_layout(lw, lh);
+        let before = (app.menu_open, app.effective_speed(), app.settings.speed, app.settings.sound_on, app.settings.frameskip, app.settings.audio_latency_ms);
+        // Eventos
+        loop {
+            let mut event = [0u8; 56];
+            let has = unsafe { SDL_PollEvent(event.as_mut_ptr()) };
+            if has == 0 {
+                break;
+            }
+            let ev_type = u32::from_le_bytes(event[0..4].try_into().unwrap());
+            match ev_type {
+                EV_QUIT => app.quit = true,
+                EV_KEYDOWN | EV_KEYUP => {
+                    let sym = i32::from_le_bytes(event[20..24].try_into().unwrap());
+                    let repeat = event[13] != 0;
+                    app.key(sym, ev_type == EV_KEYDOWN, repeat, &canvas);
+                }
+                EV_CONTROLLER_BUTTONDOWN | EV_CONTROLLER_BUTTONUP => {
+                    app.pad_button(event[12], ev_type == EV_CONTROLLER_BUTTONDOWN, &canvas);
+                }
+                EV_CONTROLLER_AXIS => {
+                    let value = i16::from_le_bytes(event[16..18].try_into().unwrap());
+                    app.pad_axis(event[12], value);
+                }
+                EV_CONTROLLER_DEVICEADDED => sdl.open_controller(),
+                EV_CONTROLLER_DEVICEREMOVED => {
+                    sdl.close_controller();
+                    app.controller_removed();
+                }
+                EV_FINGERDOWN | EV_FINGERMOTION | EV_FINGERUP => {
+                    let (finger, nx, ny) = finger_event(&event);
+                    let (x, y) = sdl.to_logical(nx, ny);
+                    app.touch_event(
+                        finger, x, y,
+                        ev_type != EV_FINGERUP,
+                        ev_type == EV_FINGERDOWN,
+                        &canvas,
+                    );
+                }
+                EV_MOUSEBUTTONDOWN | EV_MOUSEBUTTONUP | EV_MOUSEMOTION => {
+                    if let Some((px, py)) = mouse_event(&event, ev_type != EV_MOUSEMOTION) {
+                        let (x, y) = sdl.mouse_to_logical(px, py);
+                        app.touch_event(
+                            MOUSE_FINGER, x, y,
+                            ev_type != EV_MOUSEBUTTONUP,
+                            ev_type == EV_MOUSEBUTTONDOWN,
+                            &canvas,
+                        );
+                    }
+                }
+                EV_APP_WILLENTERBACKGROUND | EV_APP_DIDENTERBACKGROUND => {
+                    app.enter_background();
+                    sdl.clear_audio();
+                }
+                EV_APP_WILLENTERFOREGROUND | EV_APP_DIDENTERFOREGROUND => {
+                    app.enter_foreground();
+                }
+                EV_APP_TERMINATING => {
+                    app.save_battery();
+                    app.quit = true;
+                }
+                _ => {}
+            }
+        }
+        if app.suspended {
+            // Android em segundo plano: sem emular/apresentar;
+            // só espera voltar (save já gravado na entrada).
+            std::thread::sleep(Duration::from_millis(50));
+            next_frame = Instant::now();
+            continue;
+        }
+
+        if std::mem::take(&mut app.resync)
+            || before != (app.menu_open, app.effective_speed(), app.settings.speed, app.settings.sound_on, app.settings.frameskip, app.settings.audio_latency_ms)
+        {
+            sdl.clear_audio();
+            next_frame = Instant::now();
+            prev_work = Duration::ZERO;
+            skip_streak = 0;
+            fixed_counter = 0;
+        }
+        let rewinding = !app.menu_open && !app.touch_edit && app.rewind_held()
+            && app.settings.rewind && !app.hardcore;
+        let logging = perf_file.is_some();
+        // Sem perf-log, nenhum relógio por quadro além do pacing (52).
+        let work_start = (logging || app.settings.frameskip == Frameskip::Auto).then(Instant::now);
+        if rewinding {
+            // Rewind (task 85): um passo do anel a cada 6
+            // apresentações (~5× pra trás com intervalo de 30).
+            if app.rewind_pop_wait == 0 {
+                app.rewind_pop();
+                app.rewind_pop_wait = 5;
+            } else {
+                app.rewind_pop_wait -= 1;
+            }
+            app.sys.discard_audio();
+            perf_audio_ms = 0.0;
+        } else if !app.menu_open && !app.touch_edit {
+            app.rewind_pop_wait = 0;
+            app.sys.set_input(app.current_input());
+            if logging {
+                playing += 1;
+                if let Some(profile) = app.sys.profile() {
+                    profile.enabled = true;
+                    profile.reset();
+                }
+            }
+            // Câmera lenta 0,5×: um quadro emulado a cada duas
+            // apresentações (bloqueada no hardcore, task 84).
+            let eff_speed = app.effective_speed();
+            let steps = if eff_speed == 0 {
+                app.slow_toggle = !app.slow_toggle;
+                u32::from(app.slow_toggle)
+            } else {
+                eff_speed
+            };
+            for step_i in 0..steps {
+                // Frameskip: só o último passo do quadro pode desenhar;
+                // auto pula quando atrasado/estourado (máx. 2 seguidos).
+                let last = step_i + 1 == steps;
+                let skip = if !last {
+                    true
+                } else {
+                    match app.settings.frameskip {
+                        Frameskip::Off => false,
+                        Frameskip::Fixed(n) => {
+                            fixed_counter += 1;
+                            fixed_counter % (n as u32 + 1) != 0
+                        }
+                        Frameskip::Auto => auto_skip(
+                            work_start.unwrap().saturating_duration_since(next_frame),
+                            prev_work, frame_time, skip_streak,
+                        ),
+                    }
+                };
+                if last {
+                    if skip {
+                        perf_skipped += 1;
+                        skip_streak += 1;
+                    } else {
+                        skip_streak = 0;
+                    }
+                }
+                app.sys.run_frame_skip_render(skip);
+            }
+            app.rewind_tick(steps);
+            let audio_start = logging.then(Instant::now);
+            if let (Some(t), Some(ws)) = (audio_start, work_start) {
+                let core_ms = t.duration_since(ws).as_secs_f64() * 1000.0;
+                parts[0] += core_ms;
+                let mut residual = core_ms;
+                // Task 51: resíduo (CPU+barramento+IRQ) repartido pelos
+                // contadores de ciclos do core; subsistemas cronometrados
+                // (PPU/timers/DMA/som) saem antes da repartição.
+                let (mut bus_share, mut irq_share) = (0.0f64, 0.0f64);
+                if let Some(profile) = app.sys.profile() {
+                    let r = &profile.regions;
+                    let frame_counts = [
+                        r[0], r[2], r[3], r[4], r[5], r[6], r[7], r[8..14].iter().sum(),
+                        r[14] + r[15], r[1] + r[16], profile.fetch_arm, profile.fetch_thumb,
+                        profile.cache_hits, profile.cache_misses, profile.irq_entries,
+                    ];
+                    for (sum, n) in counts.iter_mut().zip(frame_counts) { *sum += n; }
+                    for (i,ns) in profile.ns.iter().enumerate() {
+                        let ms = *ns as f64 / 1_000_000.0;
+                        parts[4+i] += ms;
+                        residual -= ms;
+                    }
+                    if profile.total_cycles > 0 {
+                        // Proporção de acessos (não de ciclos emulados:
+                        // waitstate é tempo do jogo, não do host).
+                        let denom = (profile.bus_accesses + profile.instructions) as f64;
+                        bus_share = if denom > 0.0 {
+                            profile.bus_accesses as f64 / denom
+                        } else {
+                            0.0
+                        };
+                        // Entrada de IRQ custa ~3 ciclos + trampolim;
+                        // o handler em si conta como CPU.
+                        irq_share = (profile.irq_entries * 3) as f64
+                            / profile.total_cycles as f64;
+                    }
+                }
+                let residual = residual.max(0.0);
+                let bus_ms = residual * bus_share.min(0.95);
+                let irq_ms = residual * irq_share.min(0.5);
+                parts[1] += (residual - bus_ms - irq_ms).max(0.0);
+                parts[2] += bus_ms;
+                parts[3] += irq_ms;
+            }
+            sdl.volume = app.settings.volume;
+            sdl.mono = app.settings.mono;
+            sdl.audio_latency_ms = app.settings.audio_latency_ms;
+            let audio = app.sys.take_audio();
+            // Em fast-forward/velocidade alta, descarta (sem pitch maluco);
+            // na câmera lenta estica duplicando cada par estéreo.
+            if app.settings.sound_on && eff_speed <= 1 {
+                let stretched: Vec<i16> = if eff_speed == 0 {
+                    audio.chunks_exact(2)
+                        .flat_map(|pair| [pair[0], pair[1], pair[0], pair[1]])
+                        .collect()
+                } else {
+                    Vec::new()
+                };
+                let samples: &[i16] = if eff_speed == 0 { &stretched } else { &audio };
+                let (fila_ms, underrun) = sdl.queue_audio(samples);
+                perf_audio_ms = fila_ms;
+                if underrun && app.frames > 60 {
+                    perf_underruns += 1;
+                }
+            }
+            app.sys.recycle_audio(audio);
+            if let Some(t) = audio_start { parts[8] += t.elapsed().as_secs_f64() * 1000.0; }
+        } else {
+            perf_audio_ms = 0.0;
+            app.sys.discard_audio();
+        }
+        let overlay_start = logging.then(Instant::now);
+        let overlay_dirty = app.draw_overlay(&mut canvas);
+        let touch_dirty = app.touch_visible && app.touch_dynamic()
+            && app.draw_touch_layer(&mut touch_canvas);
+        if let Some(t) = overlay_start { parts[9] += t.elapsed().as_secs_f64() * 1000.0; }
+        let display_start = logging.then(Instant::now);
+        let work_ms = work_start.map(|t| t.elapsed().as_secs_f64() * 1000.0).unwrap_or(0.0);
+        let dst = app.dst_rect();
+        let show_overlay = app.overlay_visible();
+        // Suavização e filtro LCD/scanlines: só tocam a GPU quando
+        // mudam; por quadro é no máximo um RenderCopy extra.
+        sdl.set_smoothing(app.settings.smoothing);
+        let filter_key = (
+            dst.w, dst.h, app.settings.lcd_grid, app.settings.scanlines,
+        );
+        let show_filter = app.settings.lcd_grid > 0 || app.settings.scanlines > 0;
+        if show_filter && filter_cache != Some(filter_key) {
+            let px = filter_pixels(
+                dst.w as usize, dst.h as usize,
+                app.sys.width(), app.sys.height(),
+                app.settings.lcd_grid, app.settings.scanlines,
+            );
+            sdl.set_filter(&px, dst.w as usize, dst.h as usize);
+            filter_cache = Some(filter_key);
+        }
+        // fb emprestado do core/scratch: apresentar antes de voltar a
+        // mutar o app (fps/message abaixo).
+        let fb_ptr = app.native_fb().as_ptr();
+        let fb_len = app.sys.width() * app.sys.height();
+        let fb = unsafe { std::slice::from_raw_parts(fb_ptr, fb_len) };
+        sdl.present_frame(
+            fb,
+            dst,
+            if overlay_dirty { Some(&canvas.px) } else { None },
+            show_overlay,
+            show_filter,
+            if touch_dirty { Some(&touch_canvas.px) } else { None },
+            app.touch_visible && app.touch_dynamic(),
+        );
+        if let Some(t) = display_start { parts[10] += t.elapsed().as_secs_f64() * 1000.0; }
+        // Manter work_ms do CSV separado da apresentação por compatibilidade.
+        if !app.menu_open && app.settings.frameskip == Frameskip::Auto {
+            prev_work = work_start.unwrap().elapsed();
+        }
+        app.frames += 1;
+        app.fps_count += 1;
+        let fps_elapsed = app.fps_since.elapsed().as_secs_f64();
+        if fps_elapsed >= 0.5 {
+            app.fps_value = app.fps_count as f64 / fps_elapsed;
+            app.fps_count = 0;
+            app.fps_since = Instant::now();
+        }
+        if perf_file.is_some() {
+            perf_samples.push(work_ms);
+            let now_frame = Instant::now();
+            if let Some(prev) = last_frame_at {
+                let real_ms = prev.elapsed().as_secs_f64() * 1000.0;
+                perf_real.push(real_ms);
+                // Hitch: trabalho estourou o orçamento ou o intervalo
+                // real passou de 1,5 quadro (25 ms).
+                if work_ms > 16.74 || real_ms > 25.0 {
+                    perf_hitches += 1;
+                }
+            }
+            last_frame_at = Some(now_frame);
+            if perf_samples.len() >= 60 {
+                use std::io::Write;
+                let mut sorted = perf_samples.clone();
+                sorted.sort_by(|a, b| a.partial_cmp(b).unwrap());
+                let avg = perf_samples.iter().sum::<f64>() / perf_samples.len() as f64;
+                let p95 = sorted[(sorted.len() as f64 * 0.95) as usize];
+                let max = sorted[sorted.len() - 1];
+                let real_avg = if perf_real.is_empty() {
+                    0.0
+                } else {
+                    perf_real.iter().sum::<f64>() / perf_real.len() as f64
+                };
+                let real_max = perf_real.iter().copied().fold(0.0f64, f64::max);
+                perf_block += 1;
+                let mut means = parts;
+                for v in &mut means { *v /= perf_samples.len() as f64; }
+                if let Some(f) = &mut perf_file {
+                    let counters = counts.map(|n| n.to_string()).join(",");
+                    // Recursos do aparelho 1x por bloco (sysfs no
+                    // R36S; vazio onde não há leitura). Junto de
+                    // fps_real/audio_underruns/audio_fila_ms, mostra
+                    // se queda de FPS anda com calor/frequência e se
+                    // o chiado é underrun por FPS baixo.
+                    let sys = crate::read_sysinfo(std::path::Path::new("/"));
+                    let bateria = sys.bateria_pct.map(|v| v.to_string()).unwrap_or_default();
+                    let temperatura = sys.temperatura_c.map(|v| format!("{v:.1}")).unwrap_or_default();
+                    let cpu_mhz = sys.cpu_mhz.map(|v| v.to_string()).unwrap_or_default();
+                    if let Err(e) = writeln!(
+                        f,
+                        "{},{:?},{:.1},{:.3},{:.3},{:.3},{},{},{:.3},{:.3},{},{},{:.1},{},{:.3},{:.2},{},{:.4},{:.4},{:.4},{:.4},{:.4},{:.4},{:.4},{:.4},{:.4},{:.4},{:.4},{},{counters},{bateria},{temperatura},{cpu_mhz}",
+                        perf_block,
+                        app.kind,
+                        1000.0 / avg.max(0.001),
+                        avg,
+                        p95,
+                        max,
+                        app.effective_speed(),
+                        app.menu_open as u8,
+                        real_avg,
+                        real_max,
+                        perf_hitches,
+                        rss_kb(),
+                        perf_audio_ms,
+                        perf_underruns,
+                        session_start.elapsed().as_secs_f64(),
+                        1000.0 / real_avg.max(0.001),
+                        playing,
+                        means[0],means[1],means[2],means[3],means[4],means[5],means[6],means[7],means[8],means[9],means[10],perf_skipped
+                    ).and_then(|_| f.flush()) {
+                        eprintln!("perf-log interrompido: {e}");
+                        perf_file = None;
+                        if let Some(profile) = app.sys.profile() { profile.enabled = false; }
+                    }
+                }
+                playing = 0;
+                parts.fill(0.0);
+                counts.fill(0);
+                perf_samples.clear();
+                perf_real.clear();
+                perf_hitches = 0;
+                perf_underruns = 0;
+                perf_skipped = 0;
+            }
+        }
+        if app.message_frames > 0 {
+            app.message_frames -= 1;
+        }
+        // Save de bateria periódico (a cada ~10 s), em thread.
+        if app.frames % 600 == 0 {
+            app.save_battery_periodic();
+        }
+        if let Some(max) = opts.max_frames {
+            if app.frames >= max {
+                app.quit = true;
+                break;
+            }
+        }
+
+        let now = Instant::now();
+        next_frame = frame_deadline(next_frame, frame_time, now);
+        if next_frame > now {
+            std::thread::sleep(next_frame - now);
+        }
+    }
+
+    if let Some(path) = &opts.screenshot {
+        canvas.alpha_mode = false;
+        app.draw(&mut canvas);
+        let mut ppm = format!("P6\n{SCREEN_W} {SCREEN_H}\n255\n").into_bytes();
+        for px in &canvas.px {
+            ppm.extend_from_slice(&[(px >> 16) as u8, (px >> 8) as u8, *px as u8]);
+        }
+        std::fs::write(path, ppm).map_err(|e| format!("screenshot: {e}"))?;
+    }
+    if !app.save_battery() { return Err("Falha ao gravar save".into()); }
+    let outcome = if app.open_browser && !app.quit {
+        Outcome::Browser
+    } else {
+        Outcome::Quit
+    };
+    if perf_file.is_some() {
+        eprintln!(
+            "sessão: {} frames em {:.1}s (log de desempenho gravado)",
+            app.frames,
+            session_start.elapsed().as_secs_f64()
+        );
+    }
+    Ok(outcome)
+}

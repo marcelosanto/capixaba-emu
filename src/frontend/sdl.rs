@@ -1,0 +1,650 @@
+//! FFI SDL2, áudio da fila e apresentação (extraído de frontend.rs na 0.19.5, sem mudar comportamento).
+use super::*;
+
+// ---------- FFI SDL2 (só o que usamos) ----------
+extern "C" {
+
+    pub(super) fn SDL_Init(flags: u32) -> c_int;
+    pub(super) fn SDL_Quit();
+    pub(super) fn SDL_SetHint(name: *const c_char, value: *const c_char) -> c_int;
+    pub(super) fn SDL_GetError() -> *const c_char;
+    pub(super) fn SDL_CreateWindow(
+        title: *const c_char, x: c_int, y: c_int, w: c_int, h: c_int, flags: u32,
+    ) -> *mut c_void;
+    pub(super) fn SDL_DestroyWindow(w: *mut c_void);
+    pub(super) fn SDL_CreateRenderer(w: *mut c_void, index: c_int, flags: u32) -> *mut c_void;
+    pub(super) fn SDL_DestroyRenderer(r: *mut c_void);
+    pub(super) fn SDL_CreateTexture(
+        r: *mut c_void, format: u32, access: c_int, w: c_int, h: c_int,
+    ) -> *mut c_void;
+    pub(super) fn SDL_DestroyTexture(t: *mut c_void);
+    pub(super) fn SDL_UpdateTexture(
+        t: *mut c_void, rect: *const c_void, pixels: *const c_void, pitch: c_int,
+    ) -> c_int;
+    pub(super) fn SDL_RenderClear(r: *mut c_void) -> c_int;
+    pub(super) fn SDL_RenderCopy(
+        r: *mut c_void, t: *mut c_void, src: *const c_void, dst: *const c_void,
+    ) -> c_int;
+    pub(super) fn SDL_RenderPresent(r: *mut c_void);
+    pub(super) fn SDL_SetTextureBlendMode(t: *mut c_void, mode: c_int) -> c_int;
+    pub(super) fn SDL_SetTextureScaleMode(t: *mut c_void, mode: c_int) -> c_int;
+    pub(super) fn SDL_PollEvent(event: *mut u8) -> c_int;
+    pub(super) fn SDL_RenderSetLogicalSize(r: *mut c_void, w: c_int, h: c_int) -> c_int;
+    pub(super) fn SDL_GetWindowSize(w: *mut c_void, width: *mut c_int, height: *mut c_int);
+    pub(super) fn SDL_NumJoysticks() -> c_int;
+    pub(super) fn SDL_IsGameController(index: c_int) -> c_int;
+    pub(super) fn SDL_GameControllerOpen(index: c_int) -> *mut c_void;
+    pub(super) fn SDL_GameControllerClose(c: *mut c_void);
+    pub(super) fn SDL_ShowCursor(toggle: c_int) -> c_int;
+    pub(super) fn SDL_OpenAudioDevice(
+        device: *const c_char, iscapture: c_int,
+        desired: *const AudioSpec, obtained: *mut AudioSpec, allowed: c_int,
+    ) -> u32;
+    pub(super) fn SDL_PauseAudioDevice(dev: u32, pause_on: c_int);
+    pub(super) fn SDL_QueueAudio(dev: u32, data: *const c_void, len: u32) -> c_int;
+    pub(super) fn SDL_GetQueuedAudioSize(dev: u32) -> u32;
+    pub(super) fn SDL_ClearQueuedAudio(dev: u32);
+    pub(super) fn SDL_CloseAudioDevice(dev: u32);
+}
+
+#[repr(C)]
+pub(super) struct AudioSpec {
+    pub(super) freq: c_int,
+    pub(super) format: u16,
+    pub(super) channels: u8,
+    pub(super) silence: u8,
+    pub(super) samples: u16,
+    pub(super) padding: u16,
+    pub(super) size: u32,
+    pub(super) callback: *mut c_void,
+    pub(super) userdata: *mut c_void,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub(super) struct SdlRect {
+    pub(super) x: c_int,
+    pub(super) y: c_int,
+    pub(super) w: c_int,
+    pub(super) h: c_int,
+}
+
+pub(super) const SDL_INIT_AUDIO: u32 = 0x10;
+pub(super) const SDL_INIT_VIDEO: u32 = 0x20;
+pub(super) const SDL_INIT_JOYSTICK: u32 = 0x200;
+pub(super) const SDL_INIT_GAMECONTROLLER: u32 = 0x2000;
+pub(super) const SDL_WINDOW_SHOWN: u32 = 0x4;
+pub(super) const SDL_WINDOW_FULLSCREEN_DESKTOP: u32 = 0x1001;
+pub(super) const SDL_RENDERER_SOFTWARE: u32 = 0x1;
+pub(super) const SDL_RENDERER_ACCELERATED: u32 = 0x2;
+pub(super) const SDL_TEXTUREACCESS_STREAMING: c_int = 1;
+pub(super) const SDL_PIXELFORMAT_ARGB8888: u32 = 372_645_892;
+
+pub(super) const EV_QUIT: u32 = 0x100;
+pub(super) const EV_KEYDOWN: u32 = 0x300;
+pub(super) const EV_KEYUP: u32 = 0x301;
+pub(super) const EV_CONTROLLER_AXIS: u32 = 0x650;
+pub(super) const EV_CONTROLLER_BUTTONDOWN: u32 = 0x651;
+pub(super) const EV_CONTROLLER_BUTTONUP: u32 = 0x652;
+pub(super) const EV_CONTROLLER_DEVICEADDED: u32 = 0x653;
+pub(super) const EV_CONTROLLER_DEVICEREMOVED: u32 = 0x654;
+// Ciclo de vida (Android, task 89) e touch.
+pub(super) const EV_APP_TERMINATING: u32 = 0x101;
+pub(super) const EV_APP_WILLENTERBACKGROUND: u32 = 0x103;
+pub(super) const EV_APP_DIDENTERBACKGROUND: u32 = 0x104;
+pub(super) const EV_APP_WILLENTERFOREGROUND: u32 = 0x105;
+pub(super) const EV_APP_DIDENTERFOREGROUND: u32 = 0x106;
+pub(super) const EV_FINGERDOWN: u32 = 0x700;
+pub(super) const EV_FINGERUP: u32 = 0x701;
+pub(super) const EV_FINGERMOTION: u32 = 0x702;
+pub(super) const EV_MOUSEMOTION: u32 = 0x400;
+pub(super) const EV_MOUSEBUTTONDOWN: u32 = 0x401;
+pub(super) const EV_MOUSEBUTTONUP: u32 = 0x402;
+/// `which` dos eventos de mouse sintetizados a partir de toque;
+/// ignorados pra não duplicar a ação do dedo (hints também
+/// desligam a síntese, isto é cinto e suspensório).
+pub(super) const SDL_TOUCH_MOUSEID: u32 = 0xFFFF_FFFF;
+/// FingerId reservado pro mouse real (PC --touch, mouse BT).
+pub(super) const MOUSE_FINGER: i64 = i64::MIN;
+
+/// Extrai (fingerId, x, y normalizados 0..1) de um evento touch SDL.
+/// SDL_TouchFingerEvent: type, timestamp, touchId, fingerId, x, y...
+pub(super) fn finger_event(event: &[u8; 56]) -> (i64, f32, f32) {
+    let id = i64::from_le_bytes(event[16..24].try_into().unwrap());
+    let x = f32::from_le_bytes(event[24..28].try_into().unwrap());
+    let y = f32::from_le_bytes(event[28..32].try_into().unwrap());
+    (id, x, y)
+}
+
+/// Extrai (x, y em pixels da janela) de evento de mouse real;
+/// None se for mouse sintetizado de toque ou botão != esquerdo.
+/// SDL_MouseButtonEvent/MotionEvent: type, timestamp, windowID,
+/// which, [button/state...], x em 20, y em 24.
+pub(super) fn mouse_event(event: &[u8; 56], button_event: bool) -> Option<(i32, i32)> {
+    let which = u32::from_le_bytes(event[12..16].try_into().unwrap());
+    if which == SDL_TOUCH_MOUSEID {
+        return None;
+    }
+    if button_event && event[16] != 1 {
+        return None; // só botão esquerdo
+    }
+    if !button_event && event[16] & 1 == 0 {
+        return None; // motion só com esquerdo segurado
+    }
+    let x = i32::from_le_bytes(event[20..24].try_into().unwrap());
+    let y = i32::from_le_bytes(event[24..28].try_into().unwrap());
+    Some((x, y))
+}
+
+pub(super) fn sdl_error() -> String {
+    unsafe {
+        let p = SDL_GetError();
+        if p.is_null() {
+            return "erro SDL desconhecido".into();
+        }
+        std::ffi::CStr::from_ptr(p).to_string_lossy().into_owned()
+    }
+}
+
+/// RSS do processo em KiB via /proc (Linux/R36S); 0 se indisponível.
+pub(super) fn rss_kb() -> u64 {
+    let Ok(status) = std::fs::read_to_string("/proc/self/status") else {
+        return 0;
+    };
+    for line in status.lines() {
+        if let Some(rest) = line.strip_prefix("VmRSS:") {
+            return rest.trim().trim_end_matches(" kB").trim().parse().unwrap_or(0);
+        }
+    }
+    0
+}
+
+/// Correção de deriva áudio/vídeo: mira ~50 ms de fila com
+/// reamostragem linear de no máximo ±0,5% (fila longa acelera,
+/// fila curta segura) — sem descartar/duplicar amostras, que
+/// mudava o tom de forma audível. Escreve em `out` reutilizado;
+/// na faixa ideal copia intacto.
+#[cfg(test)]
+pub(super) fn ajustar_audio(samples: &[i16], fila_ms: f64, out: &mut Vec<i16>) {
+    ajustar_audio_alvo(samples, fila_ms, 50.0, out)
+}
+
+/// Igual, com a latência alvo configurável (task 66): a fila mira
+/// `alvo_ms`; desvio de até um alvo inteiro vira o teto de 0,5%.
+pub(super) fn ajustar_audio_alvo(samples: &[i16], fila_ms: f64, alvo_ms: f64, out: &mut Vec<i16>) {
+    out.clear();
+    let pares = samples.len() / 2;
+    if pares == 0 {
+        return;
+    }
+    let alvo = alvo_ms.max(1.0);
+    let desvio = ((fila_ms - alvo) / alvo).clamp(-1.0, 1.0);
+    if desvio.abs() < 0.2 {
+        out.extend_from_slice(samples);
+        return;
+    }
+    let mut ratio = 1.0 - desvio * 0.005; // pares de saída por par de entrada
+    // FPS abaixo do tempo real (cena pesada no R36S): o áudio é
+    // gerado mais devagar que o consumo, a fila esvazia e cada
+    // quadro vira um buraco de silêncio — chiado/agarrado. Os
+    // ±0,5% da deriva não cobrem déficit de 10-25%. Com a fila
+    // quase vazia (underrun iminente), estica progressivamente
+    // até ~+10%: o som acompanha o vídeo lento em vez de picotar.
+    // Só age nesse regime; fila normal não muda. Não mascara o
+    // problema — fps_real/audio_underruns no LOG continuam
+    // mostrando a queda, e o ajuste final é performance.
+    let fracao = fila_ms / alvo;
+    if fracao < 0.25 {
+        ratio += (0.25 - fracao.max(0.0)) * 0.4;
+    }
+    let out_pares = if ratio < 1.0 {
+        (pares as f64 * ratio).floor() as usize
+    } else {
+        (pares as f64 * ratio).ceil() as usize
+    }.max(1);
+    out.reserve(out_pares * 2);
+    for i in 0..out_pares {
+        let pos = i as f64 / ratio;
+        let j = (pos.floor() as usize).min(pares - 1);
+        let frac = pos - j as f64;
+        let k = (j + 1).min(pares - 1);
+        for ch in 0..2 {
+            let a = samples[j * 2 + ch] as f64;
+            let b = samples[k * 2 + ch] as f64;
+            out.push((a + (b - a) * frac).round() as i16);
+        }
+    }
+}
+
+/// Fila usada no ajuste de deriva: acima do teto a fila real é
+/// limpa, então o ajuste enxerga a meta neutra (o alvo).
+#[cfg(test)]
+pub(super) fn fila_para_ajuste(fila_ms: f64) -> f64 {
+    fila_para_ajuste_alvo(fila_ms, 50.0)
+}
+
+pub(super) fn fila_para_ajuste_alvo(fila_ms: f64, alvo_ms: f64) -> f64 {
+    if fila_ms > teto_fila_ms(alvo_ms) { alvo_ms } else { fila_ms }
+}
+
+/// Acima disto a fila é absurda (suspensão etc.) e é limpa.
+pub(super) fn teto_fila_ms(alvo_ms: f64) -> f64 {
+    (alvo_ms * 5.0).max(250.0)
+}
+
+/// Volume (0..=100) e mono aplicados no buffer já reamostrado
+/// (task 66). Volume 100 + estéreo = nenhum toque (custo zero).
+pub(super) fn aplicar_volume_mono(samples: &mut [i16], volume: u8, mono: bool) {
+    if volume == 100 && !mono {
+        return;
+    }
+    let ganho = volume as i32;
+    for par in samples.chunks_exact_mut(2) {
+        let (mut l, mut r) = (par[0] as i32, par[1] as i32);
+        if mono {
+            let m = (l + r) / 2;
+            l = m;
+            r = m;
+        }
+        par[0] = (l * ganho / 100).clamp(-32768, 32767) as i16;
+        par[1] = (r * ganho / 100).clamp(-32768, 32767) as i16;
+    }
+}
+
+pub(super) struct Sdl {
+    pub(super) window: *mut c_void,
+    pub(super) renderer: *mut c_void,
+    pub(super) game_texture: *mut c_void,
+    pub(super) overlay_texture: *mut c_void,
+    /// Camada dos botões touch no canvas lógico dinâmico
+    /// (painéis laterais/inferior fora do jogo, task 89).
+    pub(super) touch_texture: *mut c_void,
+    pub(super) logical: (i32, i32),
+    /// Grade LCD/scanlines (task 60): textura ARGB do tamanho do
+    /// destino, recriada só quando destino/intensidade mudam.
+    pub(super) filter_texture: *mut c_void,
+    pub(super) filter_size: (usize, usize),
+    pub(super) smoothing: Smoothing,
+    pub(super) game_w: usize,
+    pub(super) controller: *mut c_void,
+    pub(super) audio_device: u32,
+    pub(super) audio_priming: bool,
+    pub(super) audio_scratch: Vec<i16>,
+    /// Ajustes da task 66, espelhados do Settings a cada quadro.
+    pub(super) volume: u8,
+    pub(super) mono: bool,
+    pub(super) audio_latency_ms: u16,
+}
+
+impl Sdl {
+    pub(super) fn new(fullscreen: bool, game_w: usize, game_h: usize) -> Result<Self, String> {
+        unsafe {
+            // Toque vira só evento de dedo e mouse só evento de
+            // mouse: sem síntese cruzada duplicando ações.
+            for hint in ["SDL_TOUCH_MOUSE_EVENTS", "SDL_MOUSE_TOUCH_EVENTS"] {
+                let name = CString::new(hint).unwrap();
+                let value = CString::new("0").unwrap();
+                SDL_SetHint(name.as_ptr(), value.as_ptr());
+            }
+            if SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_JOYSTICK | SDL_INIT_GAMECONTROLLER) != 0 {
+                return Err(format!("SDL_Init: {}", sdl_error()));
+            }
+            let title = CString::new("Capixaba Emu").unwrap();
+            let flags = SDL_WINDOW_SHOWN
+                | if fullscreen { SDL_WINDOW_FULLSCREEN_DESKTOP } else { 0 };
+            let window = SDL_CreateWindow(
+                title.as_ptr(), 0x2FFF_0000, 0x2FFF_0000,
+                SCREEN_W as c_int, SCREEN_H as c_int, flags,
+            );
+            if window.is_null() {
+                return Err(format!("SDL_CreateWindow: {}", sdl_error()));
+            }
+            let mut renderer = SDL_CreateRenderer(window, -1, SDL_RENDERER_ACCELERATED);
+            if renderer.is_null() {
+                renderer = SDL_CreateRenderer(window, -1, SDL_RENDERER_SOFTWARE);
+            }
+            if renderer.is_null() {
+                return Err(format!("SDL_CreateRenderer: {}", sdl_error()));
+            }
+            // Canvas lógico fixo 640x480: no Android (tela maior,
+            // fullscreen) a GPU letterboxa e escala; no R36S é 1:1.
+            SDL_RenderSetLogicalSize(renderer, SCREEN_W as c_int, SCREEN_H as c_int);
+            let game_texture = SDL_CreateTexture(
+                renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING,
+                game_w as c_int, game_h as c_int,
+            );
+            if game_texture.is_null() {
+                return Err(format!("SDL_CreateTexture jogo: {}", sdl_error()));
+            }
+            // Framebuffer é RGB888 (alfa=0): sem isto, renderer acelerado
+            // mistura com o fundo preto e a tela fica preta.
+            SDL_SetTextureBlendMode(game_texture, 0); // SDL_BLENDMODE_NONE
+            SDL_SetTextureScaleMode(game_texture, 0); // nearest
+            let overlay_texture = SDL_CreateTexture(
+                renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING,
+                SCREEN_W as c_int, SCREEN_H as c_int,
+            );
+            if overlay_texture.is_null() {
+                return Err(format!("SDL_CreateTexture overlay: {}", sdl_error()));
+            }
+            SDL_SetTextureBlendMode(overlay_texture, 1); // SDL_BLENDMODE_BLEND
+            let touch_texture = SDL_CreateTexture(
+                renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING,
+                SCREEN_W as c_int, SCREEN_H as c_int,
+            );
+            if !touch_texture.is_null() {
+                SDL_SetTextureBlendMode(touch_texture, 1);
+            }
+            SDL_ShowCursor(0);
+            let spec = AudioSpec {
+                freq: 44_100, format: 0x8010, channels: 2, silence: 0,
+                samples: 1024, padding: 0, size: 0,
+                callback: std::ptr::null_mut(), userdata: std::ptr::null_mut(),
+            };
+            let audio_device = SDL_OpenAudioDevice(
+                std::ptr::null(), 0, &spec, std::ptr::null_mut(), 0,
+            );
+            let mut sdl = Self {
+                window, renderer, game_texture, overlay_texture, touch_texture,
+                logical: (SCREEN_W as i32, SCREEN_H as i32),
+                filter_texture: std::ptr::null_mut(),
+                filter_size: (0, 0),
+                smoothing: Smoothing::Nearest,
+                game_w,
+                controller: std::ptr::null_mut(), audio_device,
+                audio_scratch: Vec::new(),
+                audio_priming: true,
+                volume: 100,
+                mono: false,
+                audio_latency_ms: 50,
+            };
+            sdl.open_controller();
+            Ok(sdl)
+        }
+    }
+
+    pub(super) fn open_controller(&mut self) {
+        unsafe {
+            if !self.controller.is_null() {
+                return;
+            }
+            for i in 0..SDL_NumJoysticks() {
+                if SDL_IsGameController(i) == 1 {
+                    self.controller = SDL_GameControllerOpen(i);
+                    if !self.controller.is_null() {
+                        break;
+                    }
+                }
+            }
+        }
+    }
+
+    /// Fecha o controle removido e anula o ponteiro, pra um
+    /// reconectado poder ser aberto de novo (DEVICEADDED).
+    pub(super) fn close_controller(&mut self) {
+        if !self.controller.is_null() {
+            unsafe { SDL_GameControllerClose(self.controller) };
+            self.controller = std::ptr::null_mut();
+        }
+    }
+
+    /// Enfileira com correção de deriva; devolve (fila_ms antes, underrun).
+    pub(super) fn queue_audio(&mut self, samples: &[i16]) -> (f64, bool) {
+        if self.audio_device == 0 || samples.is_empty() {
+            return (0.0, false);
+        }
+        unsafe {
+            let queued = SDL_GetQueuedAudioSize(self.audio_device);
+            // 44,1 kHz estéreo i16 = 176.400 bytes/s
+            let fila_ms = queued as f64 * 1000.0 / 176_400.0;
+            let underrun = !self.audio_priming && queued == 0;
+            // Latência absurda (ex.: voltou de suspensão): limpa tudo
+            // e trata a fila como neutra (50 ms) no ajuste — usar o
+            // valor antigo punia o bloco novo sem motivo.
+            let alvo = self.audio_latency_ms as f64;
+            if fila_ms > teto_fila_ms(alvo) {
+                self.clear_audio();
+            }
+            let fila_ajuste = fila_para_ajuste_alvo(fila_ms, alvo);
+            ajustar_audio_alvo(samples, fila_ajuste, alvo, &mut self.audio_scratch);
+            aplicar_volume_mono(&mut self.audio_scratch, self.volume, self.mono);
+            let result = SDL_QueueAudio(
+                self.audio_device,
+                self.audio_scratch.as_ptr() as *const c_void,
+                (self.audio_scratch.len() * 2) as u32,
+            );
+            // A SDL abre pausada. Encher com áudio real antes de consumir
+            // evita iniciar com menos de um buffer de 1024 pares.
+            if self.audio_priming && result == 0
+                && audio_ready_alvo(
+                    SDL_GetQueuedAudioSize(self.audio_device),
+                    self.audio_latency_ms,
+                )
+            {
+                SDL_PauseAudioDevice(self.audio_device, 0);
+                self.audio_priming = false;
+            }
+            (fila_ms, underrun)
+        }
+    }
+
+    pub(super) fn clear_audio(&mut self) {
+        if self.audio_device != 0 {
+            unsafe {
+                if !self.audio_priming { SDL_PauseAudioDevice(self.audio_device, 1); }
+                SDL_ClearQueuedAudio(self.audio_device);
+            }
+            self.audio_priming = true;
+        }
+    }
+
+    /// Suavização da escala (task 59): nearest ou bilinear na GPU.
+    pub(super) fn set_smoothing(&mut self, smoothing: Smoothing) {
+        if self.smoothing != smoothing {
+            self.smoothing = smoothing;
+            unsafe { SDL_SetTextureScaleMode(self.game_texture, smoothing.sdl_mode()) };
+        }
+    }
+
+    /// Sobe o padrão do filtro LCD/scanlines (task 60). Chamado só
+    /// quando destino ou intensidade mudam; por quadro é um
+    /// RenderCopy extra na GPU.
+    pub(super) fn set_filter(&mut self, px: &[u32], w: usize, h: usize) {
+        unsafe {
+            if self.filter_size != (w, h) {
+                if !self.filter_texture.is_null() {
+                    SDL_DestroyTexture(self.filter_texture);
+                }
+                self.filter_texture = SDL_CreateTexture(
+                    self.renderer, SDL_PIXELFORMAT_ARGB8888,
+                    SDL_TEXTUREACCESS_STREAMING, w as c_int, h as c_int,
+                );
+                if !self.filter_texture.is_null() {
+                    SDL_SetTextureBlendMode(self.filter_texture, 1); // BLEND
+                    SDL_SetTextureScaleMode(self.filter_texture, 0); // nearest
+                }
+                self.filter_size = (w, h);
+            }
+            if !self.filter_texture.is_null() {
+                SDL_UpdateTexture(
+                    self.filter_texture, std::ptr::null(),
+                    px.as_ptr() as *const c_void, (w * 4) as c_int,
+                );
+            }
+        }
+    }
+
+    /// Troca o tamanho da textura do jogo ao trocar de sistema
+    /// pelo navegador (GB 160x144 <-> GBA 240x160).
+    pub(super) fn resize_game(&mut self, game_w: usize, game_h: usize) {
+        if self.game_w == game_w {
+            return;
+        }
+        unsafe {
+            if !self.game_texture.is_null() {
+                SDL_DestroyTexture(self.game_texture);
+            }
+            self.game_texture = SDL_CreateTexture(
+                self.renderer, SDL_PIXELFORMAT_ARGB8888,
+                SDL_TEXTUREACCESS_STREAMING, game_w as c_int, game_h as c_int,
+            );
+            if !self.game_texture.is_null() {
+                SDL_SetTextureBlendMode(self.game_texture, 0);
+                SDL_SetTextureScaleMode(self.game_texture, self.smoothing.sdl_mode());
+            }
+        }
+        self.game_w = game_w;
+    }
+
+    pub(super) fn window_size(&self) -> (i32, i32) {
+        unsafe {
+            let (mut ww, mut wh) = (SCREEN_W as c_int, SCREEN_H as c_int);
+            SDL_GetWindowSize(self.window, &mut ww, &mut wh);
+            (ww, wh)
+        }
+    }
+
+    /// Converte coordenada normalizada do touch (0..1 da janela)
+    /// pra coordenada lógica 640x480, descontando o letterbox.
+    /// (SDL_RenderGetViewport NÃO serve aqui: com logical size
+    /// ele devolve o viewport em coordenadas lógicas, não em
+    /// pixels — ver touch::window_to_logical.)
+    pub(super) fn to_logical(&self, nx: f32, ny: f32) -> (i32, i32) {
+        let (ww, wh) = self.window_size();
+        touch::normalized_to_logical_in(nx, ny, ww, wh, self.logical.0, self.logical.1)
+    }
+
+    /// Mouse real: pixels da janela -> canvas lógico dinâmico.
+    pub(super) fn mouse_to_logical(&self, px: i32, py: i32) -> (i32, i32) {
+        let (ww, wh) = self.window_size();
+        touch::window_to_logical_in(px as f32, py as f32, ww, wh, self.logical.0, self.logical.1)
+    }
+
+    /// Ajusta o tamanho lógico ao aspecto da janela (painéis de
+    /// controle fora do jogo em telas largas/altas). Devolve o
+    /// tamanho lógico vigente; recria a textura touch se mudou.
+    pub(super) fn sync_logical(&mut self) -> (i32, i32) {
+        let (ww, wh) = self.window_size();
+        let want = touch::logical_size(ww, wh);
+        if want != self.logical {
+            self.logical = want;
+            unsafe {
+                SDL_RenderSetLogicalSize(self.renderer, want.0, want.1);
+                if !self.touch_texture.is_null() {
+                    SDL_DestroyTexture(self.touch_texture);
+                }
+                self.touch_texture = SDL_CreateTexture(
+                    self.renderer, SDL_PIXELFORMAT_ARGB8888,
+                    SDL_TEXTUREACCESS_STREAMING, want.0, want.1,
+                );
+                if !self.touch_texture.is_null() {
+                    SDL_SetTextureBlendMode(self.touch_texture, 1);
+                }
+            }
+        }
+        self.logical
+    }
+
+    pub(super) fn origin(&self) -> (i32, i32) {
+        touch::origin(self.logical.0, self.logical.1)
+    }
+
+    /// Apresenta só o canvas 640x480 (navegador de ROMs, task 68).
+    pub(super) fn present_browser(&self, canvas: &[u32]) {
+        unsafe {
+            // Canvas do navegador é opaco (alfa 0): sem blend.
+            SDL_SetTextureBlendMode(self.overlay_texture, 0);
+            SDL_UpdateTexture(
+                self.overlay_texture, std::ptr::null(),
+                canvas.as_ptr() as *const c_void, (SCREEN_W * 4) as c_int,
+            );
+            SDL_RenderClear(self.renderer);
+            let (ox, oy) = self.origin();
+            let dst = SdlRect { x: ox, y: oy, w: SCREEN_W as c_int, h: SCREEN_H as c_int };
+            SDL_RenderCopy(
+                self.renderer, self.overlay_texture,
+                std::ptr::null(), &dst as *const SdlRect as *const c_void,
+            );
+            SDL_RenderPresent(self.renderer);
+            SDL_SetTextureBlendMode(self.overlay_texture, 1); // volta pro overlay do jogo
+        }
+    }
+
+    /// Sobe o framebuffer nativo e apresenta escalado pela GPU.
+    /// `overlay` Some(canvas) reenvia o overlay; None reutiliza a
+    /// textura anterior (menu/FPS/mensagem não mudaram).
+    pub(super) fn present_frame(
+        &self,
+        fb: &[u32],
+        dst_in: SdlRect,
+        overlay: Option<&[u32]>,
+        show_overlay: bool,
+        show_filter: bool,
+        touch: Option<&[u32]>,
+        show_touch: bool,
+    ) {
+        let (ox, oy) = self.origin();
+        let dst = SdlRect { x: dst_in.x + ox, y: dst_in.y + oy, ..dst_in };
+        unsafe {
+            SDL_UpdateTexture(
+                self.game_texture, std::ptr::null(),
+                fb.as_ptr() as *const c_void, (self.game_w * 4) as c_int,
+            );
+            if let Some(canvas) = overlay {
+                SDL_UpdateTexture(
+                    self.overlay_texture, std::ptr::null(),
+                    canvas.as_ptr() as *const c_void, (SCREEN_W * 4) as c_int,
+                );
+            }
+            SDL_RenderClear(self.renderer);
+            SDL_RenderCopy(
+                self.renderer, self.game_texture,
+                std::ptr::null(), &dst as *const SdlRect as *const c_void,
+            );
+            if show_filter && !self.filter_texture.is_null() {
+                SDL_RenderCopy(
+                    self.renderer, self.filter_texture,
+                    std::ptr::null(), &dst as *const SdlRect as *const c_void,
+                );
+            }
+            if show_overlay {
+                let od = SdlRect { x: ox, y: oy, w: SCREEN_W as c_int, h: SCREEN_H as c_int };
+                SDL_RenderCopy(
+                    self.renderer, self.overlay_texture,
+                    std::ptr::null(), &od as *const SdlRect as *const c_void,
+                );
+            }
+            if show_touch && !self.touch_texture.is_null() {
+                if let Some(px) = touch {
+                    SDL_UpdateTexture(
+                        self.touch_texture, std::ptr::null(),
+                        px.as_ptr() as *const c_void, self.logical.0 * 4,
+                    );
+                }
+                SDL_RenderCopy(
+                    self.renderer, self.touch_texture,
+                    std::ptr::null(), std::ptr::null(),
+                );
+            }
+            SDL_RenderPresent(self.renderer);
+        }
+    }
+}
+
+impl Drop for Sdl {
+    fn drop(&mut self) {
+        unsafe {
+            if self.audio_device != 0 { SDL_CloseAudioDevice(self.audio_device); }
+            if !self.controller.is_null() { SDL_GameControllerClose(self.controller); }
+            if !self.game_texture.is_null() { SDL_DestroyTexture(self.game_texture); }
+            if !self.overlay_texture.is_null() { SDL_DestroyTexture(self.overlay_texture); }
+            if !self.touch_texture.is_null() { SDL_DestroyTexture(self.touch_texture); }
+            if !self.filter_texture.is_null() { SDL_DestroyTexture(self.filter_texture); }
+            if !self.renderer.is_null() { SDL_DestroyRenderer(self.renderer); }
+            if !self.window.is_null() { SDL_DestroyWindow(self.window); }
+            SDL_Quit();
+        }
+    }
+}
+
+// ---------- Canvas / desenho ----------
