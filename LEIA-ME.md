@@ -29,11 +29,19 @@ libretro-database (1853 jogos, CC BY-SA 4.0); cheats ligados
 persistem por jogo
 e o save ganha backup `.sav.antes-cheat` antes do primeiro cheat.
 Rewind: segure R3 pra voltar no tempo (intervalo na aba
-Controles). Modo hardcore na aba Jogo bloqueia load de savestate,
+Controles). Velocidade: segure R2 pra acelerar pra velocidade
+escolhida no menu (2x/4x; menu em 1x/0,5x usa 2x), solte pra
+voltar ao normal; Select+R2 fixa/desfixa a velocidade aumentada. Estado: Select+R1 salva e Select+L1 carrega o slot
+atual (fora do menu, onde L/R troca de aba); ao abrir o jogo, o
+estado mais recente guardado carrega sozinho (opção "Carregar
+estado ao iniciar" na aba Jogo, ligada por padrão; nunca no
+hardcore e sem tocar no save de bateria). Modo hardcore na aba Jogo bloqueia load de savestate,
 cheats, rewind e câmera lenta; entra/sai só reiniciando.
-Navegador de ROMs: A abre, B volta, X favorita, L/R troca
-Pastas/Recentes/Favoritos; pelo menu (aba Jogo → Trocar de jogo)
-dá pra trocar de jogo sem sair. Menu de pausa: L3, Guide/FN,
+No R36S quem escolhe o jogo é o EmulationStation: o menu não
+tem "Trocar de jogo" (pra trocar, saia e escolha outro na
+lista). O navegador de ROMs só aparece abrindo sem ROM/pasta
+pelo SSH (A abre, B volta, X favorita, L/R troca
+Pastas/Recentes/Favoritos). Menu de pausa: L3, Guide/FN,
 Select+X, Select+Start ou Esc. Abas
 Vídeo/Áudio/Controles/Jogo/Sistema com L/R; ajustes de vídeo (escala,
 filtro LCD, scanlines, cor), áudio (volume, mono/estéreo, latência

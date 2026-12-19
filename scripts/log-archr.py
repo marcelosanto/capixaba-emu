@@ -26,6 +26,7 @@ def main():
     nome = re.sub(r"[^A-Za-z0-9._-]+", "-", rom.stem).strip("-") or "jogo"
     csv = root / f"{nome}-{time.strftime('%Y%m%d-%H%M%S')}-{os.getpid()}.csv"
     os.environ["SDL_VIDEODRIVER"] = "kmsdrm"
+    os.environ["CAPIXABA_PLATFORM"] = "r36s"
     # Sem --frameskip forçado: vale o configurado no menu interno.
     os.execv(
         str(log_bin),

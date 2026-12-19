@@ -21,7 +21,7 @@ cat >capixaba-emu <<'EOF'
 #!/bin/sh
 if [ "$1" = --version ]; then echo 'capixaba-emu 0.19.2'; exit; fi
 [ "$1" = play ] && [ "$3" = --fullscreen ] && [ "$#" = 3 ] || exit 1
-[ "$SDL_VIDEODRIVER" = kmsdrm ] || exit 1
+[ "$SDL_VIDEODRIVER" = kmsdrm ] && [ "$CAPIXABA_PLATFORM" = r36s ] || exit 1
 EOF
 chmod +x capixaba-emu
 
@@ -48,7 +48,7 @@ set -eu
 echo perfil > "$LLVM_PROFILE_FILE"
 if [ "$1" = --version ]; then echo 'capixaba-emu 0.19.2'; exit; fi
 [ "$1" = play ] && [ "$3" = --fullscreen ] && [ "$4" = --frameskip ] && [ "$5" = 0 ] || exit 1
-[ "$SDL_VIDEODRIVER" = kmsdrm ]
+[ "$SDL_VIDEODRIVER" = kmsdrm ] && [ "$CAPIXABA_PLATFORM" = r36s ]
 echo treino > "$2.sav"
 EOF
 cat >log <<'EOF'
@@ -56,7 +56,7 @@ cat >log <<'EOF'
 set -eu
 if [ "$1" = --version ]; then echo 'capixaba-emu 0.19.2'; exit; fi
 [ "$1" = play ] && [ "$3" = --fullscreen ] && [ "$4" = --perf-log ] || exit 1
-[ "$SDL_VIDEODRIVER" = kmsdrm ]
+[ "$SDL_VIDEODRIVER" = kmsdrm ] && [ "$CAPIXABA_PLATFORM" = r36s ]
 echo "bloco,fps_real" > "$5"
 EOF
 chmod +x treino log

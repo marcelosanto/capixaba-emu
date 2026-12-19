@@ -41,6 +41,16 @@ pub extern "C" fn SDL_main(_argc: c_int, _argv: *mut *mut c_char) -> c_int {
         // Banco de cheats extraído dos assets pela casca Java.
         std::env::set_var("CAPIXABA_CONFIG_DIR", dir);
     }
+    // Skins touch (task 92): pasta externa visível por USB
+    // (Android/data/<pkg>/files/skins); PNGs também chegam pela
+    // subpasta skins da pasta de ROMs concedida via SAF.
+    if let Some(skins) = storage_path(SDL_AndroidGetExternalStoragePath)
+        .map(|p| p.join("skins"))
+        .or_else(|| internal.as_ref().map(|p| p.join("skins")))
+    {
+        let _ = std::fs::create_dir_all(&skins);
+        std::env::set_var("CAPIXABA_SKINS_DIR", skins);
+    }
     let opts = PlayOptions {
         fullscreen: true,
         config_dir: internal,

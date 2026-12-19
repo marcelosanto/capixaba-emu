@@ -20,10 +20,10 @@ android {
         applicationId "com.capixabaapps.capixabaemu"
         minSdk 24
         targetSdk 34
-        // versionCode acompanha a versão do Cargo.toml (0.19.3 -> 193;
+        // versionCode acompanha a versão do Cargo.toml (0.19.4 -> 1904;
         // 0.20.0 -> 200). Atualizar junto no bump.
-        versionCode 193
-        versionName "0.19.3"
+        versionCode 1904
+        versionName "0.19.4"
         ndk {
             abiFilters "arm64-v8a"
         }

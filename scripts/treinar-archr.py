@@ -43,6 +43,7 @@ def main():
         token = uuid.uuid4().hex[:12]
         os.environ["LLVM_PROFILE_FILE"] = str(profiles / (token + "-%m-%p.profraw"))
         os.environ["SDL_VIDEODRIVER"] = "kmsdrm"
+        os.environ["CAPIXABA_PLATFORM"] = "r36s"
         with (root / "pgo.log").open("a", encoding="utf-8") as log:
             print(version, token, rom.name, file=log, flush=True)
             os.dup2(log.fileno(), 1)

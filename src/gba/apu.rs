@@ -641,9 +641,17 @@ impl Sound {
             let on = self.ch4_lfsr & 1 == 0;
             add_ch(3, if on { self.ch4_vol } else { -self.ch4_vol });
         }
-        let psg_vol = [25, 50, 100][(sndcnt_h & 3) as usize];
-        let mut left = psg[0] * master_l * psg_vol / 100 * 12;
-        let mut right = psg[1] * master_r * psg_vol / 100 * 12;
+        // Mix no domínio de 10 bits do hardware (GBATEK): cada FIFO
+        // em 100% cobre a faixa inteira (+/-512), cada PSG no máximo
+        // um quarto (+/-128 com master 7 e razão 100%); somados, os
+        // seis canais chegam a 3x a faixa. Antes o PSG entrava ~5x
+        // mais baixo que o DirectSound e a soma estourava num clamp
+        // duro em i16 (Metroid Fusion: "som estourando").
+        // Razão 3 é proibida no GBATEK; trata como 100% (antes era
+        // índice fora do vetor).
+        let psg_vol = [25, 50, 100, 100][(sndcnt_h & 3) as usize];
+        let mut left = psg[0] * master_l * psg_vol / 100;
+        let mut right = psg[1] * master_r * psg_vol / 100;
         // DirectSound
         for fifo_idx in 0..2 {
             let (enable_r, enable_l, vol_full) = if fifo_idx == 0 {
@@ -651,7 +659,7 @@ impl Sound {
             } else {
                 (sndcnt_h & 0x1000 != 0, sndcnt_h & 0x2000 != 0, sndcnt_h & 0x0008 != 0)
             };
-            let v = self.ds_current[fifo_idx] as i32 * if vol_full { 256 } else { 128 };
+            let v = self.ds_current[fifo_idx] as i32 * if vol_full { 4 } else { 2 };
             if enable_l {
                 left += v;
             }
@@ -659,9 +667,27 @@ impl Sound {
                 right += v;
             }
         }
-        (
-            left.clamp(-32768, 32767) as i16,
-            right.clamp(-32768, 32767) as i16,
-        )
+        // SOUNDBIAS (default 0x200) só desloca o centro do PWM e o
+        // hardware corta em 0..1023; aplicar esse corte aqui
+        // reintroduziria o achatamento duro e o bias como DC. O
+        // limitador suave abaixo faz o papel audível dele.
+        (soft_clip(left), soft_clip(right))
     }
+}
+
+/// Limitador suave da saída de 10 bits pra i16: linear até 384
+/// (75% da faixa, nível normal intacto), acima comprime com joelho
+/// racional de inclinação contínua até a assíntota 512 — pico de
+/// FIFO+PSG satura macio em vez de achatar no clamp duro, que era
+/// o estouro audível. Sem estado: savestate não muda.
+fn soft_clip(x: i32) -> i16 {
+    const LIMIAR: i32 = 384;
+    let a = x.abs();
+    let y = if a <= LIMIAR {
+        a
+    } else {
+        let d = a - LIMIAR;
+        LIMIAR + (512 - LIMIAR) * d / (d + (512 - LIMIAR))
+    };
+    (x.signum() * y * 64).clamp(-32768, 32767) as i16
 }

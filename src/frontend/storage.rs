@@ -231,6 +231,29 @@ pub(super) struct Battery {
     blocked: bool,
 }
 
+/// Bytes aproveitáveis de um save em disco: tamanho exato do chip ou
+/// arquivo maior preenchido até tamanho fixo (gpSP/VBA Next/RetroArch
+/// preenchem EEPROM até 128 KiB) com excedente uniforme 0xFF/0x00 —
+/// vale o prefixo, como na importação .srm. Sem isso um .sav de
+/// 131072 de um EEPROM de 8 KiB era recusado e a gravação bloqueada.
+/// O arquivo original não é tocado aqui; ao gravar, ele é preservado
+/// em .sav.invalid pelo commit (old_ok=false).
+fn usable_save_bytes(sys: &dyn System, bytes: &[u8]) -> Option<Vec<u8>> {
+    if sys.accepts_save_size(bytes.len()) {
+        return Some(bytes.to_vec());
+    }
+    let expected = sys.save_ram().len();
+    if bytes.len() > expected
+        && expected > 0
+        && sys.accepts_save_size(expected)
+        && bytes[expected..].iter().all(|&b| b == bytes[expected])
+        && matches!(bytes[expected], 0x00 | 0xFF)
+    {
+        return Some(bytes[..expected].to_vec());
+    }
+    None
+}
+
 impl Battery {
     pub(super) fn open(rom: &Path, sys: &mut dyn System) -> io::Result<(Self, &'static str)> {
         let path = rom.with_extension("sav");
@@ -250,14 +273,11 @@ impl Battery {
                 SrmImport::None => {}
             }
         }
-        if let Some(bytes) = disk
-            .as_ref()
-            .filter(|bytes| sys.accepts_save_size(bytes.len()))
-        {
-            sys.load_save_ram(bytes);
+        if let Some(bytes) = disk.as_ref().and_then(|b| usable_save_bytes(sys, b)) {
+            sys.load_save_ram(&bytes);
         } else if !sys.save_ram().is_empty() {
             let backup = read_optional(&path.with_extension("sav.bak"))?;
-            if let Some(bytes) = backup.filter(|bytes| sys.accepts_save_size(bytes.len())) {
+            if let Some(bytes) = backup.and_then(|b| usable_save_bytes(sys, &b)) {
                 sys.load_save_ram(&bytes);
                 notice = "Backup carregado";
             } else if disk.is_some() {

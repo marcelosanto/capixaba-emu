@@ -513,9 +513,9 @@ pub fn default_start_dir(library: &Library) -> Option<PathBuf> {
 
 // ---------- Capas locais ----------
 
-/// Capa ao lado da ROM: mesmo nome com `.bmp`/`.ppm` (decodifica
-/// sem crate) ou `.png` (só detectada — PNG fica pra quando houver
-/// decodificador; ver MEMORIA). Também aceita `cover.bmp/.ppm`.
+/// Capa ao lado da ROM: mesmo nome com `.bmp`/`.ppm`/`.png`
+/// (decodifica sem crate; PNG veio com as skins, task 92).
+/// Também aceita `cover.bmp/.ppm/.png`.
 pub fn cover_path(rom: &Path) -> Option<PathBuf> {
     let mut candidates = vec![
         rom.with_extension("bmp"),
@@ -530,7 +530,7 @@ pub fn cover_path(rom: &Path) -> Option<PathBuf> {
     candidates.into_iter().find(|p| p.is_file())
 }
 
-/// Decodifica capa BMP (24/32 bpp sem compressão) ou PPM (P6).
+/// Decodifica capa BMP (24/32 bpp), PPM (P6) ou PNG.
 /// Devolve (largura, altura, pixels RGB888). Teto de tamanho pra
 /// capa gigante não travar o navegador do R36S.
 /// Capa decodificada: (largura, altura, pixels RGB888).
@@ -544,6 +544,8 @@ pub fn decode_cover(path: &Path) -> Option<Cover> {
     match extension_lower(path).as_str() {
         "ppm" => decode_ppm(&data),
         "bmp" => decode_bmp(&data),
+        "png" => super::skin::decode_png(&data)
+            .map(|img| (img.w, img.h, img.px.iter().map(|px| px & 0x00FF_FFFF).collect())),
         _ => None,
     }
 }

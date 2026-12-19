@@ -24,7 +24,9 @@ com ajustes salvos por jogo ou no global:
 
 Abrir sem ROM cai no **navegador de ROMs** (pastas, recentes,
 favoritos, busca por nome e capa local ao lado do jogo); pelo menu
-(aba Jogo → Trocar de jogo) dá pra trocar sem sair do emulador:
+(aba Jogo → Trocar de jogo) dá pra trocar sem sair do emulador —
+exceto no R36S/Arch-R, onde quem escolhe o jogo é o
+EmulationStation e essa opção nem aparece no menu:
 
 ![Navegador de ROMs: abas Pastas, Recentes e Favoritos, lista com sistema de cada jogo e painel de capa](docs/imagens/navegador-roms.png)
 
@@ -37,8 +39,14 @@ favoritos, busca por nome e capa local ao lado do jogo); pelo menu
   vertical, suavização nearest/bilinear, filtro LCD (grade) e
   scanlines com intensidade via textura na GPU, correção de cor
   GBA/GBC, saturação, brilho, contraste e gamma por LUT, paleta GB
-  verde/cinza. Jogo: continuar, savestate em 4 slots, velocidade
-  0,5x/1x/2x/4x, frameskip, cheats, foto (PPM), reiniciar, modo
+  verde/cinza. Jogo: continuar, savestate em 4 slots (ao abrir o
+  jogo, carrega o estado mais recente guardado — opção "Carregar
+  estado ao iniciar" na aba Jogo, ligada por padrão, nunca no
+  hardcore e sem tocar no save de bateria; no jogo, Select+R1
+  salva e Select+L1 carrega o slot atual), velocidade do menu
+  (0,5x câmera lenta; 2x/4x é o alvo do R2: segurar R2 acelera,
+  soltar volta ao normal, Select+R2 fixa/desfixa), frameskip,
+  cheats, foto (PPM), reiniciar, modo
   hardcore e backup. **Rewind**: segurar R3 (ou Backspace) volta no
   tempo por um anel de estados em memória (intervalo ajustável na
   aba Controles, teto de 24 MiB, sem tocar no .sav). **Modo
@@ -188,8 +196,7 @@ cargo build --release
   nome (sem acento). Recentes, favoritos e pastas fixadas ficam em
   `capixaba-biblioteca.txt` ao lado do config global (linha
   `pasta=<caminho>` fixa uma pasta na tela inicial). Capa local:
-  imagem `.bmp`/`.ppm` com o mesmo nome da ROM (`.png` é detectada,
-  mas ainda não decodifica).
+  imagem `.bmp`/`.ppm`/`.png` com o mesmo nome da ROM.
 
 ## Android (task 89, rumo à 0.20)
 
@@ -206,6 +213,23 @@ pausar — save portável e importação `.srm` igual ao desktop.
 Sair/minimizar grava o save e suspende o loop. O banco de
 cheats vai embutido no APK. Build local e no CI:
 `scripts/build-android.sh` (APK debug) / `--bundle` (AAB).
+
+**Skins touch (task 92)** — na aba Controles: tema por sistema
+(GB/GBC/GBA separados), opacidade e tamanho por sistema,
+**Editar posições touch** (arraste cada botão com snap de 4px;
+segundo dedo no botão muda o tamanho dele; toque duplo no MENU
+ou B/Esc sai gravando; paisagem e retrato guardam layouts
+separados) e **Restaurar layout touch**. Temas prontos:
+Capixaba, Clássico, Escuro, Colorido (sotaque por sistema) e
+**Meus PNGs** — imagens próprias com transparência, uma por
+botão (`cima.png`, `baixo.png`, `esquerda.png`, `direita.png`,
+`a.png`, `b.png`, `l.png`, `r.png`, `select.png`, `start.png`,
+`menu.png`; opcional `a_pressionado.png` etc.), numa pasta
+`skins/` — no Android, `Android/data/com.capixabaapps.capixabaemu/files/skins`
+(visível por USB) ou subpasta `skins/` da pasta de ROMs concedida
+via SAF (com `skins/gb|gbc|gba/` pra variar por sistema). Botão
+sem PNG válido cai no desenho padrão, sem erro. A hitbox é maior
+que o desenho: botão pequeno continua fácil de acertar.
 
 ### Teste opcional com ROM local
 

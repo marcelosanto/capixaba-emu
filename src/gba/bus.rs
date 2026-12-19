@@ -12,9 +12,21 @@ pub(super) enum SaveKind {
     Eeprom,
 }
 
+/// Override por código de cartucho (header 0xAC): Zelda Minish Cap
+/// (BZME/BZMP/BZMJ...) é EEPROM_V124 de 8 KiB. ROM traduzida pode vir
+/// expandida/preenchida além dos 16 MiB originais ou sem a string da
+/// biblioteca; sem o override a janela EEPROM some do endereço que a
+/// biblioteca do jogo usa e ele lê lixo ("arquivo corrompido") e não
+/// salva. O tamanho também é fixo: nunca cair pra 512 B.
+pub(super) fn eeprom_fixo_8k(rom: &[u8]) -> bool {
+    rom.get(0xAC..0xAF) == Some(b"BZM".as_slice())
+}
+
 pub(super) fn detect_save_kind(rom: &[u8]) -> SaveKind {
     let has = |needle: &[u8]| rom.windows(needle.len()).any(|w| w == needle);
-    if has(b"FLASH1M_V") {
+    if eeprom_fixo_8k(rom) {
+        SaveKind::Eeprom
+    } else if has(b"FLASH1M_V") {
         SaveKind::Flash128
     } else if has(b"FLASH512_V") || has(b"FLASH_V") {
         SaveKind::Flash64
@@ -327,6 +339,12 @@ pub struct Bus {
     pub(super) oam: Box<[u8; 0x400]>,
     pub(super) save_kind: SaveKind,
     pub(super) save: Vec<u8>,
+    /// EEPROM de 8 KiB conhecida pelo código do cartucho (Minish Cap):
+    /// largura de endereço sempre 14 bits e janela em todo 0x0D.
+    pub(super) eeprom_fixo_8k: bool,
+    /// Janela EEPROM em todo 0x0D (ROM efetiva <= 16 MiB, contando só
+    /// preenchimento uniforme além disso como não-efetivo).
+    pub(super) eeprom_janela_total: bool,
     pub(super) flash_state: u8,
     pub(super) flash_bank: usize,
     pub(super) eeprom_bits: Vec<u8>,
@@ -338,6 +356,16 @@ pub struct Bus {
     pub(super) timer_deadline: u32,
     pub(super) profile: crate::CoreProfile,
     pub(super) fifo: [VecDeque<i8>; 2],
+    /// Linha do tempo do DirectSound na janela de áudio corrente:
+    /// (offset em ciclos, ds_current após o overflow). Sem isto, um
+    /// passo longo (DMA/SWI) sincronizava os timers em bloco: as
+    /// amostras intermediárias eram descartadas, a FIFO esvaziava
+    /// sem refill intermediário e o som repetia/agarrava com chiado
+    /// (Senhor dos Anéis). A geração de áudio consome os eventos nos
+    /// offsets certos, mantendo o agrupamento de 512 ciclos.
+    pub(super) ds_events: VecDeque<(u32, [i8; 2])>,
+    pub(super) ds_audio_start: [i8; 2],
+    pub(super) audio_window_cycles: u32,
     pub(super) halted: bool,
     pub(super) last_bios_word: u32,
     pub(super) current_pc: u32,
@@ -380,6 +408,19 @@ pub struct Bus {
     /// Lista de OBJ ativos parseada uma vez por mudança de OAM (task 50).
     pub(super) obj_list: Vec<ObjEntry>,
     pub(super) obj_list_dirty: bool,
+    /// Algum OBJ semitransparente (mode 1) na lista: decide se o
+    /// compositor precisa da segunda camada mesmo sem janela.
+    pub(super) obj_has_semi: bool,
+    /// Algum OBJ de janela (mode 2): só então o compositor de janela
+    /// precisa do caminho completo N=6 (item 6).
+    pub(super) obj_has_window: bool,
+    /// Índices de OBJ por scanline (0.19.5, item 6 — Hobbit com PPU
+    /// de 7,7 ms/quadro): sem isto cada uma das 160 linhas varria os
+    /// 128 OBJ pra achar os da linha. OBJ com mosaico fica em lista
+    /// à parte (a linha amostrada depende do mosaico vigente) e é
+    /// mesclado por índice de OAM, preservando orçamento/empate.
+    pub(super) obj_lines: Vec<Vec<u16>>,
+    pub(super) obj_mosaic_idx: Vec<u16>,
 }
 
 /// Entrada do cache de instruções: tag = PC com bit0 = Thumb.
@@ -388,12 +429,14 @@ pub(super) struct ICacheEntry {
     pub(super) tag: u32,
     pub(super) op: u32,
     pub(super) gen: u32,
-    /// Classe pré-decodificada: ARM = cond<<3 | grupo; Thumb = hi nibble.
-    pub(super) kind: u8,
+    // 0.19.5 (item 2): sem campo kind — a classe (ARM cond<<3|grupo,
+    // Thumb hi nibble) deriva do opcode em 2 shifts, e a entrada cai
+    // de 16 pra 12 bytes (cache inteiro 64 -> 48 KiB, cabe melhor no
+    // L1/L2 do Cortex-A35 com 64-78 mil buscas Thumb/quadro).
 }
 
 pub(super) const ICACHE_SIZE: usize = 4096;
-pub(super) const ICACHE_EMPTY: ICacheEntry = ICacheEntry { tag: u32::MAX, op: 0, gen: 0, kind: 0 };
+pub(super) const ICACHE_EMPTY: ICacheEntry = ICacheEntry { tag: u32::MAX, op: 0, gen: 0 };
 
 /// OBJ já parseado pra scanline (task 50): evita reler/redecodificar os
 /// 128 atributos a cada uma das 160 linhas quando a OAM não mudou.
@@ -421,6 +464,12 @@ impl Bus {
     pub(super) fn new(rom: Arc<[u8]>) -> Self {
         let rom_fingerprint = crate::fingerprint(&rom);
         let save_kind = detect_save_kind(&rom);
+        let eeprom_fixo_8k = eeprom_fixo_8k(&rom);
+        let eeprom_janela_total = eeprom_fixo_8k
+            || rom.len() <= 0x0100_0000
+            || rom[0x0100_0000..]
+                .iter()
+                .all(|&b| b == rom[0x0100_0000] && matches!(b, 0x00 | 0xFF));
         let save_size = match save_kind {
             SaveKind::Sram => 0x8000,
             SaveKind::Flash64 => 0x1_0000,
@@ -439,6 +488,8 @@ impl Bus {
             oam: Box::new([0; 0x400]),
             save_kind,
             save: vec![0xFF; save_size],
+            eeprom_fixo_8k,
+            eeprom_janela_total,
             flash_state: 0,
             flash_bank: 0,
             eeprom_bits: Vec::new(),
@@ -449,6 +500,9 @@ impl Bus {
             timer_deadline: u32::MAX,
             profile: crate::CoreProfile::default(),
             fifo: [VecDeque::new(), VecDeque::new()],
+            ds_events: VecDeque::new(),
+            ds_audio_start: [0; 2],
+            audio_window_cycles: 0,
             halted: false,
             last_bios_word: 0xE129_F000,
             current_pc: 0x0800_0000,
@@ -471,6 +525,10 @@ impl Bus {
             iwram_gen: [0; 16],
             obj_list: Vec::new(),
             obj_list_dirty: true,
+            obj_has_semi: false,
+            obj_has_window: false,
+            obj_lines: (0..160).map(|_| Vec::new()).collect(),
+            obj_mosaic_idx: Vec::new(),
         };
         bus.rtc = Rtc::new(&bus.rom);
         bus.init_hle_bios();
@@ -616,13 +674,21 @@ impl Bus {
         self.access_cycles += cost;
         self.last_access = addr;
         if self.profile.enabled {
+            // LOG desligado é o regime normal: caminho frio fora do
+            // corpo quente (item 3, custo por acesso IWRAM/ROM).
+            std::hint::cold_path();
             self.profile.count_region(addr, 1);
             self.profile.bus_accesses += 1;
             self.profile.bus_cycles += cost as u64;
         }
         if in_rom {
-            self.clear_prefetch();
-        } else if self.prefetch_halfwords > 0 && self.prefetch_on {
+            if self.prefetch_halfwords != 0 { self.clear_prefetch(); }
+        } else if self.prefetch_on
+            && self.prefetch_halfwords > 0
+            && self.prefetch_halfwords < 8
+        {
+            // Buffer saturado (8) é o regime comum em laço: sem
+            // aritmética nem escrita quando já está cheio.
             let fill = ((cost + 1) / 2) as u8;
             self.prefetch_halfwords = (self.prefetch_halfwords + fill).min(8);
         }
@@ -666,6 +732,43 @@ impl Bus {
             0x03 => return self.account_fetch(addr, width, 1),
             0x02 => return self.account_fetch(addr, width, if width == 4 { 6 } else { 3 }),
             _ => {}
+        }
+        // 0.19.5 (item 2): fetch sequencial em ROM é o dominante
+        // (Thumb 64-78 mil/quadro). Buffer de prefetch começando
+        // exatamente aqui: custo 1, avança sem divisão/fim de buffer.
+        // Sem prefetch e sequencial: custo S direto da região.
+        // Semântica (ciclos, buffer, last_access, perfil) idêntica.
+        if (0x08..=0x0C).contains(&(addr >> 24)) {
+            let fast_cost = if self.prefetch_on
+                && self.prefetch_halfwords > 0
+                && self.prefetch_start == addr
+            {
+                self.prefetch_start = addr.wrapping_add(width);
+                self.prefetch_halfwords = (self.prefetch_halfwords
+                    .saturating_sub((width / 2) as u8) + 1).min(8);
+                Some(1)
+            } else if !self.prefetch_on
+                && addr == self.last_access.wrapping_add(width)
+            {
+                if self.prefetch_halfwords != 0 { self.clear_prefetch(); }
+                let region = (((addr >> 24) - 0x08) >> 1) as usize;
+                let seq = self.rom_half_cost[region][1];
+                Some(if width == 4 { seq * 2 } else { seq })
+            } else {
+                None
+            };
+            if let Some(cost) = fast_cost {
+                self.access_cycles += cost;
+                self.last_access = addr;
+                if self.profile.enabled {
+                    std::hint::cold_path();
+                    if width == 2 { self.profile.fetch_thumb += 1; } else { self.profile.fetch_arm += 1; }
+                    self.profile.count_region(addr, 1);
+                    self.profile.bus_accesses += 1;
+                    self.profile.bus_cycles += cost as u64;
+                }
+                return;
+            }
         }
         let in_rom = (0x08..=0x0D).contains(&(addr >> 24));
         let cost = if self.prefetch_on && in_rom {
@@ -736,7 +839,7 @@ impl Bus {
         let entry = self.icache[Self::icache_index(tag)];
         if entry.tag == tag && entry.gen == gen {
             if self.profile.enabled { self.profile.cache_hits += 1; }
-            return Some((entry.op, entry.kind));
+            return Some((entry.op, Self::decode_kind(entry.op, thumb)));
         }
         if self.profile.enabled { self.profile.cache_misses += 1; }
         Some(self.fill_code(addr, thumb, gen))
@@ -768,7 +871,7 @@ impl Bus {
             let op = if thumb { read_u16_at(chunk, 0) as u32 } else { read_u32_at(chunk, 0) };
             let t = tag + (i * width) as u32;
             let kind = Self::decode_kind(op, thumb);
-            self.icache[Self::icache_index(t)] = ICacheEntry { tag: t, op, gen, kind };
+            self.icache[Self::icache_index(t)] = ICacheEntry { tag: t, op, gen };
             if i == 0 { first = (op, kind); }
         }
         first
@@ -781,7 +884,7 @@ impl Bus {
 
     fn store_code(&mut self, tag: u32, op: u32, gen: u32) -> (u32, u8) {
         let kind = Self::decode_kind(op, tag & 1 != 0);
-        self.icache[Self::icache_index(tag)] = ICacheEntry { tag, op, gen, kind };
+        self.icache[Self::icache_index(tag)] = ICacheEntry { tag, op, gen };
         (op, kind)
     }
 
@@ -998,7 +1101,7 @@ impl Bus {
     }
 
     pub(super) fn is_eeprom_addr(&self, addr: u32) -> bool {
-        addr >> 24 == 0x0D && (self.rom.len() <= 0x0100_0000 || addr >= 0x0DFF_FF00)
+        addr >> 24 == 0x0D && (self.eeprom_janela_total || addr >= 0x0DFF_FF00)
     }
 
     pub(super) fn read_backup(&mut self, off: usize) -> u8 {
@@ -1453,7 +1556,7 @@ impl Bus {
         let cmd = (self.eeprom_bits[0] << 1) | self.eeprom_bits[1];
         // O tamanho do DMA já distingue comandos curtos e longos.
         // Nunca consumir os 9 primeiros bits de um comando de 17 bits.
-        let width = if self.save.len() == 512 { 6 } else { 14 };
+        let width = if self.eeprom_fixo_8k || self.save.len() != 512 { 14 } else { 6 };
         self.finish_eeprom(cmd, n, width);
     }
 

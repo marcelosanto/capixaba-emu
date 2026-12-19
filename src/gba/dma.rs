@@ -77,7 +77,9 @@ impl Bus {
             if self.eeprom_bits[n - 1] == 0 && matches!((cmd,count), (2,73|81) | (3,9|17)) {
                 if width == 14 {
                     self.save.resize(8192, 0xff);
-                } else if self.save[512..].iter().all(|&byte| byte == 0xff) {
+                } else if !self.eeprom_fixo_8k
+                    && self.save[512..].iter().all(|&byte| byte == 0xff)
+                {
                     self.save.truncate(512);
                 }
                 self.finish_eeprom(cmd, n, width);
@@ -151,11 +153,86 @@ impl Bus {
 
     // Sem consultar o relógio do host a cada instrução. O overflow continua
     // visível após a mesma instrução, antes da próxima verificação de IRQ.
+    /// Ciclos até o próximo overflow de timer que alimenta FIFO
+    /// audível, ou None se não há DirectSound ativo em taxa
+    /// razoável. Período < 128 ciclos (>131 kHz) não fatia: o
+    /// bloco inteiro é menor que uma amostra de saída.
+    fn ds_next_overflow(&self) -> Option<u32> {
+        let sndcnt_h = self.io16(0x082);
+        let mut best: Option<u32> = None;
+        for t in 0..2 {
+            // Alguma FIFO audível usa este timer?
+            let used = (0..2).any(|fifo_idx| {
+                let timer_sel = if fifo_idx == 0 {
+                    (sndcnt_h >> 10) & 1
+                } else {
+                    (sndcnt_h >> 14) & 1
+                };
+                let audible = if fifo_idx == 0 {
+                    sndcnt_h & 0x0300 != 0
+                } else {
+                    sndcnt_h & 0x3000 != 0
+                };
+                timer_sel as usize == t && audible
+            });
+            if !used || self.timers[t].control & 0x80 == 0 {
+                continue;
+            }
+            let until = if t == 1 && self.timers[1].control & 0x04 != 0 {
+                // Cascade: timer1 conta overflows do timer0.
+                if self.timers[0].control & 0x80 == 0 {
+                    continue;
+                }
+                let shift0 = [0u32, 6, 8, 10][(self.timers[0].control & 3) as usize];
+                let period0 = (65536 - self.timers[0].reload as u32) << shift0;
+                if period0 * (65536 - self.timers[1].reload as u32) < 128 {
+                    continue;
+                }
+                let until0 = ((65536 - self.timers[0].counter as u32) << shift0)
+                    .saturating_sub(self.timers[0].prescale_acc)
+                    .max(1);
+                until0 + (65535 - self.timers[1].counter as u32) * period0
+            } else {
+                let shift = [0u32, 6, 8, 10][(self.timers[t].control & 3) as usize];
+                if (65536 - self.timers[t].reload as u32) << shift < 128 {
+                    continue;
+                }
+                ((65536 - self.timers[t].counter as u32) << shift)
+                    .saturating_sub(self.timers[t].prescale_acc)
+                    .max(1)
+            };
+            best = Some(best.map_or(until, |b: u32| b.min(until)));
+        }
+        best
+    }
+
     pub(super) fn sync_timers(&mut self) {
         let pending = std::mem::take(&mut self.timer_pending);
         if pending == 0 { return; }
         let stamp = self.profile.begin();
-        self.step_timers(pending);
+        // Fatia a janela nos overflows do DirectSound: cada fatia
+        // consome/refaz a FIFO (DMA de refill no ponto certo) e
+        // registra a troca de amostra pro áudio sair no offset
+        // certo. Antes era um bloco só: passo longo (DMA/SWI)
+        // descartava amostras, esvaziava a FIFO e o som agarrava.
+        let mut remaining = pending;
+        while remaining > 0 {
+            let (slice, boundary) = match self.ds_next_overflow() {
+                Some(until) if until <= remaining => (until, true),
+                _ => (remaining, false),
+            };
+            self.step_timers(slice);
+            remaining -= slice;
+            self.audio_window_cycles += slice;
+            if boundary && self.ds_events.len() < 16384 {
+                let event = (self.audio_window_cycles, self.sound.ds_current);
+                if self.ds_events.back().map(|e| e.0) == Some(event.0) {
+                    *self.ds_events.back_mut().unwrap() = event;
+                } else {
+                    self.ds_events.push_back(event);
+                }
+            }
+        }
         self.schedule_timers();
         self.profile.end(stamp, crate::TIMERS);
     }

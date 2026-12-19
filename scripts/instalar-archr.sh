@@ -109,7 +109,9 @@ def emu_block(name, command):
 # IDs sem espaços, com prefixos distintos antes do último hífen.
 bindir = os.environ.get("CAPIXABA_ARCHR_BIN_DIR", "/usr/bin")
 marker = "# Gerado por capixaba-emu para Arch-R"
-normal = f"env SDL_VIDEODRIVER=kmsdrm {shlex.quote(bin_)} play %ROM% --fullscreen"
+# CAPIXABA_PLATFORM=r36s esconde "Trocar de jogo" no menu:
+# no aparelho quem escolhe o jogo é o EmulationStation.
+normal = f"env CAPIXABA_PLATFORM=r36s SDL_VIDEODRIVER=kmsdrm {shlex.quote(bin_)} play %ROM% --fullscreen"
 commands = {"capixaba-emu": normal}
 pgo = os.environ["PGO"]
 if pgo:

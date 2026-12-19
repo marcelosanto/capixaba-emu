@@ -54,6 +54,78 @@ fn directsound_fifo_consumed_by_timer() {
 }
 
 #[test]
+fn directsound_passo_longo_nao_esvazia_fifo_nem_repete_amostra() {
+    // Regressão Senhor dos Anéis: som repetindo/agarrado + chiado.
+    // Um passo longo (DMA/SWI) sincronizava os timers em bloco: as
+    // amostras intermediárias eram descartadas e a FIFO esvaziava
+    // sem refill intermediário, gerando a janela com uma amostra só
+    // (ou silêncio). Agora a sincronização fatia nos overflows.
+    let mut gba = Gba::new(rom_with(&[0xEAFF_FFFE]));
+    // Buffer de amostras alternadas em EWRAM.
+    for i in 0..4096 {
+        gba.bus.ewram[i] = if i % 2 == 0 { 100 } else { (-100i8) as u8 };
+    }
+    gba.bus.write16(0x0400_0084, 0x0080); // SOUNDCNT_X on
+    gba.bus.write16(0x0400_0082, 0x0304); // FIFO A L+R, vol 100%, timer0
+    // DMA1: EWRAM -> FIFO A, timing especial, repeat, dst fixo.
+    gba.bus.write16(0x0400_00BC, 0x0000); // src baixo
+    gba.bus.write16(0x0400_00BE, 0x0200); // src alto
+    gba.bus.write16(0x0400_00C0, 0x00A0); // dst baixo
+    gba.bus.write16(0x0400_00C2, 0x0400); // dst alto
+    gba.bus.write16(0x0400_00C6, 0xB240); // enable+timing3+repeat+dst fixo
+    gba.bus.write16(0x0400_0100, 0xFE00); // reload: overflow a cada 512 ciclos
+    gba.bus.write16(0x0400_0102, 0x0080); // timer0 on, prescale 1
+    // Passo longo de uma vez: 40 overflows sem voltar ao laço.
+    gba.bus.timer_pending = 512 * 40;
+    gba.tick_audio_rtc(512 * 40);
+    assert!(
+        gba.audio.iter().any(|&s| s > 20000),
+        "amostras positivas deveriam sair: {:?}",
+        &gba.audio[..gba.audio.len().min(16)]
+    );
+    assert!(
+        gba.audio.iter().any(|&s| s < -20000),
+        "amostras negativas deveriam sair (não repetir uma só)"
+    );
+    let sign_changes = gba
+        .audio
+        .chunks(2)
+        .map(|p| p[0].signum())
+        .filter(|&s| s != 0)
+        .collect::<Vec<_>>()
+        .windows(2)
+        .filter(|w| w[0] != w[1])
+        .count();
+    assert!(sign_changes >= 10, "onda alternada, trocas de sinal: {sign_changes}");
+    assert!(!gba.bus.fifo[0].is_empty(), "FIFO refeita durante o passo longo");
+}
+
+#[test]
+fn passo_longo_renderiza_todas_as_linhas_sem_linha_velha() {
+    // Regressão Senhor dos Anéis: linha roxa horizontal no fim da
+    // tela. SWI CpuSet grande atravessa o quadro inteiro num passo
+    // só; antes só uma fronteira de linha era processada por volta
+    // e as linhas restantes ficavam com o quadro anterior (magenta
+    // pré-preenchido aqui). Backdrop preto, nenhum BG ligado.
+    let rom = rom_with(&[
+        0xE3A0_0402, // MOV R0, #0x02000000
+        0xE280_1802, // ADD R1, R0, #0x20000
+        0xE3A0_2301, // MOV R2, #1<<26 (word)
+        0xE282_2902, // ADD R2, R2, #32768 (count)
+        0xEF0B_0000, // SWI CpuSet
+        0xEAFF_FFFE, // B .
+    ]);
+    let mut gba = Gba::new(rom);
+    gba.fb.fill(0xFF00FF);
+    gba.run_frame();
+    assert!(
+        gba.fb.iter().all(|&px| px == 0),
+        "nenhuma linha velha: última linha = {:#08x}",
+        gba.fb[(HEIGHT - 1) * WIDTH]
+    );
+}
+
+#[test]
 fn msr_flags_and_beq() {
     // MSR cpsr_f, #0x40000000 (Z); BEQ +2; MOV R0,#1; B .; MOV R0,#2; B .
     let rom = rom_with(&[0xE328_F101, 0x0A00_0001, 0xE3A0_0001, 0xEAFF_FFFE, 0xE3A0_0002, 0xEAFF_FFFE]);
@@ -248,6 +320,71 @@ fn psg_wave_volume_banco_e_dac() {
     // DAC off desliga o canal
     g.bus.write16(0x0400_0070, 0x0000);
     assert!(!g.bus.sound.ch3_enabled);
+}
+
+#[test]
+fn mix_directsound_psg_nao_estoura_nas_amplitudes_maximas() {
+    // Regressão Metroid Fusion ("som estourando"): FIFO em 100%
+    // sozinho já ocupava ~99% do i16 e qualquer soma (outro FIFO
+    // ou PSG) achatava num clamp duro. Mix agora é no domínio de
+    // 10 bits do hardware com limitador suave.
+    let mut g = Gba::new(rom_with(&[0xEAFF_FFFE]));
+    psg_on(&mut g);
+    // Nível normal intacto (linear): FIFO A 100% L+R, amostra 64
+    // = 256/512 da faixa.
+    g.bus.write16(0x0400_0082, 0x0306);
+    g.bus.sound.ds_current = [64, 0];
+    assert_eq!(g.bus.sound.sample(&g.bus.io), (16384, 16384));
+    // Um FIFO no máximo comprime macio, sem encostar no teto.
+    g.bus.sound.ds_current = [127, 0];
+    let um_fifo = g.bus.sound.sample(&g.bus.io).0;
+    assert_eq!(um_fifo, 28544);
+    // A+B no máximo dos dois lados: mais alto que um só, mas sem
+    // achatar em 32767 (antes: clamp duro).
+    g.bus.write16(0x0400_0082, 0x330E);
+    g.bus.sound.ds_current = [127, 127];
+    let dois_fifos = g.bus.sound.sample(&g.bus.io).0;
+    assert_eq!(dois_fifos, 31360);
+    assert!(dois_fifos > um_fifo && dois_fifos < 32767);
+    g.bus.sound.ds_current = [-128, -128];
+    assert_eq!(g.bus.sound.sample(&g.bus.io).0, -31360);
+    // PSG no nível do hardware: um canal vol 15, master 7, razão
+    // 100% = 120/512 da faixa (antes ~5x mais baixo que o FIFO).
+    g.bus.write16(0x0400_0082, 0x0002);
+    g.bus.sound.ds_current = [0, 0];
+    g.bus.sound.ch1_enabled = true;
+    g.bus.sound.dac_on[0] = true;
+    g.bus.sound.ch1_vol = 15;
+    assert_eq!(g.bus.sound.sample(&g.bus.io), (7680, 7680));
+    // Razão proibida 3 não pode panicar; vale como 100%.
+    g.bus.write16(0x0400_0082, 0x0003);
+    assert_eq!(g.bus.sound.sample(&g.bus.io), (7680, 7680));
+    // Tudo no máximo ao mesmo tempo (4 PSG + A + B, ~3x a faixa
+    // como no hardware): satura macio abaixo do teto, monotônico.
+    g.bus.write16(0x0400_0082, 0x330E);
+    g.bus.write16(0x0400_0072, 0x2000); // wave volume 100%
+    g.bus.sound.ch2_enabled = true;
+    g.bus.sound.dac_on[1] = true;
+    g.bus.sound.ch2_vol = 15;
+    g.bus.sound.ch3_enabled = true;
+    g.bus.sound.dac_on[2] = true;
+    g.bus.sound.wave_ram[0] = 0xF0;
+    g.bus.sound.ch4_enabled = true;
+    g.bus.sound.dac_on[3] = true;
+    g.bus.sound.ch4_vol = 15;
+    g.bus.sound.ch4_lfsr = 0x7FFE; // saída alta
+    g.bus.sound.ds_current = [127, 127];
+    let tudo = g.bus.sound.sample(&g.bus.io).0;
+    assert_eq!(tudo, 31872);
+    assert!(tudo > dois_fifos && tudo < 32767);
+    // Varredura monotônica e sempre dentro do i16.
+    let mut anterior = i16::MIN;
+    for v in -128..=127i8 {
+        g.bus.sound.ds_current = [v, v];
+        let s = g.bus.sound.sample(&g.bus.io).0;
+        assert!(s >= anterior, "mix não monotônico em {v}");
+        anterior = s;
+    }
 }
 
 #[test]
@@ -516,9 +653,13 @@ fn eeprom_does_not_shadow_rom_or_truncate_legacy_data() {
     b.save[777] = 33;
     eeprom_transfer(&mut b, &[1, 1, 0, 0, 0, 0, 0, 0, 0]);
     assert_eq!(b.save[777], 33);
-    let mut big = b.rom.to_vec();
-    big.resize(0x1000001, 0);
-    b.rom = big.into();
+    // ROM >16 MiB com dado real além: janela só no topo. (Só
+    // preenchimento uniforme além de 16 MiB mantém a janela total —
+    // ver eeprom_rom_preenchida_alem_de_16mib_mantem_janela.)
+    let mut big = vec![0xFFu8; 0x100_0001];
+    big[..11].copy_from_slice(b"EEPROM_V122");
+    big[0x100_0000] = 0x42;
+    let b = Bus::new(big.into());
     assert!(!b.is_eeprom_addr(0x0d000000));
     assert!(b.is_eeprom_addr(0x0dffff00));
 }
@@ -716,6 +857,126 @@ fn janela_escondendo_topo_preserva_segundo_pro_blending() {
 
 
 #[test]
+fn blend_sem_janela_usa_caminho_rapido_sem_mudar_imagem() {
+    // Logs R36S 19/12: blending sem janela caía no compositor de 6
+    // vagas. Alpha precisa topo+segundo (N=2), brilho só o topo
+    // (N=1) e janela com ctrl 0x3F equivale a sem janela.
+    let mut g = Gba::new(rom_with(&[0xEAFF_FFFE]));
+    g.bus.set_io16(0x000, 0x0300); // BG0+BG1, modo 0, sem janela
+    g.bus.set_io16(0x008, 0x0200); // BG0 prio 0, screen 2
+    g.bus.set_io16(0x00A, 0x0301); // BG1 prio 1, screen 3
+    for i in 0..32 { g.bus.vram[i] = 0x11; g.bus.vram[32 + i] = 0x22; }
+    for i in 0..32 {
+        g.bus.vram[0x1000 + i * 2] = 0;
+        g.bus.vram[0x1800 + i * 2] = 1;
+    }
+    g.bus.write16(0x0500_0000, 0x0000);
+    g.bus.write16(0x0500_0002, 0x001F); // BG0 vermelho
+    g.bus.write16(0x0500_0004, 0x03E0); // BG1 verde
+    // Alpha 8/8: BG0 alvo1, BG1 alvo2 -> amarelo médio.
+    g.bus.set_io16(0x050, 0x0241);
+    g.bus.set_io16(0x052, 0x0808);
+    let mut fb = vec![0u32; WIDTH * HEIGHT];
+    render_scanline(&mut g.bus, 0, &mut fb);
+    let (r, gr) = (fb[0] >> 16, (fb[0] >> 8) & 0xFF);
+    assert!(r > 100 && r < 160 && gr > 100 && gr < 160, "alpha: {:06x}", fb[0]);
+    // Janela ligada mas ctrl 0x3F dentro/fora: mesma imagem.
+    g.bus.set_io16(0x000, 0x2300);
+    g.bus.set_io16(0x040, 0x00F0);
+    g.bus.set_io16(0x044, 0x00A0);
+    g.bus.set_io16(0x048, 0x003F);
+    g.bus.set_io16(0x04A, 0x003F);
+    let mut fb2 = vec![0u32; WIDTH * HEIGHT];
+    render_scanline(&mut g.bus, 0, &mut fb2);
+    assert_eq!(fb[0], fb2[0]);
+    // Brilho modo 2, evy 16, BG0 alvo1: vermelho -> branco.
+    g.bus.set_io16(0x000, 0x0300);
+    g.bus.set_io16(0x050, 0x0081);
+    g.bus.set_io16(0x054, 16);
+    render_scanline(&mut g.bus, 0, &mut fb);
+    assert_eq!(fb[0], 0xFF_FFFF, "brilho: {:06x}", fb[0]);
+}
+
+#[test]
+fn janela_dialogo_atras_de_obj_e_dois_bgs_nao_some() {
+    // Cenário tipo Harry Potter: personagens (OBJ prio 0) e dois BGs
+    // de cena (prio 1 e 2) na frente da caixa de diálogo (BG0 prio 3);
+    // a WIN0 cobre a caixa e dentro dela só o BG0 é visível. Guardar
+    // só 3 camadas descartava o diálogo antes do filtro da janela e
+    // sobrava o backdrop atrás dos personagens.
+    let mut g = Gba::new(rom_with(&[0xEAFF_FFFE]));
+    g.bus.set_io16(0x000, 0x3700); // BG0+BG1+BG2+OBJ+WIN0, modo 0
+    g.bus.set_io16(0x008, 0x0203); // BG0 diálogo: screen 2, prio 3
+    g.bus.set_io16(0x00A, 0x0301); // BG1 cena: screen 3, prio 1
+    g.bus.set_io16(0x00C, 0x0402); // BG2 cena: screen 4, prio 2
+    g.bus.set_io16(0x040, 0x00F0); // WIN0 x 0..240
+    g.bus.set_io16(0x044, 0x00A0); // WIN0 y 0..160
+    g.bus.set_io16(0x048, 0x0001); // dentro da WIN0 só BG0
+    g.bus.set_io16(0x04A, 0x003F); // fora, tudo
+    // Tile 0 todo índice 1; cada BG usa uma paleta/cor própria.
+    for i in 0..32 { g.bus.vram[i] = 0x11; }
+    for (screen, palette) in [(0x1000usize, 1u16), (0x1800, 2), (0x2000, 3)] {
+        for i in 0..32 {
+            let entry = palette << 12;
+            g.bus.vram[screen + i * 2..screen + i * 2 + 2]
+                .copy_from_slice(&entry.to_le_bytes());
+        }
+    }
+    g.bus.write16(0x0500_0000, 0x0000); // backdrop preto
+    g.bus.write16(0x0500_0022, 0x001F); // paleta 1 idx 1: vermelho (diálogo)
+    g.bus.write16(0x0500_0042, 0x03E0); // paleta 2 idx 1: verde
+    g.bus.write16(0x0500_0062, 0x7C00); // paleta 3 idx 1: azul
+    // Dois OBJ sobrepostos prio 0 (personagem composto): OBJ é uma
+    // camada só, não pode ocupar duas vagas do compositor.
+    for attr in g.bus.oam.chunks_exact_mut(8) { attr[1] = 2; } // desativados
+    for i in 0..2 {
+        g.bus.oam[i * 8 + 1] = 0; // y=0, quadrado 8x8
+        g.bus.oam[i * 8 + 5] = 0; // prio 0, paleta 0, tile 0
+    }
+    for i in 0..32 { g.bus.vram[0x1_0000 + i] = 0x11; }
+    g.bus.write16(0x0500_0202, 0x7FFF); // OBJ branco
+    let mut fb = vec![0u32; WIDTH * HEIGHT];
+    render_scanline(&mut g.bus, 0, &mut fb);
+    assert_eq!(fb[0], 0xFF_0000, "diálogo visível dentro da janela: {:06x}", fb[0]);
+    // 0.19.5: com WINOBJ + OBJ de janela (mode 2) vale o caminho
+    // completo N=6; sem ele, o filtrado N=2 acima. Mesmo resultado:
+    // dentro da janela do OBJ só BG0 (diálogo) é visível.
+    g.bus.set_io16(0x000, 0xB700); // + WINOBJ
+    g.bus.set_io16(0x04A, 0x013F); // WINOUT tudo; WINOBJ só BG0
+    g.bus.oam[1] = 0x08; // OBJ0 mode 2 (janela), y=0
+    g.bus.obj_list_dirty = true;
+    render_scanline(&mut g.bus, 0, &mut fb);
+    assert_eq!(fb[0], 0xFF_0000, "diálogo via WINOBJ/N=6: {:06x}", fb[0]);
+}
+
+#[test]
+fn obj_bucket_por_linha_e_mosaico_renderizam() {
+    // Item 6: OBJ agrupado por scanline; mosaico fica em lista à
+    // parte mesclada por OAM. Último OBJ da OAM na linha 0 e um
+    // com mosaico têm que aparecer igual à varredura completa.
+    let mut g = Gba::new(rom_with(&[0xEAFF_FFFE]));
+    g.bus.set_io16(0x000, 0x1000); // só OBJ
+    g.bus.set_io16(0x04C, 0x3300); // mosaico OBJ 4x4
+    for attr in g.bus.oam.chunks_exact_mut(8) { attr[1] = 2; }
+    for i in 0..32 { g.bus.vram[0x1_0000 + i] = 0x11; }
+    g.bus.write16(0x0500_0202, 0x001F); // OBJ vermelho
+    // OBJ 127 comum em (16,0); OBJ 0 com mosaico em (0,0)
+    g.bus.oam[127 * 8 + 1] = 0;
+    g.bus.oam[127 * 8 + 2] = 16;
+    g.bus.oam[127 * 8 + 5] = 0;
+    g.bus.oam[0] = 0;
+    g.bus.oam[1] = 0x10; // mosaico
+    g.bus.oam[2] = 0;
+    g.bus.oam[5] = 0;
+    g.bus.obj_list_dirty = true;
+    let mut fb = vec![0u32; WIDTH * HEIGHT];
+    render_scanline(&mut g.bus, 0, &mut fb);
+    assert_eq!(fb[0], 0xFF_0000, "OBJ mosaico: {:06x}", fb[0]);
+    assert_eq!(fb[16], 0xFF_0000, "OBJ bucket linha 0: {:06x}", fb[16]);
+    assert_eq!(fb[8], g.bus.palette_cache[0], "sem OBJ no meio");
+}
+
+#[test]
 fn icache_invalida_quando_ram_muda() {
     // Tasks 44/48: código em IWRAM cacheado não pode executar a
     // versão velha depois de escrita na mesma sub-região; escrita
@@ -856,4 +1117,69 @@ fn trace_does_not_change_execution() {
             assert!(normal.take_audio() == traced.take_audio());
         }
     }
+}
+
+#[test]
+fn minish_cap_rom_expandida_eeprom_8k_na_janela_original() {
+    // Zelda Minish Cap BR: BZMP, EEPROM_V124 8 KiB, ROM traduzida
+    // expandida pra 32 MiB com dado real além de 16 MiB. A biblioteca
+    // do jogo usa 0x0D000000 (cartucho original de 16 MiB); se a
+    // janela EEPROM sumir dali, o jogo lê lixo ("arquivo 2
+    // corrompido") e não salva. Override por código fixa tipo,
+    // tamanho e janela.
+    let mut rom = vec![0xFFu8; 0x200_0000];
+    rom[0xAC..0xB0].copy_from_slice(b"BZMP");
+    rom[0x1000..0x1000 + 11].copy_from_slice(b"EEPROM_V124");
+    rom[0x100_0000] = 0x42; // dado real além de 16 MiB
+    let mut g = Gba::new(rom);
+    assert_eq!(g.bus.save_kind, SaveKind::Eeprom);
+    assert!(g.bus.is_eeprom_addr(0x0D00_0000));
+    assert_eq!(g.save_ram().len(), 8192);
+    // .sav antigo de 512 B é aproveitado como prefixo, sem encolher.
+    let mut old = vec![0xFFu8; 512];
+    old[..8].copy_from_slice(&[1, 2, 3, 4, 5, 6, 7, 8]);
+    g.load_save_ram(&old);
+    assert_eq!(g.save_ram().len(), 8192);
+    assert_eq!(&g.save_ram()[..8], &[1, 2, 3, 4, 5, 6, 7, 8]);
+    // Escrita+leitura DMA 81/17 num bloco alto, como o jogo faz.
+    let block = 900usize;
+    let address: Vec<_> = (0..14).rev().map(|i| ((block >> i) & 1) as u8).collect();
+    let payload = 0x5A4C_4441_4D49_4E49u64; // "ZLDA MINI"
+    let mut bits = vec![1, 0];
+    bits.extend(&address);
+    bits.extend((0..64).rev().map(|i| ((payload >> i) & 1) as u8));
+    bits.push(0);
+    eeprom_transfer(&mut g.bus, &bits);
+    assert_eq!(g.save_ram().len(), 8192);
+    assert_eq!(&g.save_ram()[block * 8..block * 8 + 8], &payload.to_be_bytes());
+    let mut read = vec![1, 1];
+    read.extend(&address);
+    read.push(0);
+    eeprom_transfer(&mut g.bus, &read);
+    for _ in 0..4 {
+        assert_eq!(g.bus.read16(0x0D00_0000), 0);
+    }
+    let value = (0..64).fold(0u64, |v, _| v << 1 | g.bus.read16(0x0D00_0000) as u64);
+    assert_eq!(value, payload);
+    // Sonda curta de 9 bits não encolhe o chip conhecido.
+    eeprom_transfer(&mut g.bus, &[1, 1, 0, 0, 0, 0, 0, 0, 0]);
+    assert_eq!(g.save_ram().len(), 8192);
+    assert_eq!(&g.save_ram()[block * 8..block * 8 + 8], &payload.to_be_bytes());
+}
+
+#[test]
+fn eeprom_rom_preenchida_alem_de_16mib_mantem_janela() {
+    // Dump preenchido com 0xFF além de 16 MiB não é ROM de 32 MiB:
+    // a janela EEPROM continua em todo 0x0D.
+    let mut rom = vec![0xFFu8; 0x200_0000];
+    rom[0x1000..0x1000 + 11].copy_from_slice(b"EEPROM_V122");
+    let b = Bus::new(rom.into());
+    assert!(b.is_eeprom_addr(0x0D00_0000));
+    // Com dado real além de 16 MiB e sem override, só o topo.
+    let mut rom = vec![0xFFu8; 0x200_0000];
+    rom[0x1000..0x1000 + 11].copy_from_slice(b"EEPROM_V122");
+    rom[0x100_0000] = 0x42;
+    let b = Bus::new(rom.into());
+    assert!(!b.is_eeprom_addr(0x0D00_0000));
+    assert!(b.is_eeprom_addr(0x0DFF_FF00));
 }

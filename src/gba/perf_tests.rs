@@ -51,6 +51,33 @@ fn opaque_row_matches_full_compositor() {
 }
 
 #[test]
+fn janela_tudo_visivel_equivale_sem_janela() {
+    // Compositor de 6 vagas fixas (pré-0.20): WIN0 cobrindo a linha
+    // com tudo visível (inclusive wrap x1>x2) tem que dar a mesma
+    // imagem do caminho sem janela; WINOUT escondendo BG0 revela o
+    // backdrop atrás dele.
+    let mut b = Bus::new(Arc::from(&[][..]));
+    b.write16(0x05000002, 0x001f);
+    b.write16(0x06000000, 0x1111);
+    b.set_io16(8, 0x0101);
+    b.set_io16(0, 0x0100); // BG0
+    let mut sem = [0; WIDTH];
+    render_scanline(&mut b, 0, &mut sem);
+    b.set_io16(0, 0x2100); // BG0 + WIN0
+    b.set_io16(0x040, (200 << 8) | 100); // WIN0H com wrap: x>=200 ou x<100
+    b.set_io16(0x044, 0x00a0); // WIN0V y 0..160
+    b.set_io16(0x048, 0x003f); // dentro: tudo
+    b.set_io16(0x04a, 0x003f); // fora: tudo
+    let mut com = [0; WIDTH];
+    render_scanline(&mut b, 0, &mut com);
+    assert_eq!(sem, com);
+    b.set_io16(0x04a, 0x003e); // fora: sem BG0
+    render_scanline(&mut b, 0, &mut com);
+    assert_eq!(com[48], sem[48]); // dentro da janela (wrap) igual
+    assert_ne!(com[152], sem[152]); // fora: BG0 escondido
+}
+
+#[test]
 fn fused_bus_paths_match_inner_and_cost() {
     // 0.15.0: caminho fundido cobra e devolve igual ao caminho geral.
     let mut rom = vec![0u8; 0x8000];
@@ -188,7 +215,7 @@ fn text_tiles_match_pixel_reference_across_wrap_flip_and_mosaic() {
                 for mosaic in [1, 3, 8, 13, 16] {
                     let mut layers = [[blank; 1]; WIDTH];
                     ppu::render_text_scanline(&b, 0, ctrl, 3, mosaic > 1, mosaic,
-                        &mut |line, x, c| line[x][0].color = c, &mut layers);
+                        &mut |line, x, c| line[x][0] = ppu::Pixel::new(c, 0, 0, false), &mut layers);
                     for (x, pixel) in layers.iter().enumerate() {
                         let px = (scroll as usize + x / mosaic * mosaic) % if wide { 512 } else { 256 };
                         let map = 0x8000 + px / 256 * 2048 + (px % 256) / 8 * 2;
@@ -202,7 +229,7 @@ fn text_tiles_match_pixel_reference_across_wrap_flip_and_mosaic() {
                             let nib = (b.vram[pos / 2] >> (4 * (pos % 2))) & 15;
                             if nib == 0 { 0 } else { (tile >> 12) * 16 + nib as usize }
                         };
-                        assert_eq!(pixel[0].color, expected as u32);
+                        assert_eq!(pixel[0].color(), expected as u32);
                     }
                 }
             }
@@ -272,4 +299,186 @@ fn bench_hot_paths() {
     }
     println!("ppu densa 2000 frames: {:.2} ms (hash {:#x})", med(ts),
         fb.iter().fold(0u32, |a, p| a.wrapping_add(*p).rotate_left(1)));
+    // PPU densa com janela + blending (intros/diálogos/fades): mesmo
+    // cenário, mas WIN0 cobrindo metade da tela e alpha BG0 sobre BG1.
+    // É o caminho de 6 camadas por pixel do compositor.
+    b.set_io16(0, 0x1f00 | 0x2000); // + WIN0
+    b.set_io16(0x040, (16 << 8) | 200); // WIN0H x 16..200
+    b.set_io16(0x044, (8 << 8) | 150); // WIN0V y 8..150
+    b.set_io16(0x048, 0x003f); // WININ: tudo + blending dentro
+    b.set_io16(0x04a, 0x003f); // WINOUT idem
+    // BLDCNT alpha: alvo1 OBJ+BG0, alvo2 BG0+BG1 (blend de verdade)
+    b.set_io16(0x050, (1 << 4) | 1 | 0x40 | (1 << 8) | (1 << 9));
+    b.set_io16(0x052, 8 | (8 << 8)); // BLDALPHA EVA=EVB=8
+    let mut ts = Vec::new();
+    for _ in 0..5 {
+        let t = Instant::now();
+        for _ in 0..2000 {
+            for y in 0..HEIGHT { render_scanline(&mut b, y, &mut fb); }
+        }
+        ts.push(t.elapsed().as_secs_f64() * 1e3);
+    }
+    println!("ppu janela+blend 2000 frames: {:.2} ms (hash {:#x})", med(ts),
+        fb.iter().fold(0u32, |a, p| a.wrapping_add(*p).rotate_left(1)));
+}
+
+/// Bench manual 0.19.5 (itens 2/3/6): Thumb sequencial em ROM,
+/// leitura ROM/IWRAM e cena tipo Hobbit (modo 1: 2 BG texto +
+/// BG2 afim + OBJ; variantes janela que restringe e semitransparente).
+/// cargo test --release bench_thumb_hobbit -- --ignored --nocapture
+#[test]
+#[ignore]
+fn bench_thumb_hobbit() {
+    use std::time::Instant;
+    let med = |mut v: Vec<f64>| { v.sort_by(|a, b| a.partial_cmp(b).unwrap()); v[v.len() / 2] };
+    let mut rom = vec![0u8; 0x100000];
+    for (i, b) in rom.iter_mut().enumerate() { *b = ((i * 37) >> 3) as u8; }
+    let mut b = Bus::new(rom.into());
+    b.write_io16(0x204, 0x4014); // WAITCNT típico + prefetch
+    // Thumb sequencial em ROM (64-78 mil buscas/quadro nos lentos)
+    let mut ts = Vec::new();
+    for _ in 0..5 {
+        let t = Instant::now();
+        let mut acc = 0u32;
+        for i in 0..2_000_000u32 {
+            acc = acc.wrapping_add(b.fetch16_decoded(0x0800_1000 + (i & 0xffe)).0 as u32);
+        }
+        ts.push(t.elapsed().as_secs_f64() * 1e3);
+        std::hint::black_box(acc);
+    }
+    println!("fetch16 thumb rom seq 2M: {:.2} ms", med(ts));
+    // Thumb + carga IWRAM intercalada (laço típico de jogo)
+    let mut ts = Vec::new();
+    for _ in 0..5 {
+        let t = Instant::now();
+        let mut acc = 0u32;
+        for i in 0..1_000_000u32 {
+            acc = acc.wrapping_add(b.fetch16_decoded(0x0800_1000 + (i & 0xffe)).0 as u32);
+            acc = acc.wrapping_add(b.read32(0x0300_0000 + (i & 0x3ffc)));
+            b.write32(0x0300_0000 + (i & 0x3ffc), acc);
+        }
+        ts.push(t.elapsed().as_secs_f64() * 1e3);
+        std::hint::black_box(acc);
+    }
+    println!("thumb+iwram r32/w32 1M: {:.2} ms", med(ts));
+    // Leitura sequencial ROM 16/32
+    for width in [2u32, 4] {
+        let mut ts = Vec::new();
+        for _ in 0..5 {
+            let t = Instant::now();
+            let mut acc = 0u32;
+            for i in 0..2_000_000u32 {
+                let a = 0x0800_1000 + ((i * width) & 0xffc);
+                acc = acc.wrapping_add(if width == 2 { b.read16(a) as u32 } else { b.read32(a) });
+            }
+            ts.push(t.elapsed().as_secs_f64() * 1e3);
+            std::hint::black_box(acc);
+        }
+        println!("read{width} rom seq 2M: {:.2} ms", med(ts));
+    }
+    // Cena tipo Hobbit
+    for i in 0..b.vram.len() { b.vram[i] = ((i * 37) >> 3) as u8; }
+    for i in 0..512 { b.palette_cache[i] = i as u32 * 0x010101; }
+    for i in 0..64usize {
+        let off = i * 8;
+        let y = (i % 8) * 16;
+        let x = (i / 8) * 28;
+        b.oam[off..off + 2].copy_from_slice(&(y as u16).to_le_bytes());
+        b.oam[off + 2..off + 4].copy_from_slice(&((x as u16) | (1 << 14)).to_le_bytes());
+        b.oam[off + 4..off + 6].copy_from_slice(&((i as u16) | ((i as u16 & 3) << 10)).to_le_bytes());
+    }
+    b.obj_list_dirty = true;
+    // BG0/BG1 texto, BG2 afim (ctrl: char/screen base, tamanho)
+    b.set_io16(0x008, 0x0000);
+    b.set_io16(0x00a, 0x0101);
+    b.set_io16(0x00c, 0x4282); // afim: wrap + tamanho 64 tiles
+    b.set_io16(0x020, 0x00c0); // PA rotação/escala isométrica aprox.
+    b.set_io16(0x022, 0x0040); // PB
+    b.set_io16(0x024, 0xffc0); // PC
+    b.set_io16(0x026, 0x00c0); // PD
+    let mut fb = vec![0u32; WIDTH * HEIGHT];
+    for (name, dispcnt, semi) in [
+        ("hobbit modo1 afim+texto+obj", 0x1701u16, false),
+        ("hobbit janela restringe", 0x3701, false),
+        ("hobbit obj semitransparente", 0x1701, true),
+    ] {
+        // semitransparente: mode=1 nos OBJ (attr0 bits 10-11)
+        for i in 0..64usize {
+            let off = i * 8;
+            let mut a0 = u16::from_le_bytes([b.oam[off], b.oam[off + 1]]);
+            a0 = if semi { a0 | (1 << 10) } else { a0 & !(1 << 10) };
+            b.oam[off..off + 2].copy_from_slice(&a0.to_le_bytes());
+        }
+        b.obj_list_dirty = true;
+        b.set_io16(0, dispcnt);
+        b.set_io16(0x040, (16 << 8) | 200);
+        b.set_io16(0x044, (8 << 8) | 150);
+        b.set_io16(0x048, 0x003d); // WININ esconde BG1: restringe
+        b.set_io16(0x04a, 0x003f);
+        b.set_io16(0x050, 0);
+        let mut ts = Vec::new();
+        for _ in 0..5 {
+            let t = Instant::now();
+            for _ in 0..1000 {
+                b.bg_ref = [[0, 0], [0, 0]];
+                for y in 0..HEIGHT {
+                    render_scanline(&mut b, y, &mut fb);
+                    b.bg_ref[0][0] += 0x40;
+                    b.bg_ref[0][1] += 0xc0;
+                }
+            }
+            ts.push(t.elapsed().as_secs_f64() * 1e3);
+        }
+        println!("{name} 1000 frames: {:.2} ms (hash {:#x})", med(ts),
+            fb.iter().fold(0u32, |a, p| a.wrapping_add(*p).rotate_left(1)));
+    }
+}
+
+/// Bench manual de diagnóstico do caminho janela/blending:
+/// cargo test --release bench_ppu_partes -- --ignored --nocapture
+#[test]
+#[ignore]
+fn bench_ppu_partes() {
+    use std::time::Instant;
+    let mut b = Bus::new(vec![0u8; 0x100000].into());
+    for i in 0..b.vram.len() { b.vram[i] = ((i * 37) >> 3) as u8; }
+    for i in 0..512 { b.palette_cache[i] = i as u32 * 0x010101; }
+    for i in 0..64usize {
+        let off = i * 8;
+        let y = (i % 8) * 16;
+        let x = (i / 8) * 28;
+        b.oam[off..off + 2].copy_from_slice(&(y as u16).to_le_bytes());
+        b.oam[off + 2..off + 4].copy_from_slice(&((x as u16) | (1 << 14)).to_le_bytes());
+        b.oam[off + 4..off + 6].copy_from_slice(&((i as u16) | ((i as u16 & 3) << 10)).to_le_bytes());
+    }
+    b.obj_list_dirty = true;
+    b.set_io16(0x040, (16 << 8) | 200);
+    b.set_io16(0x044, (8 << 8) | 150);
+    b.set_io16(0x048, 0x003f);
+    b.set_io16(0x04a, 0x003f);
+    let mut fb = vec![0u32; WIDTH * HEIGHT];
+    let med = |mut v: Vec<f64>| { v.sort_by(|a, b| a.partial_cmp(b).unwrap()); v[v.len() / 2] };
+    for (name, dispcnt, bldcnt) in [
+        ("janela vazia", 0x2000u16, 0u16),
+        ("janela BG0", 0x2100, 0),
+        ("janela 4BG", 0x2f00, 0),
+        ("janela 4BG+OBJ", 0x3f00, 0),
+        ("blend 4BG+OBJ sem janela", 0x1f00, (1 << 4) | 1 | 0x40 | (1 << 8) | (1 << 9)),
+        ("janela+blend 4BG+OBJ", 0x3f00, (1 << 4) | 1 | 0x40 | (1 << 8) | (1 << 9)),
+        ("sem nada 4BG+OBJ", 0x1f00, 0),
+    ] {
+        b.set_io16(0, dispcnt);
+        b.set_io16(0x050, bldcnt);
+        b.set_io16(0x052, 8 | (8 << 8));
+        let mut ts = Vec::new();
+        for _ in 0..5 {
+            let t = Instant::now();
+            for _ in 0..1000 {
+                for y in 0..HEIGHT { render_scanline(&mut b, y, &mut fb); }
+            }
+            ts.push(t.elapsed().as_secs_f64() * 1e3);
+        }
+        println!("{name} 1000 frames: {:.2} ms (hash {:#x})", med(ts),
+            fb.iter().fold(0u32, |a, p| a.wrapping_add(*p).rotate_left(1)));
+    }
 }

@@ -238,6 +238,22 @@ const DIST_EXTRA: [u32; 30] = [
     13,
 ];
 
+/// Inflate de um fluxo zlib (cabeçalho de 2 bytes + deflate +
+/// Adler-32), reusado pelo decodificador PNG das skins/capas
+/// (task 92). `expected` é o tamanho exato esperado.
+pub(crate) fn inflate_zlib(data: &[u8], expected: usize) -> Option<Vec<u8>> {
+    if data.len() < 6 {
+        return None;
+    }
+    let header = (u16::from(data[0]) << 8) | u16::from(data[1]);
+    // CM=8 (deflate), FCHECK válido, sem dicionário prévio.
+    if data[0] & 0x0F != 8 || header % 31 != 0 || data[1] & 0x20 != 0 {
+        return None;
+    }
+    let out = inflate(&data[2..], expected)?;
+    (out.len() == expected).then_some(out)
+}
+
 fn inflate(data: &[u8], expected: usize) -> Option<Vec<u8>> {
     let mut bits = Bits::new(data);
     let mut out: Vec<u8> = Vec::with_capacity(expected.min(MAX_ROM_BYTES));

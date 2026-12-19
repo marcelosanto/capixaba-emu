@@ -20,6 +20,195 @@ pub enum TouchButton {
     Menu,
 }
 
+impl TouchButton {
+    pub const ALL: [Self; 11] = [
+        Self::Up, Self::Down, Self::Left, Self::Right, Self::A, Self::B,
+        Self::L, Self::R, Self::Select, Self::Start, Self::Menu,
+    ];
+
+    pub fn index(self) -> usize {
+        self as usize
+    }
+
+    /// Nome estável pra config e pros arquivos PNG da skin
+    /// (`a.png`, `cima.png`...; ver `skin.rs`).
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Up => "cima",
+            Self::Down => "baixo",
+            Self::Left => "esquerda",
+            Self::Right => "direita",
+            Self::A => "a",
+            Self::B => "b",
+            Self::L => "l",
+            Self::R => "r",
+            Self::Select => "select",
+            Self::Start => "start",
+            Self::Menu => "menu",
+        }
+    }
+
+    pub fn from_key(key: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|b| b.key() == key)
+    }
+}
+
+/// Tema visual dos botões touch (task 92). `Personalizado` usa
+/// PNGs do usuário por botão, com fallback pro desenho padrão
+/// no botão que faltar/quebrar.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum TouchTheme {
+    #[default]
+    Capixaba,
+    Classico,
+    Escuro,
+    Colorido,
+    Personalizado,
+}
+
+impl TouchTheme {
+    pub fn cycle(self, dir: i32) -> Self {
+        let all = [
+            Self::Capixaba, Self::Classico, Self::Escuro,
+            Self::Colorido, Self::Personalizado,
+        ];
+        let i = all.iter().position(|&t| t == self).unwrap_or(0) as i32;
+        all[(i + dir).rem_euclid(all.len() as i32) as usize]
+    }
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Capixaba => "Capixaba",
+            Self::Classico => "Clássico",
+            Self::Escuro => "Escuro",
+            Self::Colorido => "Colorido",
+            Self::Personalizado => "Meus PNGs",
+        }
+    }
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Capixaba => "capixaba",
+            Self::Classico => "classico",
+            Self::Escuro => "escuro",
+            Self::Colorido => "colorido",
+            Self::Personalizado => "personalizado",
+        }
+    }
+    pub fn parse(s: &str) -> Option<Self> {
+        match s {
+            "capixaba" => Some(Self::Capixaba),
+            "classico" | "clássico" => Some(Self::Classico),
+            "escuro" => Some(Self::Escuro),
+            "colorido" => Some(Self::Colorido),
+            "personalizado" | "png" => Some(Self::Personalizado),
+            _ => None,
+        }
+    }
+}
+
+/// Orientação do canvas lógico: ajustes de posição são guardados
+/// separados pra paisagem e retrato não brigarem.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Orientation {
+    Paisagem,
+    Retrato,
+}
+
+impl Orientation {
+    pub fn of(logical_w: i32, logical_h: i32) -> Self {
+        if logical_h > logical_w { Self::Retrato } else { Self::Paisagem }
+    }
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Paisagem => "paisagem",
+            Self::Retrato => "retrato",
+        }
+    }
+}
+
+/// Ajuste fino de um botão: deslocamento do centro (px lógicos)
+/// e escala própria em % sobre o tamanho do perfil.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct TouchAdjust {
+    pub dx: i32,
+    pub dy: i32,
+    pub size_pct: u8,
+}
+
+impl Default for TouchAdjust {
+    fn default() -> Self {
+        Self { dx: 0, dy: 0, size_pct: 100 }
+    }
+}
+
+impl TouchAdjust {
+    pub fn is_default(self) -> bool {
+        self == Self::default()
+    }
+    pub fn clamped(self) -> Self {
+        Self {
+            dx: self.dx.clamp(-320, 320),
+            dy: self.dy.clamp(-320, 320),
+            size_pct: self.size_pct.clamp(60, 160),
+        }
+    }
+}
+
+/// Perfil touch de um sistema (GB/GBC/GBA): tema, opacidade,
+/// tamanho geral e posição/tamanho por botão e orientação.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct TouchProfile {
+    pub theme: TouchTheme,
+    pub opacity: u8,
+    pub size: u8,
+    pub landscape: [TouchAdjust; 11],
+    pub portrait: [TouchAdjust; 11],
+}
+
+impl Default for TouchProfile {
+    fn default() -> Self {
+        Self {
+            theme: TouchTheme::Capixaba,
+            opacity: 55,
+            size: 100,
+            landscape: [TouchAdjust::default(); 11],
+            portrait: [TouchAdjust::default(); 11],
+        }
+    }
+}
+
+impl TouchProfile {
+    pub fn adjusts(&self, orientation: Orientation) -> &[TouchAdjust; 11] {
+        match orientation {
+            Orientation::Paisagem => &self.landscape,
+            Orientation::Retrato => &self.portrait,
+        }
+    }
+    pub fn adjusts_mut(&mut self, orientation: Orientation) -> &mut [TouchAdjust; 11] {
+        match orientation {
+            Orientation::Paisagem => &mut self.landscape,
+            Orientation::Retrato => &mut self.portrait,
+        }
+    }
+    /// Assinatura barata pro cache da camada touch: muda só
+    /// quando algo visível do perfil muda (sem custo por quadro).
+    pub fn signature(&self) -> u64 {
+        let mut h = 0xcbf2_9ce4_8422_2325u64;
+        let mut mix = |v: u64| {
+            h ^= v;
+            h = h.wrapping_mul(0x0000_0100_0000_01b3);
+        };
+        mix(self.theme as u64);
+        mix(u64::from(self.opacity));
+        mix(u64::from(self.size));
+        for a in self.landscape.iter().chain(self.portrait.iter()) {
+            mix(a.dx as i64 as u64);
+            mix(a.dy as i64 as u64);
+            mix(u64::from(a.size_pct));
+        }
+        h
+    }
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct Zone {
     pub button: TouchButton,
@@ -179,20 +368,54 @@ pub fn layout(logical_w: i32, logical_h: i32, size_pct: u8) -> Vec<Zone> {
         .collect()
 }
 
+/// Layout do perfil: base da orientação + deslocamento/escala
+/// por botão, sempre dentro do canvas. A hitbox continua
+/// desacoplada do desenho (ver `hit_zones`).
+pub fn layout_profile(logical_w: i32, logical_h: i32, profile: &TouchProfile) -> Vec<Zone> {
+    let adjusts = profile.adjusts(Orientation::of(logical_w, logical_h));
+    layout(logical_w, logical_h, profile.size)
+        .into_iter()
+        .map(|z| {
+            let a = adjusts[z.button.index()].clamped();
+            let w = ((z.w * i32::from(a.size_pct)) / 100).clamp(24, logical_w.max(24));
+            let h = ((z.h * i32::from(a.size_pct)) / 100).clamp(24, logical_h.max(24));
+            let cx = z.x + z.w / 2 + a.dx;
+            let cy = z.y + z.h / 2 + a.dy;
+            zone(
+                z.button,
+                (cx - w / 2).clamp(0, (logical_w - w).max(0)),
+                (cy - h / 2).clamp(0, (logical_h - h).max(0)),
+                w,
+                h,
+                z.label,
+            )
+        })
+        .collect()
+}
+
 /// Botão sob o ponto, com tolerância: acerto exato primeiro;
 /// senão o centro mais próximo dentro de 16px de folga ao
 /// redor da zona (dedo não é mouse — zona pequena errava).
 pub fn hit_zones(zones: &[Zone], x: i32, y: i32) -> Option<TouchButton> {
-    if let Some(z) = zones
-        .iter()
-        .find(|z| x >= z.x && x < z.x + z.w && y >= z.y && y < z.y + z.h)
-    {
+    // Hitbox desacoplada do desenho (task 92): botão visual
+    // pequeno (skin/ajuste) continua acertável — área mínima de
+    // 52px centrada, mais a tolerância de 16px ao redor.
+    let rect = |z: &Zone| {
+        let w = z.w.max(52);
+        let h = z.h.max(52);
+        (z.x + z.w / 2 - w / 2, z.y + z.h / 2 - h / 2, w, h)
+    };
+    if let Some(z) = zones.iter().find(|z| {
+        let (rx, ry, rw, rh) = rect(z);
+        x >= rx && x < rx + rw && y >= ry && y < ry + rh
+    }) {
         return Some(z.button);
     }
     zones
         .iter()
         .filter(|z| {
-            x >= z.x - 16 && x < z.x + z.w + 16 && y >= z.y - 16 && y < z.y + z.h + 16
+            let (rx, ry, rw, rh) = rect(z);
+            x >= rx - 16 && x < rx + rw + 16 && y >= ry - 16 && y < ry + rh + 16
         })
         .min_by_key(|z| {
             let dx = x - (z.x + z.w / 2);
@@ -358,5 +581,49 @@ mod tests {
         }
         assert_eq!(logical_size(640, 480), (640, 480));
         assert_eq!(logical_size(1920, 1080), (853, 480));
+    }
+
+    #[test]
+    fn perfil_desloca_e_escala_botao_por_orientacao() {
+        let mut profile = TouchProfile::default();
+        profile.landscape[TouchButton::A.index()] =
+            TouchAdjust { dx: -40, dy: 20, size_pct: 150 };
+        let base = layout(1067, 480, 100);
+        let zones = layout_profile(1067, 480, &profile);
+        let a0 = base.iter().find(|z| z.button == TouchButton::A).unwrap();
+        let a = zones.iter().find(|z| z.button == TouchButton::A).unwrap();
+        assert_eq!(a.x + a.w / 2, a0.x + a0.w / 2 - 40);
+        assert!(a.w > a0.w);
+        // Retrato não herda o ajuste de paisagem.
+        let portrait = layout_profile(640, 853, &profile);
+        let pa = portrait.iter().find(|z| z.button == TouchButton::A).unwrap();
+        let pb = layout(640, 853, 100);
+        let pb = pb.iter().find(|z| z.button == TouchButton::A).unwrap();
+        assert_eq!((pa.x, pa.y, pa.w), (pb.x, pb.y, pb.w));
+        // Ajuste extremo fica dentro do canvas.
+        profile.landscape[TouchButton::A.index()] =
+            TouchAdjust { dx: 9999, dy: -9999, size_pct: 255 };
+        let zones = layout_profile(1067, 480, &profile);
+        let a = zones.iter().find(|z| z.button == TouchButton::A).unwrap();
+        assert!(a.x >= 0 && a.y >= 0 && a.x + a.w <= 1067 && a.y + a.h <= 480);
+    }
+
+    #[test]
+    fn hitbox_maior_que_o_desenho_pequeno() {
+        // Botão visual de 24px: toque a 20px do centro ainda acerta.
+        let zones = vec![zone(TouchButton::A, 100, 100, 24, 24, "A")];
+        assert_eq!(hit_zones(&zones, 112 + 20, 112), Some(TouchButton::A));
+        assert_eq!(hit_zones(&zones, 112 + 60, 112), None);
+    }
+
+    #[test]
+    fn tema_cicla_e_parseia() {
+        assert_eq!(TouchTheme::Capixaba.cycle(1), TouchTheme::Classico);
+        assert_eq!(TouchTheme::Personalizado.cycle(1), TouchTheme::Capixaba);
+        assert_eq!(TouchTheme::parse("personalizado"), Some(TouchTheme::Personalizado));
+        assert_eq!(TouchTheme::parse("nada"), None);
+        for b in TouchButton::ALL {
+            assert_eq!(TouchButton::from_key(b.key()), Some(b));
+        }
     }
 }

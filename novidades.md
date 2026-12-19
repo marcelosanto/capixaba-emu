@@ -1,5 +1,24 @@
 # Novidades do Capixaba Emu
 
+## 0.19.5 — 2026-12-19
+
+- Desempenho nos jogos lentos: busca de instruções Thumb em ROM e acessos à memória interna mais baratos, sem mudar ciclos nem imagem.
+- Vídeo mais rápido em cena com janela e muitos sprites (tipo The Hobbit): camadas escondidas pela janela nem são compostas e os sprites são agrupados por linha.
+- Organização interna: o frontend foi dividido em módulos (SDL, canvas, controles, menu e sessão), sem mudar comportamento.
+
+## 0.19.4 — 2026-12-19
+
+- Android (experimental, rumo à 0.20): port com controles touch nas laterais fora da tela do jogo, skins com temas prontos e PNGs próprios editáveis, pasta de ROMs pelo seletor oficial (SAF) com saves portáveis e importação .srm, e abertura de ROMs .7z sem depender de comando externo — erro ao abrir não fecha mais o app.
+- Carregar estado ao iniciar o jogo (opção na aba Jogo, ligada por padrão, nunca no hardcore) e atalhos Select+R1 salva / Select+L1 carrega o savestate.
+- Segurar R2 acelera pra velocidade escolhida no menu e soltar volta ao normal; Select+R2 fixa ou desfixa a velocidade aumentada.
+- No R36S a opção Trocar de jogo some do menu — quem escolhe o jogo é o EmulationStation; PC, Android e Windows mantêm a opção.
+- Corrigida a caixa de diálogo atrás dos personagens (Harry Potter): o compositor de janelas agora guarda todas as camadas por pixel.
+- Corrigido o save do Zelda Minish Cap: EEPROM de 8 KiB reconhecida mesmo em ROM traduzida expandida, e .sav preenchido até 128 KiB é aproveitado sem apagar nada.
+- Áudio sem estourar no Metroid Fusion: mixagem no domínio do hardware com limitador suave, sem baixar o volume normal.
+- Corrigidos som repetindo/agarrado e chiado e a linha roxa no fim da tela (Senhor dos Anéis) em cenas pesadas com DMA/descompressão longos.
+- Desempenho: vídeo com janela/transparência muito mais rápido (introduções e diálogos), sem mudar a imagem; áudio acompanha sem picotar quando o FPS cai.
+- LOG de desempenho agora registra também bateria, temperatura e frequência da CPU do aparelho, pra cruzar com FPS e underruns de áudio.
+
 ## 0.19.3 — 2026-12-18
 
 - Lista de cheats no menu: na aba Jogo, A em Cheats abre a lista com todos os nomes e marca nos ligados — cima/baixo escolhe com rolagem, A liga/desliga e B volta. Backup do save antes do primeiro cheat, persistência por jogo e bloqueio no modo hardcore continuam valendo.

@@ -3,7 +3,15 @@
 use super::*;
 
 pub(super) fn palette_color(bus: &Bus, index: usize) -> u32 {
-    bus.palette_cache[index & 0x1FF]
+    pal(bus, index & 0x1FF)
+}
+
+/// Paleta sem bounds check (item 6): todo chamador prova idx < 512
+/// (byte de tile, 256+byte, base de paleta 16 cores + nibble).
+#[inline(always)]
+fn pal(bus: &Bus, idx: usize) -> u32 {
+    debug_assert!(idx < 512);
+    unsafe { *bus.palette_cache.get_unchecked(idx) }
 }
 
 pub(super) fn blend_colors(a: u32, b: u32, eva: u32, evb: u32) -> u32 {
@@ -25,26 +33,60 @@ pub(super) fn brightness(color: u32, evy: u32, brighten: bool) -> u32 {
     (adj((color >> 16) & 0xFF) << 16) | (adj((color >> 8) & 0xFF) << 8) | adj(color & 0xFF)
 }
 
+/// Pixel do compositor: cor + chave de ordenação pré-calculada
+/// (prioridade manda; no empate OBJ(0) < BG0..3(1..4) <
+/// backdrop(5)) + camada + semitransparência, tudo em 8 bytes
+/// sem bool/padding implícito — a inicialização das 6 vagas por
+/// pixel do caminho janela/blending vira memset, em vez da
+/// escrita elemento a elemento que custava ~4x a PPU densa
+/// comum justamente nas intros/diálogos (pré-0.20).
 #[derive(Clone, Copy)]
 pub(super) struct Pixel {
-    pub(super) color: u32,
-    pub(super) layer: u8, // 0-3 BG, 4 OBJ, 5 backdrop
-    pub(super) semi_transparent: bool,
-    /// Chave de ordenação pré-calculada (0.18.4): prioridade manda; no
-    /// empate OBJ(0) < BG0..3(1..4) < backdrop(5). Comparar a chave é
-    /// a mesma regra de antes, sem indexar tabela por pixel.
-    pub(super) key: u8,
+    color: u32,
+    key: u8,
+    layer: u8, // 0-3 BG, 4 OBJ, 5 backdrop
+    semi: u8,
+    _pad: u8,
 }
 
 impl Pixel {
     #[inline]
     pub(super) fn new(color: u32, priority: u8, layer: u8, semi_transparent: bool) -> Self {
+        Self::from_base(Self::base(priority, layer, semi_transparent), color)
+    }
+    /// Template com a parte fixa (chave/camada/semitransparência),
+    /// pré-calculado 1x por BG/sprite; por pixel só troca a cor.
+    #[inline]
+    pub(super) fn base(priority: u8, layer: u8, semi_transparent: bool) -> Self {
         const RANK: [u8; 6] = [1, 2, 3, 4, 0, 5];
-        Self { color, layer, semi_transparent,
-               key: (priority << 3) | RANK[layer as usize] }
+        Self {
+            color: 0,
+            key: (priority << 3) | RANK[layer as usize],
+            layer,
+            semi: semi_transparent as u8,
+            _pad: 0,
+        }
+    }
+    #[inline]
+    pub(super) fn from_base(base: Self, color: u32) -> Self {
+        Self { color, ..base }
+    }
+    #[inline]
+    pub(super) fn color(self) -> u32 {
+        self.color
+    }
+    #[inline]
+    pub(super) fn layer(self) -> u8 {
+        self.layer
+    }
+    #[inline]
+    pub(super) fn semi_transparent(self) -> bool {
+        self.semi != 0
     }
     #[inline]
     pub(super) fn in_front_of(self, other: Self) -> bool {
+        // Só a chave: empate (ex.: dois OBJ mesma prioridade) não
+        // desempata por cor/semitransparência — fica o primeiro.
         self.key < other.key
     }
 }
@@ -60,16 +102,80 @@ pub(super) fn render_scanline(bus: &mut Bus, y: usize, fb: &mut [u32]) {
     }
     let backdrop = palette_color(bus, 0);
     let bldcnt = bus.io16(0x050);
-    // OBJ semitransparente ainda pode precisar do segundo alvo no modo 0.
-    if dispcnt & 0xe000 == 0 && bldcnt & 0x3fc0 == 0 {
-        let mut layers = [[Pixel::new(backdrop, 4, 5, false)]; WIDTH];
-        compose_layers(bus, y, dispcnt, mode, &mut layers, &mut [false; WIDTH]);
-        for (out, pixel) in row.iter_mut().zip(layers.iter()) { *out = pixel[0].color; }
+    // Sem janela efetiva (nenhuma ligada, ou todas com ctrl 0x3F =
+    // tudo visível + blending permitido, como vários jogos deixam
+    // configurado), o compositor de 6 vagas é desperdício: os logs
+    // do R36S (19/12) mostram PPU de 6-8 ms nos jogos lentos. Sem
+    // blending nem OBJ semitransparente basta o topo (N=1); brilho
+    // (modos 2/3) também; alpha/semitransparente precisa só do
+    // topo + segundo alvo (N=2). Janela que esconde camada segue
+    // no caminho completo N=6 abaixo.
+    let win_bits = dispcnt & 0xe000;
+    let window_restricts = win_bits != 0 && {
+        let win_in = bus.io16(0x048);
+        let win_out = bus.io16(0x04A);
+        (win_bits & 0x2000 != 0 && (win_in as u8) != 0x3F)
+            || (win_bits & 0x4000 != 0 && (win_in >> 8) as u8 != 0x3F)
+            || (win_bits & 0x8000 != 0 && (win_out >> 8) as u8 != 0x3F)
+            || (win_out as u8) != 0x3F
+    };
+    if !window_restricts {
+        if bus.obj_list_dirty && dispcnt & 0x1000 != 0 {
+            rebuild_obj_list(bus);
+        }
+        let semi = dispcnt & 0x1000 != 0 && bus.obj_has_semi;
+        let blend_mode = (bldcnt >> 6) & 3;
+        let bldalpha = bus.io16(0x052);
+        let eva = (bldalpha & 0x1F).min(16) as u32;
+        let evb = ((bldalpha >> 8) & 0x1F).min(16) as u32;
+        if !semi && blend_mode != 1 {
+            let mut layers = [[Pixel::new(backdrop, 4, 5, false)]; WIDTH];
+            compose_layers(bus, y, dispcnt, mode, &mut layers, &mut [false; WIDTH], None);
+            let evy = (bus.io16(0x054) & 0x1F).min(16) as u32;
+            for (out, pixel) in row.iter_mut().zip(layers.iter()) {
+                let top = pixel[0];
+                *out = if bldcnt & (1 << top.layer()) != 0 {
+                    match blend_mode {
+                        2 => brightness(top.color(), evy, true),
+                        3 => brightness(top.color(), evy, false),
+                        _ => top.color(),
+                    }
+                } else {
+                    top.color()
+                };
+            }
+            return;
+        }
+        // Alpha (modo 1) ou OBJ semitransparente: topo + segundo.
+        let mut layers = [[Pixel::new(backdrop, 4, 5, false),
+                            Pixel::new(backdrop, 5, 5, false)]; WIDTH];
+        compose_layers(bus, y, dispcnt, mode, &mut layers, &mut [false; WIDTH], None);
+        let evy = (bus.io16(0x054) & 0x1F).min(16) as u32;
+        for (out, pixel) in row.iter_mut().zip(layers.iter()) {
+            let (top, second) = (pixel[0], pixel[1]);
+            let second_is_target2 = bldcnt & (0x100 << second.layer()) != 0;
+            *out = if (top.semi_transparent()
+                || (blend_mode == 1 && bldcnt & (1 << top.layer()) != 0))
+                && second_is_target2
+            {
+                blend_colors(top.color(), second.color(), eva, evb)
+            } else if bldcnt & (1 << top.layer()) != 0 {
+                // Semitransparente sem segundo alvo cai no modo
+                // configurado (brilho), igual ao caminho N=6.
+                match blend_mode {
+                    2 => brightness(top.color(), evy, true),
+                    3 => brightness(top.color(), evy, false),
+                    _ => top.color(),
+                }
+            } else {
+                top.color()
+            };
+        }
         return;
     }
-    let mut layers = [[Pixel::new(backdrop, 4, 5, false); 3]; WIDTH];
-    let mut obj_window_mask = [false; WIDTH];
-    compose_layers(bus, y, dispcnt, mode, &mut layers, &mut obj_window_mask);
+    if bus.obj_list_dirty && dispcnt & 0x1000 != 0 {
+        rebuild_obj_list(bus);
+    }
     let win0 = dispcnt & 0x2000 != 0;
     let win1 = dispcnt & 0x4000 != 0;
     let winobj = dispcnt & 0x8000 != 0;
@@ -77,17 +183,23 @@ pub(super) fn render_scanline(bus: &mut Bus, y: usize, fb: &mut [u32]) {
     let win_in = [bus.io16(0x048) as u8, (bus.io16(0x048) >> 8) as u8];
     let win_out = bus.io16(0x04A) as u8;
     let win_obj_ctrl = (bus.io16(0x04A) >> 8) as u8;
-    let in_window = |bus: &Bus, x: usize, which: usize| -> bool {
+    // Retângulos lidos 1x por scanline (antes: 4 leituras de IO por
+    // pixel dentro do laço). A parte Y é constante na linha; sobra
+    // só o teste X por pixel, com wrap igual ao hardware.
+    let win_rect = |which: usize| -> (usize, usize, bool) {
         let (h, v) = if which == 0 {
             (bus.io16(0x040), bus.io16(0x044))
         } else {
             (bus.io16(0x042), bus.io16(0x046))
         };
-        let (x1, x2) = ((h >> 8) as usize, (h & 0xFF) as usize);
         let (y1, y2) = ((v >> 8) as usize, (v & 0xFF) as usize);
-        let in_x = if x1 <= x2 { x >= x1 && x < x2 } else { x >= x1 || x < x2 };
         let in_y = if y1 <= y2 { y >= y1 && y < y2 } else { y >= y1 || y < y2 };
-        in_x && in_y
+        ((h >> 8) as usize, (h & 0xFF) as usize, in_y)
+    };
+    let (win0_x1, win0_x2, win0_y) = win_rect(0);
+    let (win1_x1, win1_x2, win1_y) = win_rect(1);
+    let in_x = |x: usize, x1: usize, x2: usize| -> bool {
+        if x1 <= x2 { x >= x1 && x < x2 } else { x >= x1 || x < x2 }
     };
     let bldalpha = bus.io16(0x052);
     let bldy = bus.io16(0x054) & 0x1F;
@@ -95,62 +207,113 @@ pub(super) fn render_scanline(bus: &mut Bus, y: usize, fb: &mut [u32]) {
     let eva = (bldalpha & 0x1F).min(16) as u32;
     let evb = ((bldalpha >> 8) & 0x1F).min(16) as u32;
     let evy = bldy.min(16) as u32;
-
-    for x in 0..WIDTH {
-        // controle de janela pro pixel
-        let ctrl_bits: u8 = if !any_window {
+    let ctrl_of = |x: usize, obj_mask: bool| -> u8 {
+        if !any_window {
             0x3F
-        } else if win0 && in_window(bus, x, 0) {
+        } else if win0 && win0_y && in_x(x, win0_x1, win0_x2) {
             win_in[0]
-        } else if win1 && in_window(bus, x, 1) {
+        } else if win1 && win1_y && in_x(x, win1_x1, win1_x2) {
             win_in[1]
-        } else if winobj && obj_window_mask[x] {
+        } else if winobj && obj_mask {
             win_obj_ctrl
         } else {
             win_out
-        };
-        // escolhe topo visível conforme janela
-        let visible = |p: &Pixel| -> bool {
-            if p.layer == 5 {
-                return true;
+        }
+    };
+    // Sem WINOBJ ativo o controle de cada pixel é conhecido antes de
+    // compor: filtra na composição e guarda só topo+segundo visíveis
+    // (N=2). Com OBJ de janela, a máscara só existe depois de
+    // renderizar os OBJ — aí vale o caminho completo N=6 abaixo,
+    // uma vaga por camada (guardar só o topo descartava camadas que
+    // a janela revelaria, ex. caixa de diálogo do Harry Potter).
+    if !winobj || !bus.obj_has_window {
+        let mut ctrl = [0u8; WIDTH];
+        for (x, c) in ctrl.iter_mut().enumerate() {
+            *c = ctrl_of(x, false);
+        }
+        let mut layers = [[Pixel::new(backdrop, 4, 5, false),
+                            Pixel::new(backdrop, 5, 5, false)]; WIDTH];
+        compose_layers(bus, y, dispcnt, mode, &mut layers, &mut [false; WIDTH], Some(&ctrl));
+        for (x, pixel) in layers.iter().enumerate() {
+            let (top, second) = (pixel[0], pixel[1]);
+            let blend_enabled = ctrl[x] & 0x20 != 0;
+            let top_is_target1 = bldcnt & (1 << top.layer()) != 0;
+            let second_is_target2 = bldcnt & (0x100 << second.layer()) != 0;
+            row[x] = if blend_enabled && top.semi_transparent() && second_is_target2 {
+                blend_colors(top.color(), second.color(), eva, evb)
+            } else if !blend_enabled || !top_is_target1 {
+                top.color()
+            } else {
+                match blend_mode {
+                    1 => if second_is_target2 {
+                        blend_colors(top.color(), second.color(), eva, evb)
+                    } else {
+                        top.color()
+                    },
+                    2 => brightness(top.color(), evy, true),
+                    3 => brightness(top.color(), evy, false),
+                    _ => top.color(),
+                }
+            };
+        }
+        return;
+    }
+    let mut layers = [[Pixel::new(backdrop, 4, 5, false); 6]; WIDTH];
+    let mut obj_window_mask = [false; WIDTH];
+    compose_layers(bus, y, dispcnt, mode, &mut layers, &mut obj_window_mask, None);
+
+    for x in 0..WIDTH {
+        let ctrl_bits: u8 = ctrl_of(x, obj_window_mask[x]);
+        // Topo e segundo visíveis conforme a janela (task 19): as
+        // vagas são fixas por camada (0-3 BG, 4 OBJ, 5 backdrop),
+        // então a seleção varre as 6 pela chave de prioridade —
+        // chaves são únicas entre camadas, sem empate. Esconder as
+        // da frente revela a próxima (diálogo) e preserva o segundo
+        // alvo do blending.
+        let mut top = Pixel::new(backdrop, 5, 5, false);
+        let mut second = top;
+        for p in layers[x] {
+            if p.layer() != 5 && ctrl_bits & (1 << p.layer()) == 0 {
+                continue;
             }
-            ctrl_bits & (1 << p.layer) != 0
-        };
-        // Topo e segundo visíveis conforme a janela (task 19): com 3
-        // camadas guardadas, esconder o topo não perde o segundo pro
-        // blending (antes caía direto no backdrop).
-        let mut vis = layers[x].iter().filter(|p| visible(p));
-        let top = vis.next().copied().unwrap_or(Pixel::new(backdrop, 4, 5, false));
-        let second = vis.next().copied().unwrap_or(Pixel::new(backdrop, 5, 5, false));
+            if p.in_front_of(top) {
+                second = top;
+                top = p;
+            } else if p.in_front_of(second) {
+                second = p;
+            }
+        }
         let blend_enabled = ctrl_bits & 0x20 != 0;
-        let top_is_target1 = bldcnt & (1 << top.layer) != 0;
-        let second_is_target2 = bldcnt & (0x100 << second.layer) != 0;
-        let color = if blend_enabled && top.semi_transparent && second_is_target2 {
-            blend_colors(top.color, second.color, eva, evb)
+        let top_is_target1 = bldcnt & (1 << top.layer()) != 0;
+        let second_is_target2 = bldcnt & (0x100 << second.layer()) != 0;
+        let color = if blend_enabled && top.semi_transparent() && second_is_target2 {
+            blend_colors(top.color(), second.color(), eva, evb)
         } else if !blend_enabled || !top_is_target1 {
-            top.color
+            top.color()
         } else {
             match blend_mode {
                 1 => {
                     if second_is_target2 {
-                        blend_colors(top.color, second.color, eva, evb)
+                        blend_colors(top.color(), second.color(), eva, evb)
                     } else {
-                        top.color
+                        top.color()
                     }
                 }
-                2 => brightness(top.color, evy, true),
-                3 => brightness(top.color, evy, false),
-                _ => top.color,
+                2 => brightness(top.color(), evy, true),
+                3 => brightness(top.color(), evy, false),
+                _ => top.color(),
             }
         };
         row[x] = color;
     }
 }
 
-// N=1 evita inicializar/copiar as camadas ocultas. N=3 preserva o compositor
-// de janelas e transparência. Os dois usam a mesma regra de prioridade.
+// N=1 evita inicializar/copiar as camadas ocultas. N=6 guarda uma
+// vaga por camada pro compositor de janelas e transparência. Os dois
+// usam a mesma regra de prioridade.
 pub(super) fn compose_layers<const N: usize>(bus: &mut Bus, y: usize, dispcnt: u16, mode: u16,
-    layers: &mut [[Pixel; N]; WIDTH], obj_window_mask: &mut [bool; WIDTH]) {
+    layers: &mut [[Pixel; N]; WIDTH], obj_window_mask: &mut [bool; WIDTH],
+    ctrl_filter: Option<&[u8; WIDTH]>) {
     let mosaic = bus.io16(0x04C);
     let bg_mosaic_h = (mosaic & 0xF) as usize + 1;
     let bg_mosaic_v = ((mosaic >> 4) & 0xF) as usize + 1;
@@ -158,18 +321,43 @@ pub(super) fn compose_layers<const N: usize>(bus: &mut Bus, y: usize, dispcnt: u
     let obj_mosaic_v = ((mosaic >> 12) & 0xF) as usize + 1;
 
     let mut put_pixel = |layers: &mut [[Pixel; N]; WIDTH], x: usize, p: Pixel| {
+        // Janela conhecida antes de compor (sem WINOBJ ativo): camada
+        // escondida nem entra — topo/segundo já nascem visíveis e o
+        // caminho N=6 vira N=2 (item 6, Hobbit). Backdrop sempre passa.
+        if let Some(ctrl) = ctrl_filter {
+            if p.layer() != 5 && ctrl[x] & (1 << p.layer()) == 0 { return; }
+        }
         if N == 1 {
             if p.in_front_of(layers[x][0]) { layers[x][0] = p; }
-        } else if p.in_front_of(layers[x][0]) {
-            layers[x][2] = layers[x][1];
-            layers[x][1] = layers[x][0];
-            layers[x][0] = p;
-        } else if p.in_front_of(layers[x][1]) {
-            layers[x][2] = layers[x][1];
-            layers[x][1] = p;
-        } else if p.in_front_of(layers[x][2]) {
-            layers[x][2] = p;
+            return;
         }
+        if N == 2 {
+            // Topo + segundo de camadas distintas (alpha/semi sem
+            // janela). Mesma camada disputa a própria vaga; empate
+            // fica com o primeiro (menor índice de OAM no OBJ).
+            let slots = &mut layers[x];
+            if p.layer() == slots[0].layer() {
+                if p.in_front_of(slots[0]) { slots[0] = p; }
+            } else if p.in_front_of(slots[0]) {
+                slots[1] = slots[0];
+                slots[0] = p;
+            } else if p.layer() == slots[1].layer() {
+                if p.in_front_of(slots[1]) { slots[1] = p; }
+            } else if p.in_front_of(slots[1]) {
+                slots[1] = p;
+            }
+            return;
+        }
+        // Vaga fixa por camada (índice = layer): escrita O(1), sem
+        // busca nem deslocamento por pixel — o caminho ordenado
+        // custava ~4x a PPU densa comum e pesava nas intros com
+        // janela/blending. OBJ é uma camada só: vários sprites
+        // sobrepostos disputam a vaga 4 (vale o da frente; empate
+        // fica com o primeiro, menor índice de OAM), sem empurrar
+        // BGs pra fora. A ordenação acontece na seleção final.
+        let slot = &mut layers[x][p.layer() as usize];
+        if slot.layer() == p.layer() && !p.in_front_of(*slot) { return; }
+        *slot = p;
     };
 
     // BGs
@@ -228,12 +416,9 @@ pub(super) fn render_bg_scanline<const N: usize>(
     let priority = (ctrl & 3) as u8;
     let use_mosaic = ctrl & 0x40 != 0;
     let sample_y = if use_mosaic { y - (y % mosaic_v) } else { y };
+    let pixel_base = Pixel::base(priority, bg as u8, false);
     let mut put = |layers: &mut [[Pixel; N]; WIDTH], x: usize, color: u32| {
-        put_pixel(
-            layers,
-            x,
-            Pixel::new(color, priority, bg as u8, false),
-        );
+        put_pixel(layers, x, Pixel::from_base(pixel_base, color));
     };
     match mode {
         3 => {
@@ -253,7 +438,7 @@ pub(super) fn render_bg_scanline<const N: usize>(
                 let sx = if use_mosaic { x - (x % mosaic_h) } else { x };
                 let idx = bus.vram[base + sx] as usize;
                 if idx != 0 {
-                    put(layers, x, bus.palette_cache[idx]);
+                    put(layers, x, pal(bus, idx));
                 }
             }
         }
@@ -337,7 +522,7 @@ pub(super) fn render_text_scanline<const N: usize>(
         if !use_mosaic && color256 {
             for i in 0..len {
                 let idx = bus.vram[off + (((px & 7) + i) ^ flip)] as usize;
-                if idx != 0 { put(layers, x + i, bus.palette_cache[idx]); }
+                if idx != 0 { put(layers, x + i, pal(bus, idx)); }
             }
         } else if !use_mosaic {
             for i in 0..len {
@@ -345,7 +530,7 @@ pub(super) fn render_text_scanline<const N: usize>(
                 let byte = bus.vram[off + tx / 2];
                 let nib = (byte >> ((tx & 1) * 4)) & 15;
                 if nib != 0 {
-                    put(layers, x + i, bus.palette_cache[palette + nib as usize]);
+                    put(layers, x + i, pal(bus, palette + nib as usize));
                 }
             }
         } else {
@@ -359,7 +544,7 @@ pub(super) fn render_text_scanline<const N: usize>(
                     if nib == 0 { continue; }
                     palette + nib as usize
                 };
-                if idx != 0 { put(layers, x + i, bus.palette_cache[idx]); }
+                if idx != 0 { put(layers, x + i, pal(bus, idx)); }
             }
         }
         x += len;
@@ -417,9 +602,9 @@ pub(super) fn render_affine_scanline<const N: usize>(
             let tile = bus.vram[screen_base + tile_idx] as usize;
             tile_off = char_base + tile * 64;
         }
-        let idx = bus.vram[tile_off + (py as usize & 7) * 8 + (px as usize & 7)] as usize;
+        let idx = unsafe { *bus.vram.get_unchecked(tile_off + (py as usize & 7) * 8 + (px as usize & 7)) } as usize;
         if idx != 0 {
-            put(layers, x, bus.palette_cache[idx]);
+            put(layers, x, pal(bus, idx));
         }
     }
 }
@@ -446,6 +631,8 @@ pub(super) fn obj_size(shape: u16, size: u16) -> (usize, usize) {
 /// decide orçamento e empate) é preservada.
 pub(super) fn rebuild_obj_list(bus: &mut Bus) {
     bus.obj_list.clear();
+    for line in &mut bus.obj_lines { line.clear(); }
+    bus.obj_mosaic_idx.clear();
     for i in 0..128usize {
         let off = i * 8;
         let attr0 = read_u16_at(&*bus.oam, off);
@@ -484,7 +671,20 @@ pub(super) fn rebuild_obj_list(bus: &mut Bus) {
             flip_y: attr1 & 0x2000 != 0,
             group: ((attr1 >> 9) & 0x1F) as usize,
         });
+        let idx = (bus.obj_list.len() - 1) as u16;
+        let e = bus.obj_list[idx as usize];
+        if e.mosaic {
+            bus.obj_mosaic_idx.push(idx);
+        } else {
+            let y0 = e.y.max(0) as usize;
+            let y1 = (e.y + e.bh as i32).clamp(0, HEIGHT as i32) as usize;
+            for line in &mut bus.obj_lines[y0..y1] {
+                line.push(idx);
+            }
+        }
     }
+    bus.obj_has_semi = bus.obj_list.iter().any(|e| e.mode == 1);
+    bus.obj_has_window = bus.obj_list.iter().any(|e| e.mode == 2);
     bus.obj_list_dirty = false;
 }
 
@@ -507,8 +707,27 @@ pub(super) fn render_obj_scanline<const N: usize>(
     // Limite de OBJ por scanline (task 19): ~1210 ciclos de avaliação
     // por linha (954 no HBlank forçado); coluna custa 1, afim custa 2.
     let mut obj_budget: i32 = if dispcnt & 0x0020 != 0 { 954 } else { 1210 };
-    // OAM já foi decodificada. A composição só consulta a lista.
-    for e in &bus.obj_list {
+    // OAM já foi decodificada e agrupada por linha (item 6): só os
+    // OBJ desta scanline + os com mosaico, mesclados na ordem de OAM
+    // (orçamento e empate idênticos à varredura completa anterior).
+    let mut indices = [0u16; 128];
+    let mut n_idx = 0usize;
+    {
+        let line = &bus.obj_lines[y];
+        let mosaic = &bus.obj_mosaic_idx;
+        let (mut li, mut mi) = (0usize, 0usize);
+        while li < line.len() || mi < mosaic.len() {
+            let idx = if mi >= mosaic.len() || (li < line.len() && line[li] < mosaic[mi]) {
+                let v = line[li]; li += 1; v
+            } else {
+                let v = mosaic[mi]; mi += 1; v
+            };
+            indices[n_idx] = idx;
+            n_idx += 1;
+        }
+    }
+    for &idx in &indices[..n_idx] {
+        let e = &bus.obj_list[idx as usize];
         let sample_y = if e.mosaic { y - (y % mosaic_v) } else { y } as i32;
         if sample_y < e.y || sample_y >= e.y + e.bh as i32 {
             continue;
@@ -531,7 +750,7 @@ pub(super) fn render_obj_scanline<const N: usize>(
             if e.flip_y { ty = e.h - 1 - ty; }
             let tile_y = ty >> 3;
             let row_in_tile = ty & 7;
-            let semi = e.mode == 1;
+            let pixel_base = Pixel::base(e.priority, 4, e.mode == 1);
             let pal_base = 256 + e.palette * 16;
             let mut sx = sx_start;
             while sx < sx_end {
@@ -548,10 +767,10 @@ pub(super) fn render_obj_scanline<const N: usize>(
                     let row_off = tile_off + row_in_tile * 8;
                     if row_off + 8 <= bus.vram.len() {
                         for sxx in sx..seg_end {
-                            let v = bus.vram[row_off + (sxx & 7)] as usize;
+                            let v = unsafe { *bus.vram.get_unchecked(row_off + (sxx & 7)) } as usize;
                             if v != 0 {
                                 put_pixel(layers, (e.x + sxx as i32) as usize,
-                                    Pixel::new(bus.palette_cache[256 + v], e.priority, 4, semi));
+                                    Pixel::from_base(pixel_base, pal(bus, 256 + v)));
                             }
                         }
                     }
@@ -559,12 +778,11 @@ pub(super) fn render_obj_scanline<const N: usize>(
                     let row_off = tile_off + row_in_tile * 4;
                     if row_off + 4 <= bus.vram.len() {
                         for sxx in sx..seg_end {
-                            let byte = bus.vram[row_off + ((sxx & 7) >> 1)];
+                            let byte = unsafe { *bus.vram.get_unchecked(row_off + ((sxx & 7) >> 1)) };
                             let nib = if sxx & 1 == 0 { byte & 0xF } else { byte >> 4 };
                             if nib != 0 {
                                 put_pixel(layers, (e.x + sxx as i32) as usize,
-                                    Pixel::new(bus.palette_cache[pal_base + nib as usize],
-                                               e.priority, 4, semi));
+                                    Pixel::from_base(pixel_base, pal(bus, pal_base + nib as usize)));
                             }
                         }
                     }
@@ -582,6 +800,7 @@ pub(super) fn render_obj_scanline<const N: usize>(
             }
             let tile_y = ty >> 3;
             let row_in_tile = ty & 7;
+            let pixel_base = Pixel::base(e.priority, 4, e.mode == 1);
             let mut cached_tile_x = usize::MAX;
             let mut tile_off = 0usize;
             for sx in sx_start..sx_end {
@@ -629,7 +848,7 @@ pub(super) fn render_obj_scanline<const N: usize>(
                     continue;
                 }
                 put_pixel(layers, screen_x,
-                    Pixel::new(palette_color(bus, idx), e.priority, 4, e.mode == 1));
+                    Pixel::from_base(pixel_base, palette_color(bus, idx)));
             }
             continue;
         }
@@ -639,6 +858,7 @@ pub(super) fn render_obj_scanline<const N: usize>(
             read_u16_at(&*bus.oam, o) as i16 as i32
         };
         let (pa, pb, pc, pd) = (get(bus, 0), get(bus, 1), get(bus, 2), get(bus, 3));
+        let pixel_base = Pixel::base(e.priority, 4, e.mode == 1);
         let cy = sample_y - e.y - (e.bh / 2) as i32;
         for sx in sx_start..sx_end {
             let sample_sx = if e.mosaic { sx - (sx % mosaic_h) } else { sx };
@@ -688,7 +908,7 @@ pub(super) fn render_obj_scanline<const N: usize>(
                 continue;
             }
             put_pixel(layers, screen_x,
-                Pixel::new(palette_color(bus, idx), e.priority, 4, e.mode == 1));
+                Pixel::from_base(pixel_base, palette_color(bus, idx)));
         }
     }
 }

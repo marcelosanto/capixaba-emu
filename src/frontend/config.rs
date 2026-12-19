@@ -4,7 +4,9 @@
 //! (`<rom>.cfg` ao lado da ROM, que sobrescreve o global).
 //! Linha inválida é ignorada; valor fora da faixa é limitado.
 
+use super::touch::{Orientation, TouchAdjust, TouchButton, TouchProfile, TouchTheme};
 use super::Frameskip;
+use crate::Kind;
 use std::path::{Path, PathBuf};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -147,11 +149,13 @@ pub struct Settings {
     pub hardcore: bool,
     pub frameskip: Frameskip,
     pub slot: u8,
+    /// Carrega o savestate mais recente ao abrir o jogo, se
+    /// existir (nunca no hardcore; a bateria atual é preservada).
+    pub auto_load_state: bool,
     pub show_fps: bool,
-    /// Opacidade dos botões touch em % (20..=90, task 89).
-    pub touch_opacity: u8,
-    /// Tamanho dos botões touch em % (80..=130, task 89).
-    pub touch_size: u8,
+    /// Perfis touch por sistema [GB, GBC, GBA] (task 92):
+    /// tema, opacidade, tamanho e posição por botão/orientação.
+    pub touch_profiles: [TouchProfile; 3],
 }
 
 impl Default for Settings {
@@ -178,14 +182,21 @@ impl Default for Settings {
             hardcore: false,
             frameskip: Frameskip::Off,
             slot: 1,
+            auto_load_state: true,
             show_fps: true,
-            touch_opacity: 55,
-            touch_size: 100,
+            touch_profiles: [TouchProfile::default(); 3],
         }
     }
 }
 
 impl Settings {
+    pub fn touch_profile(&self, kind: Kind) -> &TouchProfile {
+        &self.touch_profiles[kind_index(kind)]
+    }
+    pub fn touch_profile_mut(&mut self, kind: Kind) -> &mut TouchProfile {
+        &mut self.touch_profiles[kind_index(kind)]
+    }
+
     /// Aplica as linhas `chave=valor` de um arquivo sobre os valores
     /// atuais (o por jogo é aplicado depois do global).
     pub fn apply_text(&mut self, text: &str) {
@@ -194,6 +205,14 @@ impl Settings {
             let Some((key, value)) = line.split_once('=') else { continue };
             let (key, value) = (key.trim(), value.trim());
             let num = |v: &str| v.parse::<i64>().ok();
+            // Chaves touch por sistema (task 92):
+            // touch_tema_gba=..., touch_opacidade_gb=...,
+            // touch_tamanho_gbc=...,
+            // touch_pos_gba_paisagem_a=dx,dy,escala
+            if let Some(rest) = key.strip_prefix("touch_") {
+                self.apply_touch_key(rest, value);
+                continue;
+            }
             match key {
                 "escala" => {
                     if let Some(s) = ScaleMode::parse(value) {
@@ -285,19 +304,81 @@ impl Settings {
                         self.slot = n.clamp(1, 4) as u8;
                     }
                 }
+                "carregar_estado_ao_iniciar" => {
+                    self.auto_load_state = value != "nao"
+                }
                 "mostrar_fps" => self.show_fps = value != "nao",
-                "touch_opacidade" => {
-                    if let Some(n) = num(value) {
-                        self.touch_opacity = n.clamp(20, 90) as u8;
-                    }
-                }
-                "touch_tamanho" => {
-                    if let Some(n) = num(value) {
-                        self.touch_size = n.clamp(80, 130) as u8;
-                    }
-                }
                 _ => {}
             }
+        }
+    }
+
+    fn apply_touch_key(&mut self, rest: &str, value: &str) {
+        let num = |v: &str| v.parse::<i64>().ok();
+        // Legado (task 89): vale pros três sistemas.
+        match rest {
+            "opacidade" => {
+                if let Some(n) = num(value) {
+                    for p in &mut self.touch_profiles {
+                        p.opacity = n.clamp(20, 90) as u8;
+                    }
+                }
+                return;
+            }
+            "tamanho" => {
+                if let Some(n) = num(value) {
+                    for p in &mut self.touch_profiles {
+                        p.size = n.clamp(80, 130) as u8;
+                    }
+                }
+                return;
+            }
+            _ => {}
+        }
+        let parts: Vec<&str> = rest.split('_').collect();
+        let system = |name: &str| match name {
+            "gb" => Some(0),
+            "gbc" => Some(1),
+            "gba" => Some(2),
+            _ => None,
+        };
+        match parts.as_slice() {
+            ["tema", sys] => {
+                if let (Some(i), Some(theme)) = (system(sys), TouchTheme::parse(value)) {
+                    self.touch_profiles[i].theme = theme;
+                }
+            }
+            ["opacidade", sys] => {
+                if let (Some(i), Some(n)) = (system(sys), num(value)) {
+                    self.touch_profiles[i].opacity = n.clamp(20, 90) as u8;
+                }
+            }
+            ["tamanho", sys] => {
+                if let (Some(i), Some(n)) = (system(sys), num(value)) {
+                    self.touch_profiles[i].size = n.clamp(80, 130) as u8;
+                }
+            }
+            ["pos", sys, orient, button] => {
+                let orientation = match *orient {
+                    "paisagem" => Some(Orientation::Paisagem),
+                    "retrato" => Some(Orientation::Retrato),
+                    _ => None,
+                };
+                let nums: Vec<i64> = value.split(',').filter_map(|v| num(v.trim())).collect();
+                if let (Some(i), Some(o), Some(b)) =
+                    (system(sys), orientation, TouchButton::from_key(button))
+                {
+                    if nums.len() == 3 {
+                        self.touch_profiles[i].adjusts_mut(o)[b.index()] = TouchAdjust {
+                            dx: nums[0] as i32,
+                            dy: nums[1] as i32,
+                            size_pct: nums[2].clamp(60, 160) as u8,
+                        }
+                        .clamped();
+                    }
+                }
+            }
+            _ => {}
         }
     }
 
@@ -326,9 +407,9 @@ impl Settings {
              hardcore={}\n\
              frameskip={}\n\
              slot={}\n\
+             carregar_estado_ao_iniciar={}\n\
              mostrar_fps={}\n\
-             touch_opacidade={}\n\
-             touch_tamanho={}\n",
+             {}",
             self.scale.key(),
             self.pos_y,
             match self.smoothing {
@@ -358,10 +439,39 @@ impl Settings {
                 _ => "2",
             },
             self.slot,
+            sim_nao(self.auto_load_state),
             sim_nao(self.show_fps),
-            self.touch_opacity,
-            self.touch_size,
+            self.touch_text(),
         )
+    }
+
+    fn touch_text(&self) -> String {
+        let mut out = String::new();
+        for (i, sys) in ["gb", "gbc", "gba"].iter().enumerate() {
+            let p = &self.touch_profiles[i];
+            out.push_str(&format!(
+                "touch_tema_{sys}={}\ntouch_opacidade_{sys}={}\ntouch_tamanho_{sys}={}\n",
+                p.theme.key(),
+                p.opacity,
+                p.size
+            ));
+            for orientation in [Orientation::Paisagem, Orientation::Retrato] {
+                for button in TouchButton::ALL {
+                    let a = p.adjusts(orientation)[button.index()];
+                    if !a.is_default() {
+                        out.push_str(&format!(
+                            "touch_pos_{sys}_{}_{}={},{},{}\n",
+                            orientation.key(),
+                            button.key(),
+                            a.dx,
+                            a.dy,
+                            a.size_pct
+                        ));
+                    }
+                }
+            }
+        }
+        out
     }
 
     /// True quando a LUT de cor muda algum pixel (perfil, saturação,
@@ -372,6 +482,14 @@ impl Settings {
             || self.brightness != 100
             || self.contrast != 100
             || self.gamma_x10 != 10
+    }
+}
+
+fn kind_index(kind: Kind) -> usize {
+    match kind {
+        Kind::Gb => 0,
+        Kind::Gbc => 1,
+        Kind::Gba => 2,
     }
 }
 

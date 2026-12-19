@@ -63,6 +63,16 @@ final class SafSync {
                 || n.endsWith(".zip") || n.endsWith(".7z");
     }
 
+    /** PNG de skin touch (task 92): dentro de skins/ (e skins/<sistema>/). */
+    private static boolean isSkinPng(String name, File destDir) {
+        String n = name.toLowerCase(Locale.ROOT);
+        if (!n.endsWith(".png")) return false;
+        String parent = destDir.getName().toLowerCase(Locale.ROOT);
+        String grand = destDir.getParentFile() == null ? ""
+                : destDir.getParentFile().getName().toLowerCase(Locale.ROOT);
+        return parent.equals("skins") || grand.equals("skins");
+    }
+
     private static boolean isSaveSidecar(String name) {
         String n = name.toLowerCase(Locale.ROOT);
         return n.endsWith(".sav") || n.endsWith(".srm") || n.endsWith(".cfg")
@@ -98,13 +108,16 @@ final class SafSync {
                 String mime = c.getString(2);
                 if (name == null) continue;
                 if (DocumentsContract.Document.MIME_TYPE_DIR.equals(mime)) {
-                    if (depth < 1) {
+                    // skins/<sistema>/ precisa de um nível a mais.
+                    boolean skinTree = name.equalsIgnoreCase("skins")
+                            || destDir.getName().equalsIgnoreCase("skins");
+                    if (depth < 1 || (skinTree && depth < 2)) {
                         File sub = new File(destDir, name);
                         //noinspection ResultOfMethodCallIgnored
                         sub.mkdirs();
                         copied += importChildren(ctx, tree, id, sub, depth + 1);
                     }
-                } else if (isRom(name) || isSaveSidecar(name)) {
+                } else if (isRom(name) || isSaveSidecar(name) || isSkinPng(name, destDir)) {
                     File dest = new File(destDir, name);
                     // Save local mais novo não é sobrescrito na importação.
                     if (dest.exists() && isSaveSidecar(name)) continue;

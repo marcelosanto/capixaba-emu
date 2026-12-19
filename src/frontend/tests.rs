@@ -117,7 +117,7 @@ fn cheats_are_opt_in_and_per_game() {
     assert_eq!(app.cheats[0].name, "teste");
     app.menu_open = true;
     app.tab = TAB_JOGO;
-    app.selected[TAB_JOGO] = 7; // Cheats
+    app.selected[TAB_JOGO] = 8; // Cheats
     // A abre a lista (0.19.3), não alterna direto.
     app.menu_confirm(&Canvas::new());
     assert!(app.cheat_list_open);
@@ -130,7 +130,7 @@ fn cheats_are_opt_in_and_per_game() {
     assert!(app.cheat_list_open);
     app.handle_action(Action::Back, &Canvas::new());
     assert!(!app.cheat_list_open && app.menu_open);
-    assert_eq!(app.menu_row(TAB_JOGO, 7).1, "1/2 ligados");
+    assert_eq!(app.menu_row(TAB_JOGO, 8).1, "1/2 ligados");
     // Task 70: ligado persiste por jogo e houve backup pré-cheat.
     assert!(f.app(Kind::Gba).cheats[1].on);
     assert!(f.0.with_extension("sav.antes-cheat").exists());
@@ -243,8 +243,15 @@ fn ajuste_de_deriva_de_audio() {
     ajustar_audio(&samples, 150.0, &mut out);
     assert_eq!(out.len(), 198);
     assert!(out.capacity() >= cap);
-    // Fila curta: reamostra +0,5% (100 pares -> 101 arredondando)
+    // Fila curta: deriva +0,5% e esticamento anti-underrun
+    // progressivo abaixo de 25% do alvo (10/50 ms: +2% extra).
     ajustar_audio(&samples, 10.0, &mut out);
+    assert_eq!(out.len(), 206);
+    // Fila vazia (FPS baixo sustentado): estica ~+10,5% pra não
+    // picotar; fila normal (33/50, regime de regime) quase intacta.
+    ajustar_audio(&samples, 0.0, &mut out);
+    assert_eq!(out.len(), 222);
+    ajustar_audio(&samples, 33.0, &mut out);
     assert_eq!(out.len(), 202);
     // Bug: fila >250 ms é limpa e o ajuste vê a meta neutra.
     assert_eq!(fila_para_ajuste(900.0), 50.0);
@@ -889,14 +896,14 @@ fn hardcore_bloqueia_load_cheat_rewind_e_camera_lenta() {
     assert!(app.message.contains("bloqueado"), "{}", app.message);
     // Velocidade nunca cai pra câmera lenta no hardcore.
     app.tab = TAB_JOGO;
-    app.selected[TAB_JOGO] = 5; // Velocidade
+    app.selected[TAB_JOGO] = 6; // Velocidade
     for _ in 0..6 {
         app.menu_adjust(-1);
         assert!(app.settings.speed >= 1);
     }
     // Menu mostra as travas.
-    assert_eq!(app.menu_row(TAB_JOGO, 10).1, "Ligado");
-    assert!(app.menu_row(TAB_JOGO, 7).1.contains("Bloqueado"));
+    assert_eq!(app.menu_row(TAB_JOGO, 11).1, "Ligado");
+    assert!(app.menu_row(TAB_JOGO, 8).1.contains("Bloqueado"));
     assert!(app.menu_row(TAB_CONTROLES, 4).1.contains("Bloqueado"));
 }
 
@@ -911,13 +918,13 @@ fn hardcore_so_muda_com_reset_confirmado_e_persiste_por_jogo() {
     app.menu_open = true;
     // Primeira confirmação só pede; segunda entra e reinicia.
     app.tab = TAB_JOGO;
-    app.selected[TAB_JOGO] = 10; // Modo hardcore
+    app.selected[TAB_JOGO] = 11; // Modo hardcore
     app.menu_confirm(&Canvas::new());
     assert!(!app.hardcore && app.confirm_hardcore);
     // Navegar cancela a confirmação pendente.
     app.handle_action(Action::Down, &Canvas::new());
     assert!(!app.confirm_hardcore && !app.hardcore);
-    app.selected[TAB_JOGO] = 10;
+    app.selected[TAB_JOGO] = 11;
     app.menu_confirm(&Canvas::new());
     app.menu_confirm(&Canvas::new());
     assert!(app.hardcore && app.settings.hardcore);
@@ -937,7 +944,7 @@ fn hardcore_so_muda_com_reset_confirmado_e_persiste_por_jogo() {
     // Sair também exige confirmação + reset.
     app.menu_open = true;
     app.tab = TAB_JOGO;
-    app.selected[TAB_JOGO] = 10;
+    app.selected[TAB_JOGO] = 11;
     app.menu_confirm(&Canvas::new());
     assert!(app.hardcore);
     app.menu_confirm(&Canvas::new());
@@ -955,6 +962,274 @@ fn config_rewind_hardcore_e_camera_lenta() {
     let mut back = Settings::default();
     back.apply_text(&s.to_text());
     assert_eq!(back, s);
+}
+
+
+#[test]
+fn auto_load_carrega_mais_recente_e_preserva_bateria() {
+    let f = Fixture::new();
+    // Prepara com a opção desligada pra abertura não carregar nada.
+    fs::write(
+        config::per_game_path(&f.0),
+        "carregar_estado_ao_iniciar=nao\nslot=1\n",
+    )
+    .unwrap();
+    let mut app = f.app(Kind::Gba);
+    assert!(!app.settings.auto_load_state);
+    // Bateria atual [2] gravada; estado guarda bateria [1] antiga.
+    app.sys.load_save_ram(&vec![1; app.sys.save_ram().len()]);
+    for _ in 0..10 {
+        app.sys.run_frame();
+    }
+    let estado_recente = app.sys.save_state();
+    fs::write(app.state_path_slot(2), &estado_recente).unwrap();
+    // Slot 1 mais antigo (mtime menor) com outro ponto do jogo.
+    for _ in 0..10 {
+        app.sys.run_frame();
+    }
+    fs::write(app.state_path_slot(1), app.sys.save_state()).unwrap();
+    let antigo = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
+    fs::File::options()
+        .write(true)
+        .open(app.state_path_slot(1))
+        .unwrap()
+        .set_modified(antigo)
+        .unwrap();
+    app.sys.load_save_ram(&vec![2; app.sys.save_ram().len()]);
+    assert!(app.save_battery());
+    let sav_antes = fs::read(f.0.with_extension("sav")).unwrap();
+    drop(app);
+
+    // Reabre com a opção ligada (padrão): carrega o slot 2, que é
+    // o mais recente, mesmo com slot=1 no config.
+    fs::write(config::per_game_path(&f.0), "slot=1\n").unwrap();
+    let app = f.app(Kind::Gba);
+    assert!(app.settings.auto_load_state);
+    assert_eq!(app.settings.slot, 2);
+    assert!(app.message.contains("Estado 2 carregado ao iniciar"), "{}", app.message);
+    // Bateria da sessão por cima do estado e .sav intocado.
+    assert!(app.sys.save_ram().iter().all(|&b| b == 2));
+    assert_eq!(fs::read(f.0.with_extension("sav")).unwrap(), sav_antes);
+    // Rewind nasce no ponto restaurado.
+    assert_eq!(app.rewind_ring.len(), 1);
+
+    // Desligada no menu/config: abre do início, sem aviso.
+    fs::write(
+        config::per_game_path(&f.0),
+        "carregar_estado_ao_iniciar=nao\n",
+    )
+    .unwrap();
+    let app = f.app(Kind::Gba);
+    assert!(!app.message.contains("ao iniciar"), "{}", app.message);
+    assert_eq!(app.settings.slot, 1);
+}
+
+#[test]
+fn auto_load_nunca_no_hardcore_e_estado_invalido_avisa() {
+    let f = Fixture::new();
+    fs::write(
+        config::per_game_path(&f.0),
+        "carregar_estado_ao_iniciar=nao\n",
+    )
+    .unwrap();
+    let mut app = f.app(Kind::Gba);
+    for _ in 0..10 {
+        app.sys.run_frame();
+    }
+    fs::write(app.state_path_slot(1), app.sys.save_state()).unwrap();
+    let estado = app.sys.save_state();
+    drop(app);
+
+    // Hardcore: mesmo com a opção ligada, não carrega.
+    fs::write(config::per_game_path(&f.0), "hardcore=sim\n").unwrap();
+    let app = f.app(Kind::Gba);
+    assert!(app.hardcore && app.settings.auto_load_state);
+    assert!(app.message.contains("hardcore"), "{}", app.message);
+    assert_ne!(app.sys.save_state(), estado);
+    assert_eq!(app.menu_row(TAB_JOGO, 5).1, "Ligado (bloqueado)");
+
+    // Estado inválido: início normal com aviso, sem travar.
+    fs::write(app.state_path_slot(1), b"lixo").unwrap();
+    fs::write(config::per_game_path(&f.0), "").unwrap();
+    let app = f.app(Kind::Gba);
+    assert!(app.message.contains("inválido"), "{}", app.message);
+
+    // Sem estado nenhum: silêncio.
+    fs::remove_file(app.state_path_slot(1)).unwrap();
+    let app = f.app(Kind::Gba);
+    assert!(app.message.is_empty(), "{}", app.message);
+}
+
+#[test]
+fn atalhos_select_r1_salva_e_select_l1_carrega() {
+    let f = Fixture::new();
+    fs::write(
+        config::per_game_path(&f.0),
+        "carregar_estado_ao_iniciar=nao\n",
+    )
+    .unwrap();
+    let mut app = f.app(Kind::Gba);
+    let canvas = Canvas::new();
+    for _ in 0..10 {
+        app.sys.run_frame();
+    }
+    // Select+R1 salva no slot atual, com aviso e combo consumido.
+    app.pad_button(4, true, &canvas); // Select
+    app.pad_button(10, true, &canvas); // R1
+    assert!(app.state_path().exists());
+    assert!(app.message.contains("Estado salvo no slot 1"), "{}", app.message);
+    assert!(!app.menu_open);
+    assert!(!app.current_input().select && !app.current_input().r);
+    app.pad_button(10, false, &canvas);
+    app.pad_button(4, false, &canvas);
+    let salvo = app.sys.save_state();
+
+    // Avança o jogo e volta com Select+L1.
+    for _ in 0..30 {
+        app.sys.run_frame();
+    }
+    assert_ne!(app.sys.save_state(), salvo);
+    app.pad_button(4, true, &canvas);
+    app.pad_button(9, true, &canvas); // L1
+    assert!(app.message.contains("Estado 1 carregado"), "{}", app.message);
+    assert_eq!(app.sys.save_state(), salvo);
+    assert!(!app.current_input().select && !app.current_input().l);
+    app.pad_button(9, false, &canvas);
+    app.pad_button(4, false, &canvas);
+
+    // L1/R1 sem Select são só botões do jogo.
+    app.pad_button(10, true, &canvas);
+    assert!(app.current_input().r);
+    app.pad_button(10, false, &canvas);
+
+    // Select+X continua abrindo o menu (sem conflito).
+    app.pad_button(4, true, &canvas);
+    app.pad_button(2, true, &canvas); // X
+    assert!(app.menu_open);
+    app.pad_button(2, false, &canvas);
+    app.pad_button(4, false, &canvas);
+
+    // No menu, Select+R1 troca de aba em vez de salvar.
+    fs::remove_file(app.state_path()).unwrap();
+    app.pad_button(4, true, &canvas);
+    app.pad_button(10, true, &canvas);
+    assert!(!app.state_path().exists());
+    assert_eq!(app.tab, (TAB_JOGO + 1) % 5);
+    app.pad_button(10, false, &canvas);
+    app.pad_button(4, false, &canvas);
+}
+
+#[test]
+fn r2_segurado_acelera_e_select_r2_fixa() {
+    let f = Fixture::new();
+    let mut app = f.app(Kind::Gba);
+    let canvas = Canvas::new();
+    // Menu em 4x é só o alvo: sem R2, roda normal.
+    app.settings.speed = 4;
+    assert_eq!(app.effective_speed(), 1);
+    // Segurar R2 (eixo 5) acelera; soltar volta ao normal.
+    app.pad_axis(5, 20000);
+    assert_eq!(app.effective_speed(), 4);
+    assert!(app.message.contains("4×"), "{}", app.message);
+    app.pad_axis(5, 10000); // histerese: ainda segurado
+    assert_eq!(app.effective_speed(), 4);
+    app.pad_axis(5, 0);
+    assert_eq!(app.effective_speed(), 1);
+    assert!(app.message.contains("normal"), "{}", app.message);
+    // Select+R2 fixa; soltar o R2 mantém; Select+R2 de novo desfixa
+    // e o aperto do combo não vira "segurar".
+    app.pad_button(4, true, &canvas); // Select
+    app.pad_axis(5, 20000); // R2
+    assert!(app.speed_fixed);
+    assert_eq!(app.effective_speed(), 4);
+    assert!(!app.current_input().select, "combo consumido");
+    app.pad_axis(5, 0);
+    app.pad_button(4, false, &canvas);
+    assert_eq!(app.effective_speed(), 4, "fixa sem segurar");
+    app.pad_button(4, true, &canvas);
+    app.pad_axis(5, 20000);
+    assert!(!app.speed_fixed);
+    assert_eq!(app.effective_speed(), 1, "combo não segura");
+    app.pad_axis(5, 0);
+    app.pad_button(4, false, &canvas);
+    // Menu em 1x/0,5x: R2 usa 2x; sem R2, 0,5x continua lenta.
+    app.settings.speed = 1;
+    app.pad_axis(5, 20000);
+    assert_eq!(app.effective_speed(), 2);
+    app.pad_axis(5, 0);
+    app.settings.speed = 0;
+    assert_eq!(app.effective_speed(), 0);
+    app.pad_axis(5, 20000);
+    assert_eq!(app.effective_speed(), 2);
+    app.pad_axis(5, 0);
+    // Sem conflito: Select+R1 continua salvando (não fixa velocidade).
+    app.settings.speed = 2;
+    app.pad_button(4, true, &canvas);
+    app.pad_button(10, true, &canvas); // R1
+    assert!(app.state_path().exists());
+    assert!(!app.speed_fixed);
+    app.pad_button(10, false, &canvas);
+    app.pad_button(4, false, &canvas);
+    // No menu, R2 não fixa nem acelera via combo.
+    app.menu_open = true;
+    app.pad_button(4, true, &canvas);
+    app.pad_axis(5, 20000);
+    assert!(!app.speed_fixed);
+    app.pad_axis(5, 0);
+    app.pad_button(4, false, &canvas);
+    app.menu_open = false;
+    // Teclado: Tab segura, Shift+Tab fixa (espelho do R2).
+    app.key(9, true, false, &canvas);
+    assert_eq!(app.effective_speed(), 2);
+    app.key(9, false, false, &canvas);
+    assert_eq!(app.effective_speed(), 1);
+    app.key(1073742049, true, false, &canvas); // Shift
+    app.key(9, true, false, &canvas);
+    assert!(app.speed_fixed);
+    app.key(9, false, false, &canvas);
+    app.key(1073742049, false, false, &canvas);
+    assert_eq!(app.effective_speed(), 2);
+}
+
+#[test]
+fn atalho_load_bloqueado_no_hardcore_mas_salvar_pode() {
+    let f = Fixture::new();
+    fs::write(config::per_game_path(&f.0), "hardcore=sim\n").unwrap();
+    let mut app = f.app(Kind::Gba);
+    let canvas = Canvas::new();
+    app.pad_button(4, true, &canvas);
+    app.pad_button(10, true, &canvas); // Select+R1: salvar é permitido
+    assert!(app.state_path().exists());
+    assert!(app.message.contains("salvo"), "{}", app.message);
+    app.pad_button(10, false, &canvas);
+    app.pad_button(4, false, &canvas);
+    app.pad_button(4, true, &canvas);
+    app.pad_button(9, true, &canvas); // Select+L1: bloqueado
+    assert!(app.message.contains("bloqueado"), "{}", app.message);
+    assert!(!app.menu_open);
+}
+
+#[test]
+fn config_auto_load_roundtrip_e_menu_alterna() {
+    let mut s = Settings::default();
+    assert!(s.auto_load_state); // ligado por padrão
+    s.apply_text("carregar_estado_ao_iniciar=nao\n");
+    assert!(!s.auto_load_state);
+    let mut back = Settings::default();
+    back.apply_text(&s.to_text());
+    assert_eq!(back, s);
+
+    let f = Fixture::new();
+    let mut app = f.app(Kind::Gba);
+    app.tab = TAB_JOGO;
+    app.selected[TAB_JOGO] = 5; // Carregar estado ao iniciar
+    assert_eq!(app.menu_row(TAB_JOGO, 5).1, "Ligado");
+    app.menu_adjust(1);
+    assert!(!app.settings.auto_load_state);
+    assert_eq!(app.menu_row(TAB_JOGO, 5).1, "Desligado");
+    let saved = fs::read_to_string(config::per_game_path(&f.0)).unwrap();
+    assert!(saved.contains("carregar_estado_ao_iniciar=nao"), "{saved}");
+    assert!(!f.app(Kind::Gba).settings.auto_load_state);
 }
 
 #[test]
@@ -1145,6 +1420,88 @@ fn eventos_touch_e_mouse_offsets_e_filtro() {
     assert!(mouse_event(&ev, false).is_some());
 }
 
+#[test]
+fn skin_perfis_por_sistema_persistem_e_legado() {
+    // Legado task 89 vale pros três; chave por sistema sobrescreve.
+    let mut settings = Settings::default();
+    settings.apply_text("touch_opacidade=70\ntouch_tamanho=120\n");
+    for kind in [Kind::Gb, Kind::Gbc, Kind::Gba] {
+        assert_eq!(settings.touch_profile(kind).opacity, 70);
+        assert_eq!(settings.touch_profile(kind).size, 120);
+    }
+    settings.apply_text(
+        "touch_tema_gba=colorido\ntouch_opacidade_gb=40\n\
+         touch_pos_gba_paisagem_a=-40,20,150\n\
+         touch_pos_gba_retrato_a=10,-8,80\n",
+    );
+    assert_eq!(settings.touch_profile(Kind::Gba).theme, TouchTheme::Colorido);
+    assert_eq!(settings.touch_profile(Kind::Gb).theme, TouchTheme::Capixaba);
+    assert_eq!(settings.touch_profile(Kind::Gb).opacity, 40);
+    // Roundtrip completo pelo texto da config.
+    let mut again = Settings::default();
+    again.apply_text(&settings.to_text());
+    assert_eq!(again.touch_profiles, settings.touch_profiles);
+}
+
+#[test]
+fn skin_editar_arrastar_grava_e_menu_tema() {
+    let f = Fixture::new();
+    let mut app = f.app(Kind::Gba);
+    app.set_touch_layout(1067, 480);
+    // Menu Controles: tema cicla e persiste por jogo.
+    app.menu_open = true;
+    app.tab = TAB_CONTROLES;
+    app.selected[TAB_CONTROLES] = 6;
+    app.menu_adjust(1);
+    assert_eq!(app.settings.touch_profile(Kind::Gba).theme, TouchTheme::Classico);
+    assert_eq!(app.menu_row(TAB_CONTROLES, 6).1, "Clássico");
+    // Editar posições: arrasta o A 40px pra esquerda, solta grava.
+    app.selected[TAB_CONTROLES] = 9;
+    app.menu_confirm(&Canvas::new());
+    assert!(app.touch_edit && !app.menu_open);
+    let a = *app.touch_zones.iter().find(|z| z.button == TouchButton::A).unwrap();
+    let (cx, cy) = (a.x + a.w / 2, a.y + a.h / 2);
+    app.touch_event(1, cx, cy, true, true, &Canvas::new());
+    app.touch_event(1, cx - 41, cy + 21, true, false, &Canvas::new());
+    app.touch_event(1, cx - 41, cy + 21, false, false, &Canvas::new());
+    let adjust = app.settings.touch_profile(Kind::Gba).landscape[TouchButton::A.index()];
+    assert_eq!((adjust.dx, adjust.dy), (-40, 20)); // snap de 4px
+    // Segundo dedo no selecionado muda o tamanho dele.
+    let a = *app.touch_zones.iter().find(|z| z.button == TouchButton::A).unwrap();
+    app.touch_event(1, a.x + a.w / 2, a.y + a.h / 2, true, true, &Canvas::new());
+    app.touch_event(2, a.x + a.w / 2, a.y + a.h / 2, true, true, &Canvas::new());
+    assert_eq!(
+        app.settings.touch_profile(Kind::Gba).landscape[TouchButton::A.index()].size_pct,
+        110
+    );
+    app.touch_event(1, 0, 0, false, false, &Canvas::new());
+    // B sai e grava; reabrir o jogo mantém tema + layout.
+    app.handle_action(Action::Back, &Canvas::new());
+    assert!(!app.touch_edit);
+    let fresh = f.app(Kind::Gba);
+    assert_eq!(fresh.settings.touch_profile(Kind::Gba).theme, TouchTheme::Classico);
+    assert_eq!(
+        fresh.settings.touch_profile(Kind::Gba).landscape[TouchButton::A.index()].dx,
+        -40
+    );
+    // GB tem perfil próprio, intocado.
+    assert_eq!(fresh.settings.touch_profile(Kind::Gb).theme, TouchTheme::Capixaba);
+}
+
+#[test]
+fn skin_camada_cacheada_sem_redesenho_por_quadro() {
+    let f = Fixture::new();
+    let mut app = f.app(Kind::Gba);
+    app.touch_visible = true;
+    app.set_touch_layout(1067, 480);
+    let mut canvas = Canvas::sized(1067, 480);
+    assert!(app.draw_touch_layer(&mut canvas));
+    assert!(!app.draw_touch_layer(&mut canvas)); // cache: custo zero
+    app.settings.touch_profile_mut(Kind::Gba).theme = TouchTheme::Escuro;
+    app.set_touch_layout(1067, 480);
+    assert!(app.draw_touch_layer(&mut canvas));
+}
+
 /// Screenshot manual do layout touch (paisagem/retrato) pra
 /// conferência visual: CAPIXABA_TOUCH_SHOT=/tmp/touch cargo test
 /// --lib screenshot_touch -- --ignored
@@ -1152,9 +1509,22 @@ fn eventos_touch_e_mouse_offsets_e_filtro() {
 #[ignore]
 fn screenshot_touch_layouts() {
     let prefix = std::env::var("CAPIXABA_TOUCH_SHOT").unwrap_or_else(|_| "/tmp/touch".into());
-    for (name, lw, lh) in [("paisagem", 1067, 480), ("retrato", 640, 853)] {
+    for (name, lw, lh, theme) in [
+        ("paisagem", 1067, 480, TouchTheme::Capixaba),
+        ("retrato", 640, 853, TouchTheme::Capixaba),
+        ("classico", 1067, 480, TouchTheme::Classico),
+        ("escuro", 1067, 480, TouchTheme::Escuro),
+        ("colorido", 1067, 480, TouchTheme::Colorido),
+        ("editando", 1067, 480, TouchTheme::Colorido),
+    ] {
         let f = Fixture::new();
         let mut app = f.app(Kind::Gba);
+        app.settings.touch_profile_mut(Kind::Gba).theme = theme;
+        app.settings.touch_profile_mut(Kind::Gba).opacity = 85;
+        if name == "editando" {
+            app.touch_edit = true;
+            app.touch_edit_selected = TouchButton::A;
+        }
         app.touch_visible = true;
         app.set_touch_layout(lw, lh);
         let mut canvas = Canvas::sized(lw as usize, lh as usize);
@@ -1176,4 +1546,83 @@ fn screenshot_touch_layouts() {
         }
         std::fs::write(format!("{prefix}-{name}.ppm"), ppm).unwrap();
     }
+}
+
+#[test]
+fn trocar_de_jogo_some_no_r36s_e_fica_nas_outras_plataformas() {
+    // Detecção: env explícita manda; sem ela, só o caminho do
+    // R36S (Linux aarch64 + kmsdrm) esconde.
+    assert!(hide_switch_game(Some("r36s"), None, "linux", "x86_64"));
+    assert!(hide_switch_game(Some(" Arch-R "), None, "windows", "x86_64"));
+    assert!(!hide_switch_game(Some("pc"), Some("kmsdrm"), "linux", "aarch64"));
+    assert!(!hide_switch_game(Some("android"), None, "android", "aarch64"));
+    assert!(hide_switch_game(None, Some("kmsdrm"), "linux", "aarch64"));
+    assert!(!hide_switch_game(None, Some("kmsdrm"), "linux", "x86_64"));
+    assert!(!hide_switch_game(None, Some("kmsdrm"), "android", "aarch64"));
+    assert!(!hide_switch_game(None, Some("windows"), "windows", "x86_64"));
+    assert!(!hide_switch_game(None, None, "linux", "aarch64"));
+    assert!(!hide_switch_game(Some(""), Some("wayland"), "linux", "aarch64"));
+
+    // Menu: no R36S a aba Jogo tem 12 linhas, sem "Trocar de
+    // jogo", e as linhas abaixo sobem sem quebrar ação/ajuste.
+    let f = Fixture::new();
+    let mut app = f.app(Kind::Gba);
+    app.hide_switch_game = true;
+    assert_eq!(app.menu_rows(TAB_JOGO), 12);
+    let labels: Vec<String> = (0..app.menu_rows(TAB_JOGO))
+        .map(|r| app.menu_row(TAB_JOGO, r).0)
+        .collect();
+    assert!(!labels.iter().any(|l| l == "Trocar de jogo"), "{labels:?}");
+    assert_eq!(labels[1], "Salvar estado");
+    assert_eq!(labels[7], "Cheats");
+    assert_eq!(labels[11], "Restaurar backup");
+    // Confirmar na linha visível 1 salva estado (não abre navegador).
+    app.menu_open = true;
+    app.tab = TAB_JOGO;
+    app.selected[TAB_JOGO] = 1;
+    app.menu_confirm(&Canvas::new());
+    assert!(!app.open_browser);
+    assert!(app.message.contains("salvo") || app.message.contains("Estado"));
+    // Ajuste continua no alvo certo: visível 3 = Slot (lógica 4).
+    let slot = app.settings.slot;
+    app.selected[TAB_JOGO] = 3;
+    app.menu_adjust(1);
+    assert_eq!(app.settings.slot, slot % 4 + 1);
+    // Navegação dá a volta em 12 linhas, sem cair na oculta.
+    app.selected[TAB_JOGO] = 11;
+    app.handle_action(Action::Down, &Canvas::new());
+    assert_eq!(app.selected[TAB_JOGO], 0);
+    app.handle_action(Action::Up, &Canvas::new());
+    assert_eq!(app.selected[TAB_JOGO], 11);
+
+    // Fora do R36S continua tudo como era: 13 linhas com a opção.
+    app.hide_switch_game = false;
+    assert_eq!(app.menu_rows(TAB_JOGO), 13);
+    assert_eq!(app.menu_row(TAB_JOGO, 1).0, "Trocar de jogo");
+    assert_eq!(app.menu_row(TAB_JOGO, 8).0, "Cheats");
+}
+
+#[test]
+fn sav_preenchido_128kib_eeprom_carrega_prefixo_sem_bloquear() {
+    // gpSP/VBA Next/RetroArch preenchem EEPROM até 128 KiB: um .sav
+    // assim (8192 úteis + 0xFF) tem que carregar o prefixo e gravar
+    // de volta no tamanho do chip, preservando o original em
+    // .sav.invalid — nunca bloquear a gravação.
+    let f = Fixture::new();
+    let sav = f.0.with_extension("sav");
+    let data: Vec<u8> = (0..8192).map(|i| (i % 251) as u8).collect();
+    let mut padded = data.clone();
+    padded.resize(131072, 0xFF);
+    fs::write(&sav, &padded).unwrap();
+    let mut rom = vec![0u8; 0x8000];
+    rom[0x1000..0x1000 + 11].copy_from_slice(b"EEPROM_V124");
+    let mut app = App::new(rom.into(), Kind::Gba, f.0.clone(), &f.opts()).unwrap();
+    assert_eq!(app.sys.save_ram(), &data[..]); // progresso carregado
+    assert!(!app.message.contains("bloqueada"), "{}", app.message);
+    assert_eq!(fs::read(&sav).unwrap(), padded); // original intacto ao abrir
+    // Jogo grava: .sav volta ao tamanho do chip, original preservado.
+    app.sys.load_save_ram(&vec![9u8; 8192]);
+    assert!(app.save_battery());
+    assert_eq!(fs::read(&sav).unwrap(), vec![9u8; 8192]);
+    assert_eq!(fs::read(f.0.with_extension("sav.invalid")).unwrap(), padded);
 }

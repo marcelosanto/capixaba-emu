@@ -120,7 +120,33 @@ impl Gba {
     fn tick_audio_rtc(&mut self, cycles: u32) {
         let stamp = self.bus.profile.begin();
         if self.bus.rtc.tick(cycles) { self.bus.request_irq(0x2000); }
-        self.bus.sound.tick(cycles, &self.bus.io, &mut self.audio);
+        // Força a sincronização dos timers e gera o áudio da janela
+        // fatiando nas trocas de amostra do DirectSound registradas
+        // em ds_events — sem isto, passo longo (DMA/SWI) gerava a
+        // janela inteira com a última amostra (som repetido/agarrado
+        // e chiado). Sem eventos, o caminho é o de antes.
+        self.bus.sync_timers();
+        let total = std::mem::take(&mut self.bus.audio_window_cycles);
+        if self.bus.ds_events.is_empty() {
+            if total > 0 {
+                self.bus.sound.tick(total, &self.bus.io, &mut self.audio);
+            }
+        } else {
+            self.bus.sound.ds_current = self.bus.ds_audio_start;
+            let mut generated = 0u32;
+            while let Some((offset, value)) = self.bus.ds_events.pop_front() {
+                let offset = offset.min(total);
+                if offset > generated {
+                    self.bus.sound.tick(offset - generated, &self.bus.io, &mut self.audio);
+                    generated = offset;
+                }
+                self.bus.sound.ds_current = value;
+            }
+            if generated < total {
+                self.bus.sound.tick(total - generated, &self.bus.io, &mut self.audio);
+            }
+        }
+        self.bus.ds_audio_start = self.bus.sound.ds_current;
         self.bus.profile.end(stamp, crate::SOUND);
     }
 
@@ -193,7 +219,12 @@ impl Gba {
 
     pub fn load_save(&mut self, data: &[u8]) {
         if self.bus.save_kind == SaveKind::Eeprom && matches!(data.len(), 512 | 8192) {
-            self.bus.save.resize(data.len(), 0xff);
+            // Chip conhecido de 8 KiB (Minish Cap): .sav antigo de
+            // 512 B é aproveitado como prefixo, completado com 0xFF,
+            // nunca encolhe o chip (senão a largura vira 6 bits e o
+            // jogo lê/escreve blocos errados).
+            let size = if self.bus.eeprom_fixo_8k { 8192 } else { data.len() };
+            self.bus.save.resize(size, 0xff);
         }
         let n = data.len().min(self.bus.save.len());
         self.bus.save[..n].copy_from_slice(&data[..n]);
@@ -320,59 +351,73 @@ impl System for Gba {
                 let chunk = std::mem::take(&mut pending_tick);
                 self.tick_audio_rtc(chunk);
             }
-            if !hblank_done && line_cycles >= HBLANK_START {
-                hblank_done = true;
-                let mut stat = self.bus.io16(0x004);
-                stat |= 0x0002;
-                self.bus.set_io16(0x004, stat);
-                if line < HEIGHT as u32 {
-                    if !self.skip_render {
-                        let stamp = self.bus.profile.begin();
-                        render_scanline(&mut self.bus, line as usize, &mut self.fb);
-                        self.bus.profile.end(stamp, crate::PPU);
-                    }
-                    // avança referência afim pra próxima linha
-                    for bg in 0..2 {
-                        let base = if bg == 0 { 0x020 } else { 0x030 };
-                        let pb = self.bus.io16(base + 2) as i16 as i32;
-                        let pd = self.bus.io16(base + 6) as i16 as i32;
-                        self.bus.bg_ref[bg][0] += pb;
-                        self.bus.bg_ref[bg][1] += pd;
-                    }
-                    self.bus.dma_timing_trigger(2); // HBlank
-                }
-                if stat & 0x0010 != 0 {
-                    self.bus.request_irq(0x0002);
-                }
+            // Processa TODAS as fronteiras cruzadas pelo passo: um
+            // passo longo (DMA imediato/SWI de cópia) pode atravessar
+            // várias linhas de uma vez; antes só uma era processada
+            // por volta e as demais ficavam com o quadro anterior —
+            // linha velha (ex.: roxa do backdrop/transição) piscando
+            // no fim da tela. O excesso além do fim do quadro é
+            // descartado como antes (sem renderizar o quadro de novo).
+            let max_line_cycles = (228 - line) * CYCLES_PER_LINE;
+            if line_cycles > max_line_cycles {
+                line_cycles = max_line_cycles;
             }
-            if line_cycles >= CYCLES_PER_LINE {
-                line_cycles -= CYCLES_PER_LINE;
-                line += 1;
-                hblank_done = false;
-                if line >= 228 {
-                    line = 0;
-                }
-                self.bus.set_io16(0x006, line as u16);
-                let mut stat = self.bus.io16(0x004) & !0x0003;
-                if line >= 160 {
-                    stat |= 0x0001;
-                }
-                // VCOUNT compare
-                let compare = (stat >> 8) & 0xFF;
-                if line == compare as u32 {
-                    stat |= 0x0004;
-                    if stat & 0x0020 != 0 {
-                        self.bus.request_irq(0x0004);
+            loop {
+                if !hblank_done && line_cycles >= HBLANK_START {
+                    hblank_done = true;
+                    let mut stat = self.bus.io16(0x004);
+                    stat |= 0x0002;
+                    self.bus.set_io16(0x004, stat);
+                    if line < HEIGHT as u32 {
+                        if !self.skip_render {
+                            let stamp = self.bus.profile.begin();
+                            render_scanline(&mut self.bus, line as usize, &mut self.fb);
+                            self.bus.profile.end(stamp, crate::PPU);
+                        }
+                        // avança referência afim pra próxima linha
+                        for bg in 0..2 {
+                            let base = if bg == 0 { 0x020 } else { 0x030 };
+                            let pb = self.bus.io16(base + 2) as i16 as i32;
+                            let pd = self.bus.io16(base + 6) as i16 as i32;
+                            self.bus.bg_ref[bg][0] += pb;
+                            self.bus.bg_ref[bg][1] += pd;
+                        }
+                        self.bus.dma_timing_trigger(2); // HBlank
+                    }
+                    if stat & 0x0010 != 0 {
+                        self.bus.request_irq(0x0002);
+                    }
+                } else if line_cycles >= CYCLES_PER_LINE {
+                    line_cycles -= CYCLES_PER_LINE;
+                    line += 1;
+                    hblank_done = false;
+                    if line >= 228 {
+                        line = 0;
+                    }
+                    self.bus.set_io16(0x006, line as u16);
+                    let mut stat = self.bus.io16(0x004) & !0x0003;
+                    if line >= 160 {
+                        stat |= 0x0001;
+                    }
+                    // VCOUNT compare
+                    let compare = (stat >> 8) & 0xFF;
+                    if line == compare as u32 {
+                        stat |= 0x0004;
+                        if stat & 0x0020 != 0 {
+                            self.bus.request_irq(0x0004);
+                        }
+                    } else {
+                        stat &= !0x0004;
+                    }
+                    self.bus.set_io16(0x004, stat);
+                    if line == 160 {
+                        if stat & 0x0008 != 0 {
+                            self.bus.request_irq(0x0001);
+                        }
+                        self.bus.dma_timing_trigger(1); // VBlank
                     }
                 } else {
-                    stat &= !0x0004;
-                }
-                self.bus.set_io16(0x004, stat);
-                if line == 160 {
-                    if stat & 0x0008 != 0 {
-                        self.bus.request_irq(0x0001);
-                    }
-                    self.bus.dma_timing_trigger(1); // VBlank
+                    break;
                 }
             }
         }

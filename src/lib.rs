@@ -270,4 +270,4 @@ pub(crate) fn verify_state<'a>(data: &'a [u8], rom_fingerprint: u64, magic: &[u8
 
 mod profile;
 pub use profile::CoreProfile;
-pub(crate) use profile::{DMA, PPU, SOUND, TIMERS};
+pub(crate) use profile::{read_sysinfo, DMA, PPU, SOUND, TIMERS};

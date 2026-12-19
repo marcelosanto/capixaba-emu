@@ -25,6 +25,8 @@ impl Gba {
         }
         let mut b = Bus::new(Arc::from(&[][..]));
         b.save_kind = self.bus.save_kind;
+        b.eeprom_fixo_8k = self.bus.eeprom_fixo_8k;
+        b.eeprom_janela_total = self.bus.eeprom_janela_total;
         b.rtc.present = self.bus.rtc.present;
         for dest in [
             b.ewram.as_mut_slice(),
@@ -93,6 +95,9 @@ impl Gba {
         cpu.trace_enabled = self.cpu.trace_enabled;
         self.cpu = cpu;
         self.bus = b;
+        // Janela de áudio nova: sem eventos pendentes do estado
+        // anterior, DirectSound começa da amostra restaurada.
+        self.bus.ds_audio_start = self.bus.sound.ds_current;
         self.audio.clear();
         Some(())
     }
