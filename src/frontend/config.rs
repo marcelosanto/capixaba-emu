@@ -530,6 +530,12 @@ pub fn global_path() -> PathBuf {
             }
         }
     }
+    fallback_global_path()
+}
+
+/// Global reserva na pasta do usuário (XDG/HOME/APPDATA): destino
+/// quando o principal (ao lado do exe/ROM) não aceita escrita.
+pub fn fallback_global_path() -> PathBuf {
     #[cfg(windows)]
     if let Some(appdata) = std::env::var_os("APPDATA") {
         return PathBuf::from(appdata).join("capixaba-emu").join("config.cfg");
@@ -546,10 +552,13 @@ pub fn global_path() -> PathBuf {
     PathBuf::from("capixaba-emu.cfg")
 }
 
-/// Carrega global e depois o por jogo (que sobrescreve).
-pub fn load(rom_path: &Path, global: &Path) -> Settings {
+/// Carrega global (ou o reserva, se o principal não existir —
+/// foi onde o fallback gravou) e depois o por jogo, que sobrescreve.
+pub fn load(rom_path: &Path, global: &Path, fallback: &Path) -> Settings {
     let mut settings = Settings::default();
-    if let Ok(text) = std::fs::read_to_string(global) {
+    let global_text = std::fs::read_to_string(global)
+        .or_else(|_| std::fs::read_to_string(fallback));
+    if let Ok(text) = global_text {
         settings.apply_text(&text);
         // Hardcore é por jogo (task 84): o global nunca liga sozinho
         // pra biblioteca inteira.

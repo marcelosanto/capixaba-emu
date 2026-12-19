@@ -19,7 +19,11 @@ pub(super) enum SaveKind {
 /// biblioteca do jogo usa e ele lê lixo ("arquivo corrompido") e não
 /// salva. O tamanho também é fixo: nunca cair pra 512 B.
 pub(super) fn eeprom_fixo_8k(rom: &[u8]) -> bool {
-    rom.get(0xAC..0xAF) == Some(b"BZM".as_slice())
+    // BZM = Minish Cap; AZL = A Link to the Past & Four Swords.
+    // Ambos EEPROM de 8 KiB; tradução pode apagar a string
+    // EEPROM_V da ROM e expandir o tamanho, então o código do
+    // cartucho decide tipo/tamanho/janela (0.19.6).
+    matches!(rom.get(0xAC..0xAF), Some(b"BZM") | Some(b"AZL"))
 }
 
 pub(super) fn detect_save_kind(rom: &[u8]) -> SaveKind {
@@ -390,6 +394,13 @@ pub struct Bus {
     /// [WS0/WS1/WS2][não-sequencial/sequencial], SRAM e prefetch ligado.
     /// Recalculado só na escrita em 0x204, não a cada acesso.
     pub(super) rom_half_cost: [[u32; 2]; 3],
+    /// Page table de leitura (0.19.6): por região (addr>>24),
+    /// ponteiro base + máscara + custo — leitura de dados sem
+    /// match de região nem bounds check. Ponteiros são das
+    /// alocações Box/Arc do próprio Bus (estáveis ao mover o
+    /// Bus); trocar a ROM exige refresh_read_pages().
+    pub(super) read_pages: [ReadPage; 16],
+
     pub(super) sram_cost: u32,
     pub(super) prefetch_on: bool,
     /// IRQ pendente cacheado (task 46): IE & IF & IME sem reler o IO
@@ -423,6 +434,19 @@ pub struct Bus {
     pub(super) obj_mosaic_idx: Vec<u16>,
 }
 
+/// Página de leitura: kind 0=lento/geral, 1=direto (ptr+máscara),
+/// 2=VRAM (offset não-linear), 3=ROM (custo WAITCNT + limite).
+#[derive(Clone, Copy)]
+pub(super) struct ReadPage {
+    pub(super) ptr: usize,
+    pub(super) mask: u32,
+    pub(super) cost: u8,
+    pub(super) cost32: u8,
+    pub(super) kind: u8,
+}
+pub(super) const READ_PAGE_SLOW: ReadPage =
+    ReadPage { ptr: 0, mask: 0, cost: 1, cost32: 1, kind: 0 };
+
 /// Entrada do cache de instruções: tag = PC com bit0 = Thumb.
 #[derive(Clone, Copy)]
 pub(super) struct ICacheEntry {
@@ -434,6 +458,30 @@ pub(super) struct ICacheEntry {
     // de 16 pra 12 bytes (cache inteiro 64 -> 48 KiB, cabe melhor no
     // L1/L2 do Cortex-A35 com 64-78 mil buscas Thumb/quadro).
 }
+
+/// Classes Thumb por bits 15-8: 0 shift/add-sub, 1 imediato8,
+/// 2 ALU reg, 3 hi-reg/BX, 4 LDR literal, 5 load/store reg,
+/// 6 load/store imediato, 7 halfword imediato, 8 SP relativo,
+/// 9 ADD PC/SP, 10 misc (ADD SP/PUSH/POP), 11 LDM/STM,
+/// 12 branch condicional/SWI, 13 B, 14 indefinido, 15 BL.
+pub(super) const THUMB_LUT: [u8; 256] = [
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+    1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+    2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 4, 4, 4, 4,
+    5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5,
+    6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6,
+    6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6,
+    7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7,
+    8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8,
+    9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9,
+    10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10,
+    11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11,
+    12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12,
+    13, 13, 13, 13, 13, 13, 13, 13, 14, 14, 14, 14, 14, 14, 14, 14,
+    15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15,
+];
 
 pub(super) const ICACHE_SIZE: usize = 4096;
 pub(super) const ICACHE_EMPTY: ICacheEntry = ICacheEntry { tag: u32::MAX, op: 0, gen: 0 };
@@ -465,11 +513,12 @@ impl Bus {
         let rom_fingerprint = crate::fingerprint(&rom);
         let save_kind = detect_save_kind(&rom);
         let eeprom_fixo_8k = eeprom_fixo_8k(&rom);
-        let eeprom_janela_total = eeprom_fixo_8k
-            || rom.len() <= 0x0100_0000
-            || rom[0x0100_0000..]
-                .iter()
-                .all(|&b| b == rom[0x0100_0000] && matches!(b, 0x00 | 0xFF));
+        // Janela em todo 0x0D pra qualquer EEPROM: tradução
+        // expandida além de 16 MiB fazia a janela sumir do
+        // 0x0D000000 que a biblioteca do jogo usa (Minish/Zelda
+        // não criavam save). Jogo genuíno de 32 MiB usa o topo
+        // 0x0DFFFF00, que continua dentro da janela.
+        let eeprom_janela_total = save_kind == SaveKind::Eeprom;
         let save_size = match save_kind {
             SaveKind::Sram => 0x8000,
             SaveKind::Flash64 => 0x1_0000,
@@ -529,7 +578,9 @@ impl Bus {
             obj_has_window: false,
             obj_lines: (0..160).map(|_| Vec::new()).collect(),
             obj_mosaic_idx: Vec::new(),
+            read_pages: [READ_PAGE_SLOW; 16],
         };
+        bus.refresh_read_pages();
         bus.rtc = Rtc::new(&bus.rom);
         bus.init_hle_bios();
         bus.reset_io();
@@ -877,9 +928,38 @@ impl Bus {
         first
     }
 
+    pub(super) fn refresh_read_pages(&mut self) {
+        let direct = |ptr: *const u8, mask: u32, cost: u8, cost32: u8| ReadPage {
+            ptr: ptr as usize, mask, cost, cost32, kind: 1,
+        };
+        let mut pages = [READ_PAGE_SLOW; 16];
+        pages[0x02] = direct(self.ewram.as_ptr(), 0x3_FFFF, 3, 6);
+        pages[0x03] = direct(self.iwram.as_ptr(), 0x7FFF, 1, 1);
+        pages[0x05] = direct(self.palette.as_ptr(), 0x3FF, 1, 2);
+        pages[0x06] = ReadPage {
+            ptr: self.vram.as_ptr() as usize, mask: 0x1_FFFF,
+            cost: 1, cost32: 2, kind: 2,
+        };
+        pages[0x07] = direct(self.oam.as_ptr(), 0x3FF, 1, 2);
+        for r in 0x08..=0x0C {
+            pages[r] = ReadPage {
+                ptr: self.rom.as_ptr() as usize, mask: 0x01FF_FFFF,
+                cost: 0, cost32: 0, kind: 3,
+            };
+        }
+        self.read_pages = pages;
+    }
+
     #[inline]
     fn decode_kind(op: u32, thumb: bool) -> u8 {
-        if thumb { (op >> 12) as u8 } else { (((op >> 28) << 3) | ((op >> 25) & 7)) as u8 }
+        if thumb {
+            // LUT de 256 classes (0.19.6): bits 15-8 decidem a
+            // classe fina (ALU/hi-reg/LDR literal/push-pop/BL...)
+            // sem os guards aninhados do match por nibble.
+            THUMB_LUT[(op >> 8) as usize & 0xFF]
+        } else {
+            (((op >> 28) << 3) | ((op >> 25) & 7)) as u8
+        }
     }
 
     fn store_code(&mut self, tag: u32, op: u32, gen: u32) -> (u32, u8) {
@@ -897,7 +977,7 @@ impl Bus {
             return (op as u16, kind);
         }
         let op = self.read16_inner(addr);
-        (op, (op >> 12) as u8)
+        (op, THUMB_LUT[(op >> 8) as usize])
     }
 
     /// Busca ARM: (opcode, cond<<3 | grupo pré-decodificado).
@@ -929,21 +1009,26 @@ impl Bus {
 
     #[inline(always)]
     pub fn read8(&mut self, addr: u32) -> u8 {
-        // Caminho quente fundido (0.15.0): um match só.
-        match addr >> 24 {
-            0x02 => { self.account(addr, 3, false); self.ewram[(addr as usize) & 0x3_FFFF] }
-            0x03 => { self.account(addr, 1, false); self.iwram[(addr as usize) & 0x7FFF] }
-            0x05 => { self.account(addr, 1, false); self.palette[(addr as usize) & 0x3FF] }
-            0x06 => { self.account(addr, 1, false); self.vram[vram_offset(addr)] }
-            0x07 => { self.account(addr, 1, false); self.oam[(addr as usize) & 0x3FF] }
-            0x08..=0x0C if !(0x0800_00C4..=0x0800_00C9).contains(&addr) => {
-                let cost = self.rom_cost(addr, 1);
-                self.account(addr, cost, true);
-                let off = (addr as usize) & 0x01FF_FFFF;
-                self.rom.get(off).copied().unwrap_or(0xFF)
+        // Page table (0.19.6): região -> ponteiro+máscara+custo.
+        if addr >> 24 < 16 {
+            let page = self.read_pages[(addr >> 24) as usize];
+            if page.kind == 1 {
+                    self.account(addr, page.cost as u32, false);
+                    return unsafe { *((page.ptr + (addr & page.mask) as usize) as *const u8) };
+            } else if page.kind == 2 {
+                    self.account(addr, 1, false);
+                    return unsafe { *((page.ptr + vram_offset(addr)) as *const u8) };
+            } else if page.kind == 3 && !(0x0800_00C4..=0x0800_00C9).contains(&addr) {
+                    let cost = self.rom_cost(addr, 1);
+                    self.account(addr, cost, true);
+                    let off = (addr & page.mask) as usize;
+                    return if off < self.rom.len() {
+                        unsafe { *((page.ptr + off) as *const u8) }
+                    } else { 0xFF };
             }
-            _ => { self.charge(addr, 1); self.read8_inner(addr) }
         }
+        self.charge(addr, 1);
+        self.read8_inner(addr)
     }
 
     pub(super) fn read8_inner(&mut self, addr: u32) -> u8 {
@@ -982,20 +1067,27 @@ impl Bus {
     #[inline(always)]
     pub fn read16(&mut self, addr: u32) -> u16 {
         let addr = addr & !1;
-        match addr >> 24 {
-            0x02 => { self.account(addr, 3, false); read_u16_at(&*self.ewram, (addr as usize) & 0x3_FFFE) }
-            0x03 => { self.account(addr, 1, false); read_u16_at(&*self.iwram, (addr as usize) & 0x7FFE) }
-            0x05 => { self.account(addr, 1, false); read_u16_at(&*self.palette, (addr as usize) & 0x3FE) }
-            0x06 => { self.account(addr, 1, false); read_u16_at(&*self.vram, vram_offset(addr) & !1) }
-            0x07 => { self.account(addr, 1, false); read_u16_at(&*self.oam, (addr as usize) & 0x3FE) }
-            0x08..=0x0C if !(0x0800_00C4..=0x0800_00C8).contains(&addr) => {
-                let cost = self.rom_cost(addr, 2);
-                self.account(addr, cost, true);
-                let o = (addr as usize) & 0x01FF_FFFE;
-                if o + 2 <= self.rom.len() { read_u16_at(&self.rom, o) } else { 0xFFFF }
+        if addr >> 24 < 16 {
+            let page = self.read_pages[(addr >> 24) as usize];
+            if page.kind == 1 {
+                    self.account(addr, page.cost as u32, false);
+                    let p = (page.ptr + (addr & page.mask & !1) as usize) as *const u16;
+                    return unsafe { p.read_unaligned() }.to_le();
+            } else if page.kind == 2 {
+                    self.account(addr, 1, false);
+                    let p = (page.ptr + (vram_offset(addr) & !1)) as *const u16;
+                    return unsafe { p.read_unaligned() }.to_le();
+            } else if page.kind == 3 && !(0x0800_00C4..=0x0800_00C8).contains(&addr) {
+                    let cost = self.rom_cost(addr, 2);
+                    self.account(addr, cost, true);
+                    let off = (addr & page.mask & !1) as usize;
+                    return if off + 2 <= self.rom.len() {
+                        unsafe { ((page.ptr + off) as *const u16).read_unaligned() }.to_le()
+                    } else { 0xFFFF };
             }
-            _ => { self.charge(addr, 2); self.read16_inner(addr) }
         }
+        self.charge(addr, 2);
+        self.read16_inner(addr)
     }
 
     pub(super) fn read16_inner(&mut self, addr: u32) -> u16 {
@@ -1037,20 +1129,27 @@ impl Bus {
     #[inline(always)]
     pub fn read32(&mut self, addr: u32) -> u32 {
         let addr = addr & !3;
-        match addr >> 24 {
-            0x02 => { self.account(addr, 6, false); read_u32_at(&*self.ewram, (addr as usize) & 0x3_FFFC) }
-            0x03 => { self.account(addr, 1, false); read_u32_at(&*self.iwram, (addr as usize) & 0x7FFC) }
-            0x05 => { self.account(addr, 2, false); read_u32_at(&*self.palette, (addr as usize) & 0x3FC) }
-            0x06 => { self.account(addr, 2, false); read_u32_at(&*self.vram, vram_offset(addr) & !3) }
-            0x07 => { self.account(addr, 2, false); read_u32_at(&*self.oam, (addr as usize) & 0x3FC) }
-            0x08..=0x0C if addr != 0x0800_00C4 => {
-                let cost = self.rom_cost(addr, 4);
-                self.account(addr, cost, true);
-                let o = (addr as usize) & 0x01FF_FFFC;
-                if o + 4 <= self.rom.len() { read_u32_at(&self.rom, o) } else { 0xFFFF_FFFF }
+        if addr >> 24 < 16 {
+            let page = self.read_pages[(addr >> 24) as usize];
+            if page.kind == 1 {
+                    self.account(addr, page.cost32 as u32, false);
+                    let p = (page.ptr + (addr & page.mask & !3) as usize) as *const u32;
+                    return unsafe { p.read_unaligned() }.to_le();
+            } else if page.kind == 2 {
+                    self.account(addr, 2, false);
+                    let p = (page.ptr + (vram_offset(addr) & !3)) as *const u32;
+                    return unsafe { p.read_unaligned() }.to_le();
+            } else if page.kind == 3 && addr != 0x0800_00C4 {
+                    let cost = self.rom_cost(addr, 4);
+                    self.account(addr, cost, true);
+                    let off = (addr & page.mask & !3) as usize;
+                    return if off + 4 <= self.rom.len() {
+                        unsafe { ((page.ptr + off) as *const u32).read_unaligned() }.to_le()
+                    } else { 0xFFFF_FFFF };
             }
-            _ => { self.charge(addr, 4); self.read32_inner(addr) }
         }
+        self.charge(addr, 4);
+        self.read32_inner(addr)
     }
 
     pub(super) fn read32_inner(&mut self, addr: u32) -> u32 {

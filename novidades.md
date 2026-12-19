@@ -1,5 +1,13 @@
 # Novidades do Capixaba Emu
 
+## 0.19.6 — 2026-12-19
+
+- Corrigido o save dos Zelda (Minish Cap e A Link to the Past): EEPROM de 8 KiB reconhecida pelo código do cartucho e pela assinatura do DMA mesmo sem a string na ROM traduzida, janela EEPROM em todo o endereço do jogo, arquivo .sav criado já no primeiro save periódico e pasta reserva automática se a pasta da ROM estiver somente-leitura no R36S, com aviso na tela.
+- Áudio sem chiado de aliasing: filtro passa-baixa na saída igual ao do hardware, reduzindo o chiado do DirectSound (Metroid Fusion) sem baixar o volume.
+- Desempenho: leitura de dados por tabela de páginas e decodificação Thumb por tabela de classes — acesso misto a memória bem mais barato nos jogos lentos, sem mudar ciclos nem imagem.
+- Correções do teste da 0.19.5: sombra semitransparente não pinta sobre o personagem (Harry Potter), save periódico recolhido sem travar nem reverter a bateria, opções do menu salvando com destino reserva, controles touch só no Android ou com --touch, e áudio tocando também em 2x/4x.
+- README público limpo, sem instruções internas de desenvolvimento.
+
 ## 0.19.5 — 2026-12-19
 
 - Desempenho nos jogos lentos: busca de instruções Thumb em ROM e acessos à memória interna mais baratos, sem mudar ciclos nem imagem.

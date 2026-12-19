@@ -242,7 +242,7 @@ impl Bus {
             d.internal_count = word!(65536);
         }
         for q in &mut self.fifo {
-            let n = r.u32()? as usize;
+            let n = word!(32) as usize; // FIFO de hardware: 32 bytes
             q.extend(r.take(n)?.iter().map(|&x| x as i8));
         }
         let n = word!(81) as usize;

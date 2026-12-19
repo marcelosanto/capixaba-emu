@@ -559,9 +559,11 @@ pub(super) fn run_game(mut app: App, sdl: &mut Sdl, opts: &PlayOptions) -> Resul
     let mut parts = [0.0f64; 11];
     let mut playing = 0u32;
     let mut filter_cache: Option<(i32, i32, u8, u8)> = None;
+    let mut audio_speed_scratch: Vec<i16> = Vec::new();
     let session_start = Instant::now();
 
     while !app.quit && !app.open_browser {
+        app.poll_save_thread();
         let (lw, lh) = sdl.sync_logical();
         app.set_touch_layout(lw, lh);
         let before = (app.menu_open, app.effective_speed(), app.settings.speed, app.settings.sound_on, app.settings.frameskip, app.settings.audio_latency_ms);
@@ -757,18 +759,13 @@ pub(super) fn run_game(mut app: App, sdl: &mut Sdl, opts: &PlayOptions) -> Resul
             sdl.mono = app.settings.mono;
             sdl.audio_latency_ms = app.settings.audio_latency_ms;
             let audio = app.sys.take_audio();
-            // Em fast-forward/velocidade alta, descarta (sem pitch maluco);
-            // na câmera lenta estica duplicando cada par estéreo.
-            if app.settings.sound_on && eff_speed <= 1 {
-                let stretched: Vec<i16> = if eff_speed == 0 {
-                    audio.chunks_exact(2)
-                        .flat_map(|pair| [pair[0], pair[1], pair[0], pair[1]])
-                        .collect()
-                } else {
-                    Vec::new()
-                };
-                let samples: &[i16] = if eff_speed == 0 { &stretched } else { &audio };
-                let (fila_ms, underrun) = sdl.queue_audio(samples);
+            // Toda velocidade toca: 0,5× estica, 2×/4× comprime
+            // proporcional (pitch sobe junto, como fast-forward
+            // clássico) — a fila recebe um quadro de apresentação
+            // por vez, sem crescer nem limpar repetido.
+            if app.settings.sound_on {
+                audio_por_velocidade(&audio, eff_speed, &mut audio_speed_scratch);
+                let (fila_ms, underrun) = sdl.queue_audio(&audio_speed_scratch);
                 perf_audio_ms = fila_ms;
                 if underrun && app.frames > 60 {
                     perf_underruns += 1;

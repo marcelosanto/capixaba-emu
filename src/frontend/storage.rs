@@ -32,12 +32,29 @@ pub(super) fn write_atomic(path: &Path, data: &[u8]) -> io::Result<()> {
     let mut name = path.as_os_str().to_owned();
     name.push(format!(".{}.tmp", std::process::id()));
     let tmp = PathBuf::from(name);
-    let mut file = OpenOptions::new().write(true).create_new(true).open(&tmp)?;
+    // Temporário velho do mesmo pid (queda de energia/sessão
+    // anterior) não pode bloquear a gravação pra sempre.
+    let mut file = match OpenOptions::new().write(true).create_new(true).open(&tmp) {
+        Ok(f) => f,
+        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
+            fs::remove_file(&tmp)?;
+            OpenOptions::new().write(true).create_new(true).open(&tmp)?
+        }
+        Err(e) => return Err(e),
+    };
     let result = (|| {
         file.write_all(data)?;
         file.sync_all()?;
         drop(file);
-        rename_replace(&tmp, path)
+        rename_replace(&tmp, path)?;
+        // Sincroniza o diretório pra rename sobreviver a queda de
+        // energia (exFAT do R36S); onde não der, é best-effort.
+        if let Some(dir) = path.parent() {
+            if let Ok(dir) = fs::File::open(dir) {
+                let _ = dir.sync_all();
+            }
+        }
+        Ok(())
     })();
     if result.is_err() {
         let _ = fs::remove_file(&tmp);
@@ -254,11 +271,76 @@ fn usable_save_bytes(sys: &dyn System, bytes: &[u8]) -> Option<Vec<u8>> {
     None
 }
 
+/// Pasta reserva de saves: CAPIXABA_SAVE_DIR, senão
+/// $HOME/.local/share/capixaba-emu/saves (no R36S o HOME é
+/// gravável mesmo se /roms exFAT montar somente-leitura).
+fn fallback_save_dir() -> PathBuf {
+    if let Some(dir) = std::env::var_os("CAPIXABA_SAVE_DIR") {
+        return PathBuf::from(dir);
+    }
+    if let Some(home) = std::env::var_os("HOME") {
+        return PathBuf::from(home).join(".local/share/capixaba-emu/saves");
+    }
+    PathBuf::from("capixaba-emu-saves")
+}
+
+fn dir_writable(dir: &Path) -> bool {
+    let probe = dir.join(format!(".capixaba-probe-{}", std::process::id()));
+    match OpenOptions::new().write(true).create_new(true).open(&probe) {
+        Ok(f) => {
+            drop(f);
+            let _ = fs::remove_file(&probe);
+            true
+        }
+        Err(_) => false,
+    }
+}
+
+/// Escolhe onde o .sav vive (0.19.6, save Zelda no R36S):
+/// ao lado da ROM por padrão; se já existe save na reserva
+/// (sessão anterior caiu pra lá) continua lá; se a pasta da
+/// ROM não aceita escrita (exFAT somente-leitura/permissão),
+/// usa a reserva em vez de falhar calado. Devolve (caminho,
+/// usou_reserva). Nunca move nem apaga save existente.
+pub(super) fn choose_save_path(rom: &Path, fallback_dir: &Path) -> (PathBuf, bool) {
+    let primary = rom.with_extension("sav");
+    if primary.exists() {
+        return (primary, false);
+    }
+    let name = primary.file_name().map(|n| n.to_owned())
+        .unwrap_or_else(|| "jogo.sav".into());
+    let fallback = fallback_dir.join(name);
+    if fallback.exists() {
+        return (fallback, true);
+    }
+    let parent = primary.parent().map(|p| p.to_path_buf())
+        .unwrap_or_else(|| PathBuf::from("."));
+    if dir_writable(&parent) {
+        (primary, false)
+    } else if fs::create_dir_all(fallback_dir).is_ok() && dir_writable(fallback_dir) {
+        (fallback, true)
+    } else {
+        (primary, false) // erro aparece no flush, com caminho
+    }
+}
+
 impl Battery {
     pub(super) fn open(rom: &Path, sys: &mut dyn System) -> io::Result<(Self, &'static str)> {
-        let path = rom.with_extension("sav");
+        Self::open_with_fallback(rom, sys, &fallback_save_dir())
+    }
+
+    pub(super) fn open_with_fallback(
+        rom: &Path,
+        sys: &mut dyn System,
+        fallback_dir: &Path,
+    ) -> io::Result<(Self, &'static str)> {
+        let (path, used_fallback) = choose_save_path(rom, fallback_dir);
         let mut disk = read_optional(&path)?;
-        let mut notice = "";
+        let mut notice = if used_fallback {
+            "Pasta da ROM sem escrita — save na pasta reserva"
+        } else {
+            ""
+        };
         let mut blocked = false;
         // Task 72 (parcial): sem .sav, importa o .srm do RetroArch
         // com proteção (nunca sobrescreve, nunca toca no original).
@@ -305,9 +387,10 @@ impl Battery {
 
     fn commit_checked(&mut self, bytes: &[u8], old_ok: Option<bool>) -> io::Result<()> {
         if self.blocked || read_optional(&self.path)? != self.disk {
-            return Err(io::Error::other(
-                "save protegido ou alterado fora da sessão",
-            ));
+            return Err(io::Error::other(format!(
+                "save protegido ou alterado fora da sessão: {}",
+                self.path.display()
+            )));
         }
         if let Some(old) = &self.disk {
             let ext = if old_ok.unwrap_or(false) {
@@ -344,7 +427,12 @@ impl Battery {
     /// travar o loop no sync_all do cartão SD). Mesma atomicidade e
     /// backup do caminho síncrono.
     pub(super) fn flush_bytes(&mut self, data: &[u8], old_ok: Option<bool>) -> io::Result<()> {
-        if data.is_empty() || data == self.baseline {
+        // Sem .sav ainda, cria o arquivo mesmo se o jogo ainda
+        // não escreveu (periódico de ~10 s): sair pelo botão do
+        // aparelho/queda de energia não deixa o jogo "sem save"
+        // e o arquivo passa a existir ao lado da ROM. Com .sav
+        // existente e sem mudança, não toca em nada.
+        if data.is_empty() || (data == self.baseline && self.disk.is_some()) {
             return Ok(());
         }
         self.commit_checked(data, old_ok)

@@ -263,6 +263,51 @@ fn ajuste_de_deriva_de_audio() {
 }
 
 #[test]
+fn audio_toca_em_toda_velocidade_sem_crescer_fila() {
+    // Um quadro emulado ~738 pares (44,1 kHz / 59,73 Hz).
+    let quadro: Vec<i16> = (0..738 * 2).map(|i| (i % 2000) as i16 - 1000).collect();
+    let mut out = Vec::new();
+    // 0,5×: duplica cada par (um quadro a cada 2 apresentações).
+    audio_por_velocidade(&quadro, 0, &mut out);
+    assert_eq!(out.len(), quadro.len() * 2);
+    assert_eq!(&out[..4], &[quadro[0], quadro[1], quadro[0], quadro[1]]);
+    // 1× intacto; 2×/4× comprime proporcional (não mudo).
+    audio_por_velocidade(&quadro, 1, &mut out);
+    assert_eq!(out, quadro);
+    for (vel, esperado) in [(2u32, 738usize), (4, 738)] {
+        let gerado: Vec<i16> = quadro.iter().cycle().take(quadro.len() * vel as usize).copied().collect();
+        audio_por_velocidade(&gerado, vel, &mut out);
+        assert_eq!(out.len(), esperado * 2, "{vel}×: um quadro de apresentação");
+        assert!(out.iter().any(|&s| s != 0), "{vel}× não pode sair mudo");
+    }
+    // Média do bloco (passa-baixa), resto parcial incluído.
+    audio_por_velocidade(&[100, -100, 300, -300, 50, 50], 2, &mut out);
+    assert_eq!(out, vec![200, -200, 50, 50]);
+    // Fila simulada: consumo de 738 pares/apresentação, 600
+    // apresentações por velocidade — estável, sem limpar.
+    for vel in [0u32, 1, 2, 4] {
+        let mut fila = 0i64;
+        let mut maior = 0i64;
+        for apresentacao in 0..600 {
+            let passos = match vel {
+                0 => u32::from(apresentacao % 2 == 0),
+                n => n,
+            };
+            if passos > 0 {
+                let gerado: Vec<i16> = quadro.iter().cycle()
+                    .take(quadro.len() * passos as usize).copied().collect();
+                audio_por_velocidade(&gerado, vel, &mut out);
+                fila += (out.len() / 2) as i64;
+            }
+            fila -= 738;
+            maior = maior.max(fila);
+            assert!(fila >= -738, "{vel}×: fila não pode esvaziar além de um quadro");
+        }
+        assert!(maior <= 738, "{vel}×: fila cresceu até {maior} pares");
+    }
+}
+
+#[test]
 fn controle_removido_zera_input() {
     let f = Fixture::new();
     let mut app = f.app(Kind::Gba);
@@ -1447,6 +1492,7 @@ fn skin_perfis_por_sistema_persistem_e_legado() {
 fn skin_editar_arrastar_grava_e_menu_tema() {
     let f = Fixture::new();
     let mut app = f.app(Kind::Gba);
+    app.touch_allowed = true; // como no Android/--touch
     app.set_touch_layout(1067, 480);
     // Menu Controles: tema cicla e persiste por jogo.
     app.menu_open = true;
@@ -1625,4 +1671,153 @@ fn sav_preenchido_128kib_eeprom_carrega_prefixo_sem_bloquear() {
     assert!(app.save_battery());
     assert_eq!(fs::read(&sav).unwrap(), vec![9u8; 8192]);
     assert_eq!(fs::read(f.0.with_extension("sav.invalid")).unwrap(), padded);
+}
+
+#[test]
+fn save_periodico_recolhe_sem_bloquear_e_rewind_preserva_bateria() {
+    // Feedback 0.19.5 (Metroid trava após um tempo): o save
+    // periódico nunca era recolhido — Battery presa na thread,
+    // saves seguintes pulados e rewind revertendo a bateria.
+    let f = Fixture::new();
+    let mut app = f.app(Kind::Gba);
+    let n = app.sys.save_ram().len();
+    app.sys.load_save_ram(&vec![7; n]);
+    app.save_battery_periodic();
+    assert!(app.battery.is_none(), "thread dona da Battery");
+    // Rewind com save em andamento preserva a bateria atual.
+    app.rewind_clear();
+    app.rewind_push();
+    app.sys.load_save_ram(&vec![9; n]);
+    assert!(app.rewind_pop());
+    assert_eq!(app.sys.save_ram(), vec![9; n].as_slice());
+    // Poll não-bloqueante recolhe quando a thread termina.
+    for _ in 0..1000 {
+        app.poll_save_thread();
+        if app.battery.is_some() { break; }
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+    assert!(app.battery.is_some(), "poll recolheu a Battery");
+    assert_eq!(fs::read(f.0.with_extension("sav")).unwrap(), vec![7; n]);
+    // Próxima rodada periódica volta a gravar (não fica pulando).
+    app.sys.load_save_ram(&vec![8; n]);
+    app.save_battery_periodic();
+    assert!(app.collect_save_thread());
+    assert_eq!(fs::read(f.0.with_extension("sav")).unwrap(), vec![8; n]);
+}
+
+#[test]
+fn save_cria_arquivo_mesmo_sem_escrita_do_jogo() {
+    // Zelda/Minish "não criam save": sem .sav ao lado da ROM, o
+    // flush (periódico/saída) cria o arquivo mesmo se o jogo
+    // ainda não escreveu; com arquivo existente e sem mudança,
+    // não regrava nem apaga nada.
+    let f = Fixture::new();
+    let mut app = f.app(Kind::Gba);
+    let sav = f.0.with_extension("sav");
+    assert!(!sav.exists());
+    assert!(app.save_battery());
+    let criado = fs::read(&sav).unwrap();
+    assert_eq!(criado, app.sys.save_ram());
+    assert!(app.save_battery());
+    assert_eq!(fs::read(&sav).unwrap(), criado);
+}
+
+#[test]
+fn save_cai_pra_pasta_reserva_se_pasta_da_rom_sem_escrita() {
+    // R36S: /roms exFAT somente-leitura/permissão — save não
+    // pode falhar calado. Simulação: pai da ROM é um arquivo
+    // comum (probe de escrita falha mesmo como root).
+    let f = Fixture::new();
+    let dir = f.0.parent().unwrap().to_path_buf();
+    let blocker = dir.join("bloqueio");
+    fs::write(&blocker, b"x").unwrap();
+    let rom = blocker.join("zelda.gba.7z");
+    let fallback = dir.join("reserva");
+    let (path, used) = storage::choose_save_path(&rom, &fallback);
+    assert!(used);
+    assert_eq!(path, fallback.join("zelda.gba.sav"));
+    // Battery grava na reserva e avisa; existente lá é reusado.
+    let mut sys = crate::make_system(vec![0; 0x8000], Kind::Gba);
+    let (mut battery, notice) =
+        storage::Battery::open_with_fallback(&rom, sys.as_mut(), &fallback).unwrap();
+    assert!(notice.contains("reserva"), "{notice}");
+    battery.flush(sys.as_ref()).unwrap();
+    assert!(fallback.join("zelda.gba.sav").exists());
+    let (path2, used2) = storage::choose_save_path(&rom, &fallback);
+    assert!(used2 && path2 == path);
+}
+
+#[test]
+fn touch_so_no_android_ou_com_flag_e_menu_sem_linhas_touch() {
+    // Feedback 19/12: controles Android aparecendo no Linux.
+    // Sem --touch, clique/dedo não liga overlay nem alimenta o
+    // jogo, e a aba Controles não mostra as linhas touch.
+    let f = Fixture::new();
+    let mut app = f.app(Kind::Gba);
+    assert!(!app.touch_allowed && !app.touch_visible);
+    assert_eq!(app.menu_rows(TAB_CONTROLES), 7);
+    for row in 0..app.menu_rows(TAB_CONTROLES) {
+        assert!(
+            !app.menu_row(TAB_CONTROLES, row).0.contains("touch"),
+            "linha {row}: {}",
+            app.menu_row(TAB_CONTROLES, row).0
+        );
+    }
+    // Última linha visível é a informação de atalhos (lógica 11).
+    assert!(app.menu_row(TAB_CONTROLES, 6).0.contains("Select+R1"));
+    let a = *app.touch_zones.iter().find(|z| z.button == TouchButton::A).unwrap();
+    app.touch_event(1, a.x + a.w / 2, a.y + a.h / 2, true, true, &Canvas::new());
+    assert!(!app.touch_visible && !app.touch.a && app.touch_fingers.is_empty());
+    app.enter_touch_edit();
+    assert!(!app.touch_edit && !app.touch_visible);
+    // Com --touch (ou Android), tudo volta.
+    let opts = PlayOptions { touch: true, ..f.opts() };
+    let rom = vec![0u8; 0x8000];
+    let app = App::new(rom.into(), Kind::Gba, f.0.clone(), &opts).unwrap();
+    assert!(app.touch_allowed && app.touch_visible);
+    assert_eq!(app.menu_rows(TAB_CONTROLES), 12);
+    assert_eq!(app.menu_row(TAB_CONTROLES, 6).0, "Skin touch");
+}
+
+#[test]
+fn opcoes_do_menu_persistem_com_confirm_e_fallback_de_destino() {
+    // Feedback 19/12: opções do menu não salvavam. Confirm (A)
+    // nas linhas ajustáveis de Controles caía num ramo vazio;
+    // e destino sem escrita perdia o ajuste sem fallback.
+    let f = Fixture::new();
+    let mut app = f.app(Kind::Gba);
+    app.menu_open = true;
+    app.tab = TAB_CONTROLES;
+    app.selected[TAB_CONTROLES] = 5; // Intervalo do rewind
+    app.menu_confirm(&Canvas::new());
+    assert_eq!(app.settings.rewind_interval, 60);
+    assert!(fs::read_to_string(config::per_game_path(&f.0))
+        .unwrap()
+        .contains("rewind_intervalo=60"));
+    assert_eq!(f.app(Kind::Gba).settings.rewind_interval, 60);
+
+    // Por jogo sem escrita (caminho ocupado por diretório):
+    // grava no global em vez de perder.
+    fs::remove_file(config::per_game_path(&f.0)).unwrap();
+    fs::create_dir(config::per_game_path(&f.0)).unwrap();
+    app.tab = TAB_VIDEO;
+    app.selected[TAB_VIDEO] = 3; // Filtro LCD
+    app.menu_adjust(1);
+    let global = f.0.parent().unwrap().join("capixaba-emu.cfg");
+    assert!(fs::read_to_string(&global).unwrap().contains("filtro_lcd=10"));
+    fs::remove_dir(config::per_game_path(&f.0)).unwrap();
+    assert_eq!(f.app(Kind::Gba).settings.lcd_grid, 10);
+
+    // Global também sem escrita: cai pro reserva (XDG/HOME),
+    // que passa a ser lido na abertura.
+    let reserva = f.0.parent().unwrap().join("reserva").join("config.cfg");
+    app.scope = Scope::Global;
+    fs::write(f.0.parent().unwrap().join("bloqueio"), b"x").unwrap();
+    app.global_cfg = f.0.parent().unwrap().join("bloqueio").join("cfg");
+    app.fallback_cfg = reserva.clone();
+    app.menu_adjust(1);
+    assert_eq!(app.settings.lcd_grid, 20);
+    assert!(fs::read_to_string(&reserva).unwrap().contains("filtro_lcd=20"));
+    let loaded = config::load(&f.0, &app.global_cfg, &reserva);
+    assert_eq!(loaded.lcd_grid, 20);
 }

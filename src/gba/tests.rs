@@ -225,6 +225,7 @@ fn ldm_pc_com_s_restaura_thumb_sem_perder_bit1() {
     let mut rom = gba.bus.rom.to_vec();
     rom[off..off + 4].copy_from_slice(&0xE8FD_8000u32.to_le_bytes());
     gba.bus.rom = rom.into();
+    gba.bus.refresh_read_pages();
     gba.cpu.step(&mut gba.bus);
     assert!(gba.cpu.thumb(), "voltou pra Thumb");
     assert_eq!(gba.cpu.regs[15], 0x0800_0002, "bit 1 do PC preservado");
@@ -316,10 +317,31 @@ fn psg_wave_volume_banco_e_dac() {
     g.bus.write16(0x0400_0072, 0x0000);
     out.clear();
     g.bus.sound.tick(280_896, &g.bus.io, &mut out);
-    assert!(out.iter().all(|&s| s == 0), "volume 0 silencia a wave");
+    // volume 0 silencia (após a cauda de <1 ms do passa-baixa)
+    assert!(out[32..].iter().all(|&s| s == 0), "volume 0 silencia a wave");
     // DAC off desliga o canal
     g.bus.write16(0x0400_0070, 0x0000);
     assert!(!g.bus.sound.ch3_enabled);
+}
+
+#[test]
+fn lowpass_saida_reduz_aliasing_sem_matar_dc() {
+    // Metroid chiando também no Linux a 59,7 fps: DirectSound
+    // segurado sem filtro gera imagens de aliasing. Sintético:
+    // DC converge pro nível cheio; alternância na taxa de saída
+    // (pior imagem) sai bem atenuada; degrau não oscila.
+    let mut g = Gba::new(rom_with(&[0xEAFF_FFFE]));
+    let mut last = 0;
+    for _ in 0..200 { last = g.bus.sound.lowpass(16384, -16384).0; }
+    assert!((last - 16384).abs() < 64, "DC intacto: {last}");
+    g.bus.sound.lp = [0; 2];
+    let mut peak = 0i32;
+    for i in 0..2000 {
+        let x = if i % 2 == 0 { 16384 } else { -16384 };
+        let y = g.bus.sound.lowpass(x, x).0 as i32;
+        if i > 100 { peak = peak.max(y.abs()); }
+    }
+    assert!(peak < 8192, "imagem atenuada >50%: pico {peak}");
 }
 
 #[test]
@@ -653,14 +675,14 @@ fn eeprom_does_not_shadow_rom_or_truncate_legacy_data() {
     b.save[777] = 33;
     eeprom_transfer(&mut b, &[1, 1, 0, 0, 0, 0, 0, 0, 0]);
     assert_eq!(b.save[777], 33);
-    // ROM >16 MiB com dado real além: janela só no topo. (Só
-    // preenchimento uniforme além de 16 MiB mantém a janela total —
-    // ver eeprom_rom_preenchida_alem_de_16mib_mantem_janela.)
+    // ROM >16 MiB com dado real além (tradução expandida): janela
+    // em todo 0x0D mesmo assim (0.19.6) — a biblioteca do jogo usa
+    // 0x0D000000 e o topo 0x0DFFFF00 continua valendo.
     let mut big = vec![0xFFu8; 0x100_0001];
     big[..11].copy_from_slice(b"EEPROM_V122");
     big[0x100_0000] = 0x42;
     let b = Bus::new(big.into());
-    assert!(!b.is_eeprom_addr(0x0d000000));
+    assert!(b.is_eeprom_addr(0x0d000000));
     assert!(b.is_eeprom_addr(0x0dffff00));
 }
 
@@ -1168,6 +1190,32 @@ fn minish_cap_rom_expandida_eeprom_8k_na_janela_original() {
 }
 
 #[test]
+fn zelda_alttp_sem_string_eeprom_e_autodeteccao_dma() {
+    // A Link to the Past BR: código AZL, EEPROM 8 KiB, tradução
+    // sem a string EEPROM_V e ROM expandida — override por código.
+    let mut rom = vec![0xFFu8; 0x200_0000];
+    rom[0xAC..0xB0].copy_from_slice(b"AZLP");
+    rom[0x100_0000] = 0x42;
+    let g = Gba::new(rom);
+    assert_eq!(g.bus.save_kind, SaveKind::Eeprom);
+    assert_eq!(g.save_ram().len(), 8192);
+    assert!(g.bus.is_eeprom_addr(0x0D00_0000));
+    // Sem código conhecido nem string: DMA3 com assinatura EEPROM
+    // promove SRAM->EEPROM e a escrita entra no save.
+    let mut g = Gba::new(vec![0xFFu8; 0x8000]);
+    assert_eq!(g.bus.save_kind, SaveKind::Sram);
+    let block = 100usize;
+    let mut bits = vec![1, 0];
+    bits.extend((0..14).rev().map(|i| ((block >> i) & 1) as u8));
+    bits.extend((0..64).rev().map(|i| ((0x5A4C_4441_414C_5450u64 >> i) & 1) as u8));
+    bits.push(0);
+    eeprom_transfer(&mut g.bus, &bits);
+    assert_eq!(g.bus.save_kind, SaveKind::Eeprom);
+    assert_eq!(g.save_ram().len(), 8192);
+    assert_eq!(&g.save_ram()[block * 8..block * 8 + 8], b"ZLDAALTP".as_slice());
+}
+
+#[test]
 fn eeprom_rom_preenchida_alem_de_16mib_mantem_janela() {
     // Dump preenchido com 0xFF além de 16 MiB não é ROM de 32 MiB:
     // a janela EEPROM continua em todo 0x0D.
@@ -1175,11 +1223,67 @@ fn eeprom_rom_preenchida_alem_de_16mib_mantem_janela() {
     rom[0x1000..0x1000 + 11].copy_from_slice(b"EEPROM_V122");
     let b = Bus::new(rom.into());
     assert!(b.is_eeprom_addr(0x0D00_0000));
-    // Com dado real além de 16 MiB e sem override, só o topo.
+    // Com dado real além de 16 MiB (tradução expandida) idem.
     let mut rom = vec![0xFFu8; 0x200_0000];
     rom[0x1000..0x1000 + 11].copy_from_slice(b"EEPROM_V122");
     rom[0x100_0000] = 0x42;
     let b = Bus::new(rom.into());
-    assert!(!b.is_eeprom_addr(0x0D00_0000));
+    assert!(b.is_eeprom_addr(0x0D00_0000));
     assert!(b.is_eeprom_addr(0x0DFF_FF00));
+}
+
+#[test]
+fn sombra_semitransparente_nao_pinta_sobre_personagem() {
+    // Harry Potter (feedback 0.19.5): sombra sobrando embaixo de
+    // cada personagem. Entre OBJs manda o índice de OAM, não o bit
+    // de prioridade (OBJ x BG): personagem OBJ0 prio 1 opaco,
+    // sombra OBJ1 semitransparente prio 0 — a sombra NÃO pode
+    // substituir o personagem nem misturar por cima dele.
+    let mut g = Gba::new(rom_with(&[0xEAFF_FFFE]));
+    g.bus.set_io16(0x000, 0x1100); // BG0 + OBJ
+    g.bus.set_io16(0x008, 0x0202); // BG0 chão prio 2, screen 2
+    g.bus.set_io16(0x050, 0x0100); // 2o alvo: BG0
+    g.bus.set_io16(0x052, 0x0808); // EVA/EVB 8/8
+    for i in 0..32 { g.bus.vram[i] = 0x11; } // BG tile0 idx1
+    g.bus.write16(0x0500_0002, 0x03E0); // BG verde
+    for i in 0..32 { g.bus.vram[0x1_0000 + i] = 0x11; } // OBJ tile0 idx1
+    for i in 0..32 { g.bus.vram[0x1_0020 + i] = 0x22; } // OBJ tile1 idx2
+    g.bus.write16(0x0500_0202, 0x001F); // OBJ idx1 vermelho
+    g.bus.write16(0x0500_0204, 0x0000); // OBJ idx2 preto (sombra)
+    for attr in g.bus.oam.chunks_exact_mut(8) { attr[1] = 2; }
+    // OBJ0 personagem: y=0, tile0, prio 1
+    g.bus.oam[1] = 0;
+    g.bus.oam[5] = 0x04;
+    // OBJ1 sombra: y=0, mode 1 (semitransparente), tile1, prio 0
+    g.bus.oam[8 + 1] = 0x04;
+    g.bus.oam[8 + 4] = 1;
+    g.bus.oam[8 + 5] = 0;
+    g.bus.obj_list_dirty = true;
+    let mut fb = vec![0u32; WIDTH * HEIGHT];
+    render_scanline(&mut g.bus, 0, &mut fb);
+    assert_eq!(fb[0], 0xFF_0000, "personagem opaco vence a sombra: {:06x}", fb[0]);
+    // Invertendo a ordem de OAM (sombra primeiro), ela é o top-most
+    // OBJ e mistura com o chão: verde escuro, sem vermelho.
+    g.bus.oam.swap(0, 8);
+    g.bus.oam.swap(1, 9);
+    g.bus.oam.swap(4, 12);
+    g.bus.oam.swap(5, 13);
+    g.bus.obj_list_dirty = true;
+    render_scanline(&mut g.bus, 0, &mut fb);
+    assert_eq!(fb[0] >> 16, 0, "sombra primeiro mistura: {:06x}", fb[0]);
+    let green = (fb[0] >> 8) & 0xFF;
+    assert!(green > 60 && green < 200, "sombra misturada: {:06x}", fb[0]);
+}
+
+#[test]
+fn fifo_directsound_tem_teto_de_32_bytes() {
+    // FIFO de hardware: 32 bytes. Escrita direta repetida com o
+    // timer parado não pode crescer sem teto.
+    let mut g = Gba::new(rom_with(&[0xEAFF_FFFE]));
+    for _ in 0..100 {
+        g.bus.write16(0x0400_00A0, 0x1234);
+        g.bus.write16(0x0400_00A4, 0x1234);
+    }
+    assert_eq!(g.bus.fifo[0].len(), 32);
+    assert_eq!(g.bus.fifo[1].len(), 32);
 }

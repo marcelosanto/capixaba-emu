@@ -855,15 +855,16 @@ pub(super) fn sub_with_flags(a: u32, b: u32) -> (u32, bool, bool) {
 impl Cpu {
     pub(super) fn step_thumb(&mut self, bus: &mut Bus) -> u32 {
         let pc = self.regs[15];
-        let (op16, hi) = bus.fetch16_decoded(pc);
+        let (op16, class) = bus.fetch16_decoded(pc);
         let op = op16 as u32;
         if self.trace_enabled { self.record_op(pc, op); }
         self.regs[15] = pc.wrapping_add(2);
         // Desvios Thumb frequentes em loops: não passar pelo decoder da ALU.
-        let hi = hi as u32;
-        if hi == 0xD || hi == 0xE {
-            return match hi {
-                0xD => {
+        // Classe fina da LUT de 256 (bits 15-8), ver THUMB_LUT.
+        let class = class as u32;
+        if class == 12 || class == 13 {
+            return match class {
+                12 => {
                     let cond = (op >> 8) & 0xF;
                     if cond == 0xF {
                         // SWI
@@ -884,7 +885,7 @@ impl Cpu {
                         1
                     }
                 }
-                0xE => {
+                _ => {
                     // B incondicional (E7FE = B pra si mesmo, task 45)
                     if op & 0x7FF == 0x7FE {
                         self.regs[15] = pc;
@@ -894,11 +895,10 @@ impl Cpu {
                     self.regs[15] = (pc as i32).wrapping_add(4).wrapping_add(offset) as u32;
                     3
                 }
-                _ => unreachable!(),
             };
         }
-        match hi {
-            0x0 | 0x1 => {
+        match class {
+            0 => {
                 if op & 0xF800 == 0x1800 {
                     // ADD/SUB registrador ou imediato de 3 bits
                     let rn = ((op >> 3) & 7) as usize;
@@ -931,7 +931,7 @@ impl Cpu {
                 }
                 1
             }
-            0x2 | 0x3 => {
+            1 => {
                 // MOV/CMP/ADD/SUB imediato de 8 bits
                 let rd = ((op >> 8) & 7) as usize;
                 let imm = op & 0xFF;
@@ -963,7 +963,7 @@ impl Cpu {
                 }
                 1
             }
-            0x4 if op & 0xFC00 == 0x4000 => {
+            2 => {
                 // operações ALU registrador (010000)
                 let rm = ((op >> 3) & 7) as usize;
                 let rd = (op & 7) as usize;
@@ -1023,8 +1023,8 @@ impl Cpu {
                 }
                 1
             }
-            0x4 => {
-                if op & 0xFC00 == 0x4400 {
+            3 | 4 => {
+                if class == 3 {
                     // ADD/CMP/MOV registradores altos
                     let rm = ((op >> 3) & 0xF) as usize;
                     let rd = ((op & 7) | ((op >> 4) & 8)) as usize;
@@ -1073,7 +1073,7 @@ impl Cpu {
                     3
                 }
             }
-            0x5 => {
+            5 => {
                 // load/store registrador offset
                 let rm = ((op >> 6) & 7) as usize;
                 let rn = ((op >> 3) & 7) as usize;
@@ -1097,7 +1097,7 @@ impl Cpu {
                 }
                 3
             }
-            0x6 | 0x7 => {
+            6 => {
                 // load/store imediato offset (word/byte)
                 let byte = op & 0x1000 != 0;
                 let load = op & 0x0800 != 0;
@@ -1119,7 +1119,7 @@ impl Cpu {
                 }
                 3
             }
-            0x8 => {
+            7 => {
                 // load/store halfword imediato
                 let load = op & 0x0800 != 0;
                 let offset = ((op >> 6) & 0x1F) * 2;
@@ -1133,7 +1133,7 @@ impl Cpu {
                 }
                 3
             }
-            0x9 => {
+            8 => {
                 // load/store SP relativo
                 let load = op & 0x0800 != 0;
                 let rd = ((op >> 8) & 7) as usize;
@@ -1145,7 +1145,7 @@ impl Cpu {
                 }
                 3
             }
-            0xA => {
+            9 => {
                 // ADD PC/SP relativo
                 let rd = ((op >> 8) & 7) as usize;
                 let base = if op & 0x0800 != 0 {
@@ -1156,7 +1156,7 @@ impl Cpu {
                 self.regs[rd] = base.wrapping_add((op & 0xFF) * 4);
                 1
             }
-            0xB => {
+            10 => {
                 if op & 0xFF00 == 0xB000 {
                     // ADD SP imediato
                     let imm = ((op & 0x7F) * 4) as i32;
@@ -1206,7 +1206,7 @@ impl Cpu {
                     3
                 }
             }
-            0xC => {
+            11 => {
                 // LDMIA/STMIA
                 let load = op & 0x0800 != 0;
                 let rn = ((op >> 8) & 7) as usize;
@@ -1244,7 +1244,8 @@ impl Cpu {
                 }
                 2 + count
             }
-            0xD | 0xE => unreachable!(),
+            12 | 13 => unreachable!(),
+            14 => { self.undefined(pc, op); 3 }
             _ => {
                 // BL (duas metades)
                 if op & 0x0800 == 0 {

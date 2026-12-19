@@ -40,6 +40,15 @@ pub(super) struct Sound {
     pub(super) wave_ram: [u8; 16],
     pub(super) wave_ram_b: [u8; 16],
     pub(super) ds_current: [i8; 2],
+    /// Passa-baixa de saída (1 polo, ~7 kHz a 44,1 kHz): o
+    /// DirectSound é amostrado pelo jogo a 13-32 kHz e segurado
+    /// (zero-order hold) até a próxima amostra; sem filtro, as
+    /// imagens acima da taxa do jogo viram chiado/aliasing
+    /// (Metroid Fusion, também no Linux a 59,7 fps — não é
+    /// underrun). O hardware tem o filtro analógico do PWM/
+    /// alto-falante; isto é o equivalente. Estado transitório:
+    /// fora do savestate, reconverge em <1 ms.
+    pub(super) lp: [i32; 2],
     pub(super) sample_acc: u32,
     // Estado interno do PSG (extensão do savestate, ver state.rs)
     pub(super) dac_on: [bool; 4],
@@ -78,6 +87,7 @@ impl Sound {
             wave_ram: [0; 16],
             wave_ram_b: [0; 16],
             ds_current: [0; 2],
+            lp: [0; 2],
             sample_acc: 0,
             dac_on: [false; 4],
             len_enable: [false; 4],
@@ -376,13 +386,17 @@ impl Sound {
                 }
             }
             0x0A0 | 0x0A2 => {
+                // FIFO de hardware tem 32 bytes: escrita além disso
+                // é descartada, nunca cresce sem teto (timer parado
+                // + escrita direta/DMA repetido vazava memória e
+                // atrasava o som cada vez mais).
                 for b in val.to_le_bytes() {
-                    fifo[0].push_back(b as i8);
+                    if fifo[0].len() < 32 { fifo[0].push_back(b as i8); }
                 }
             }
             0x0A4 | 0x0A6 => {
                 for b in val.to_le_bytes() {
-                    fifo[1].push_back(b as i8);
+                    if fifo[1].len() < 32 { fifo[1].push_back(b as i8); }
                 }
             }
             _ => {}
@@ -473,14 +487,27 @@ impl Sound {
     /// Avança `cycles` ciclos de CPU gerando amostras estéreo em `out`.
     /// Orientado a eventos: pula pro próximo vencimento (frame
     /// sequencer, timer de canal ou próxima amostra), igual ao APU GB.
+    /// Um passo do passa-baixa por amostra de saída (44,1 kHz):
+    /// alfa 160/256 ≈ 0,625 -> fc ≈ 6,9 kHz. DC passa intacto,
+    /// imagem de aliasing a 12+ kHz cai pela metade ou mais.
+    #[inline]
+    pub(super) fn lowpass(&mut self, l: i16, r: i16) -> (i16, i16) {
+        for (state, x) in self.lp.iter_mut().zip([l, r]) {
+            let d = (x as i32 - *state) * 160;
+            *state += if d >= 0 { (d + 128) >> 8 } else { -((-d + 128) >> 8) };
+        }
+        (self.lp[0] as i16, self.lp[1] as i16)
+    }
+
     #[inline]
     pub(super) fn tick(&mut self, cycles: u32, io: &[u8; 0x400], out: &mut Vec<i16>) {
         // Caminho rápido: sem master, só silêncio (contagem fracionária
         // continua exata via samples_due).
         if !self.master_on {
             for _ in 0..self.samples_due(cycles) {
-                out.push(0);
-                out.push(0);
+                let (l, r) = self.lowpass(0, 0);
+                out.push(l);
+                out.push(r);
             }
             return;
         }
@@ -493,6 +520,7 @@ impl Sound {
             self.frame_seq_step = (self.frame_seq_step + steps) % 8;
             let (l, r) = self.sample(io);
             for _ in 0..self.samples_due(cycles) {
+                let (l, r) = self.lowpass(l, r);
                 out.push(l);
                 out.push(r);
             }
@@ -575,6 +603,7 @@ impl Sound {
             if self.sample_acc >= CPU_HZ as u32 {
                 self.sample_acc -= CPU_HZ as u32;
                 let (l, r) = self.sample(io);
+                let (l, r) = self.lowpass(l, r);
                 out.push(l);
                 out.push(r);
             }

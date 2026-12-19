@@ -88,6 +88,7 @@ impl App {
             hardcore: self.hardcore,
             confirm_hardcore: self.confirm_hardcore,
             hide_switch_game: self.hide_switch_game,
+            touch_allowed: self.touch_allowed,
             touch_edit: self.touch_edit,
             touch_edit_selected: self.touch_edit_selected.index(),
             skin_count: self.skin_images.count,

@@ -52,6 +52,43 @@ impl Bus {
         let mut dst = self.dma[ch].internal_dst;
         // DMA3 transfere um bit por halfword. Só altere a capacidade
         // após receber um comando válido, preservando saves antigos com padding.
+        // Auto-detecção (0.19.6): tradução pode apagar a string
+        // EEPROM_V e a detecção cair pra SRAM — aí toda escrita
+        // em 0x0D era ignorada e o jogo nunca criava save. DMA3
+        // halfword pra 0x0D com contagem de comando EEPROM
+        // (9/17 leitura, 73/81 escrita) e comando válido é a
+        // assinatura do chip; promove SRAM->EEPROM preservando
+        // os bytes já carregados. Flash não é promovido.
+        if ch == 3 && !word && self.save_kind == SaveKind::Sram
+            && dst >> 24 == 0x0D && matches!(count, 9 | 17 | 73 | 81)
+        {
+            // Espia sem cobrar nem efeito colateral (fonte é RAM/ROM).
+            let peek = |i: u32| {
+                let a = src.wrapping_add(i * src_step as u32);
+                let v = match a >> 24 {
+                    0x02 => read_u16_at(&*self.ewram, (a as usize) & 0x3_FFFE),
+                    0x03 => read_u16_at(&*self.iwram, (a as usize) & 0x7FFE),
+                    0x08..=0x0C => {
+                        let o = (a as usize) & 0x01FF_FFFE;
+                        if o + 2 <= self.rom.len() { read_u16_at(&self.rom, o) } else { 0 }
+                    }
+                    _ => 0,
+                };
+                v & 1
+            };
+            let cmd = peek(0) * 2 + peek(1);
+            if matches!((cmd, count), (2, 73 | 81) | (3, 9 | 17))
+                && peek(count - 1) == 0
+            {
+                self.save_kind = SaveKind::Eeprom;
+                self.eeprom_janela_total = true;
+                if matches!(count, 17 | 81) {
+                    self.save.resize(8192, 0xff);
+                } else if self.save[512..].iter().all(|&b| b == 0xff) {
+                    self.save.truncate(512);
+                }
+            }
+        }
         let eeprom_dma = ch == 3 && !word && self.save_kind == SaveKind::Eeprom
             && self.is_eeprom_addr(dst) && matches!(count, 9 | 17 | 73 | 81);
         if eeprom_dma { self.eeprom_bits.clear(); }

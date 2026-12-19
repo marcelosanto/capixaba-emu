@@ -482,3 +482,39 @@ fn bench_ppu_partes() {
             fb.iter().fold(0u32, |a, p| a.wrapping_add(*p).rotate_left(1)));
     }
 }
+
+/// Bench manual 0.19.6: acesso misto a dados (EWRAM/IWRAM/ROM/VRAM/
+/// palette/OAM) + fetch Thumb, padrão pseudo-aleatório determinístico
+/// — é o regime dos jogos lentos (bus dominante), não região única.
+/// cargo test --release bench_mixed_bus -- --ignored --nocapture
+#[test]
+#[ignore]
+fn bench_mixed_bus() {
+    use std::time::Instant;
+    let med = |mut v: Vec<f64>| { v.sort_by(|a, b| a.partial_cmp(b).unwrap()); v[v.len() / 2] };
+    let mut rom = vec![0u8; 0x100000];
+    for (i, b) in rom.iter_mut().enumerate() { *b = ((i * 37) >> 3) as u8; }
+    let mut b = Bus::new(rom.into());
+    b.write_io16(0x204, 0x4014);
+    let bases = [0x0200_0000u32, 0x0300_0000, 0x0800_0000, 0x0600_0000, 0x0500_0000, 0x0700_0000];
+    let mut ts = Vec::new();
+    let mut hash = 0u32;
+    for _ in 0..5 {
+        let t = Instant::now();
+        let mut acc = 0u32;
+        let mut x = 0x1234_5678u32;
+        for i in 0..1_000_000u32 {
+            x ^= x << 13; x ^= x >> 17; x ^= x << 5;
+            let base = bases[(x >> 28) as usize % 6];
+            let a = base + (x & 0x3ffc);
+            acc = acc.wrapping_add(b.read32(a));
+            acc = acc.wrapping_add(b.read16(a + 2) as u32);
+            if i & 3 == 0 { b.write32(0x0300_0000 + (x & 0x3ffc), acc); }
+            acc = acc.wrapping_add(b.fetch16_decoded(0x0800_1000 + (i & 0xffe)).0 as u32);
+        }
+        ts.push(t.elapsed().as_secs_f64() * 1e3);
+        hash = acc;
+        std::hint::black_box(acc);
+    }
+    println!("mixed bus+thumb 1M: {:.2} ms (hash {:#x})", med(ts), hash);
+}

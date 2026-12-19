@@ -216,6 +216,42 @@ pub(super) fn ajustar_audio_alvo(samples: &[i16], fila_ms: f64, alvo_ms: f64, ou
     }
 }
 
+/// Áudio na velocidade efetiva: a apresentação continua a
+/// ~59,73 Hz, então o bloco gerado precisa durar um quadro de
+/// apresentação — 0,5× estica duplicando cada par, 1× intacto,
+/// 2×/4× comprime tirando a média de cada bloco de 2/4 pares
+/// (média = passa-baixa simples, sem o aliasing/chiado de só
+/// descartar amostras). Antes, 2×/4× descartava tudo: mudo.
+/// Com isso a fila recebe ~738 pares por apresentação em
+/// qualquer velocidade — não cresce nem precisa limpar.
+pub(super) fn audio_por_velocidade(samples: &[i16], velocidade: u32, out: &mut Vec<i16>) {
+    out.clear();
+    match velocidade {
+        0 => {
+            out.reserve(samples.len() * 2);
+            for par in samples.chunks_exact(2) {
+                out.extend_from_slice(&[par[0], par[1], par[0], par[1]]);
+            }
+        }
+        1 => out.extend_from_slice(samples),
+        n => {
+            let n = n as usize;
+            let pares = samples.len() / 2;
+            out.reserve(pares.div_ceil(n) * 2);
+            for bloco in samples.chunks(n * 2) {
+                let quantos = (bloco.len() / 2) as i32;
+                if quantos == 0 {
+                    break;
+                }
+                for ch in 0..2 {
+                    let soma: i32 = bloco.iter().skip(ch).step_by(2).map(|&s| s as i32).sum();
+                    out.push((soma / quantos) as i16);
+                }
+            }
+        }
+    }
+}
+
 /// Fila usada no ajuste de deriva: acima do teto a fila real é
 /// limpa, então o ajuste enxerga a meta neutra (o alvo).
 #[cfg(test)]

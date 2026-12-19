@@ -123,12 +123,16 @@ pub(super) fn render_scanline(bus: &mut Bus, y: usize, fb: &mut [u32]) {
         if bus.obj_list_dirty && dispcnt & 0x1000 != 0 {
             rebuild_obj_list(bus);
         }
-        let semi = dispcnt & 0x1000 != 0 && bus.obj_has_semi;
+        // Sem nenhum 2o alvo no BLDCNT, semitransparente/alpha não
+        // têm com quem misturar: N=1 basta (o bench semitransparente
+        // com BLDCNT=0 custava +53% à toa forçando N=2).
+        let has_second_target = bldcnt & 0x3F00 != 0;
+        let semi = dispcnt & 0x1000 != 0 && bus.obj_has_semi && has_second_target;
         let blend_mode = (bldcnt >> 6) & 3;
         let bldalpha = bus.io16(0x052);
         let eva = (bldalpha & 0x1F).min(16) as u32;
         let evb = ((bldalpha >> 8) & 0x1F).min(16) as u32;
-        if !semi && blend_mode != 1 {
+        if !semi && !(blend_mode == 1 && has_second_target && bldcnt & 0x3F != 0) {
             let mut layers = [[Pixel::new(backdrop, 4, 5, false)]; WIDTH];
             compose_layers(bus, y, dispcnt, mode, &mut layers, &mut [false; WIDTH], None);
             let evy = (bus.io16(0x054) & 0x1F).min(16) as u32;
@@ -320,7 +324,18 @@ pub(super) fn compose_layers<const N: usize>(bus: &mut Bus, y: usize, dispcnt: u
     let obj_mosaic_h = ((mosaic >> 8) & 0xF) as usize + 1;
     let obj_mosaic_v = ((mosaic >> 12) & 0xF) as usize + 1;
 
+    // OBJ x OBJ: manda o índice de OAM (renderizamos nessa ordem),
+    // não o bit de prioridade (esse é OBJ x BG). O primeiro pixel
+    // opaco de OBJ é o "top-most OBJ" do hardware; um OBJ posterior
+    // com prioridade menor NÃO pode substituí-lo — era a sombra
+    // semitransparente (OAM depois, prioridade 0) pintando por cima
+    // do personagem (OAM antes, prioridade maior) no Harry Potter.
+    let mut obj_seen = [false; WIDTH];
     let mut put_pixel = |layers: &mut [[Pixel; N]; WIDTH], x: usize, p: Pixel| {
+        if p.layer() == 4 {
+            if obj_seen[x] { return; }
+            obj_seen[x] = true;
+        }
         // Janela conhecida antes de compor (sem WINOBJ ativo): camada
         // escondida nem entra — topo/segundo já nascem visíveis e o
         // caminho N=6 vira N=2 (item 6, Hobbit). Backdrop sempre passa.

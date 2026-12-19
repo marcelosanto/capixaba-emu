@@ -190,6 +190,7 @@ struct OverlayKey {
     hardcore: bool,
     confirm_hardcore: bool,
     hide_switch_game: bool,
+    touch_allowed: bool,
     touch_edit: bool,
     touch_edit_selected: usize,
     skin_count: usize,
@@ -275,6 +276,9 @@ struct App {
     settings: Settings,
     scope: Scope,
     global_cfg: PathBuf,
+    /// Global reserva (XDG/HOME) se o destino principal não
+    /// aceitar escrita (pasta do exe/ROM somente leitura).
+    fallback_cfg: PathBuf,
     lut: Option<ColorLut>,
     message: String,
     message_frames: u32,
@@ -283,6 +287,9 @@ struct App {
     /// Touch (task 89): botões atuais + dedo->botão, pra multitouch.
     touch: Input,
     touch_fingers: Vec<(i64, TouchButton)>,
+    /// Touch só existe no Android ou com --touch explícito;
+    /// clique de mouse no Linux/Windows não liga o overlay.
+    touch_allowed: bool,
     touch_visible: bool,
     /// Zonas do layout vigente (canvas lógico dinâmico).
     touch_zones: Vec<touch::Zone>,
@@ -348,7 +355,8 @@ impl App {
             Some(dir) => dir.join("capixaba-emu.cfg"),
             None => config::global_path(),
         };
-        let mut settings = config::load(&rom_path, &global_cfg);
+        let fallback_cfg = config::fallback_global_path();
+        let mut settings = config::load(&rom_path, &global_cfg, &fallback_cfg);
         if opts.fit_screen {
             settings.scale = ScaleMode::Preencher;
         }
@@ -437,6 +445,7 @@ impl App {
             settings,
             scope: Scope::PorJogo,
             global_cfg,
+            fallback_cfg,
             lut,
             message: notice.to_owned(),
             message_frames: 180,
@@ -444,6 +453,7 @@ impl App {
             pad: Input::default(),
             touch: Input::default(),
             touch_fingers: Vec::new(),
+            touch_allowed: cfg!(target_os = "android") || opts.touch,
             touch_visible: cfg!(target_os = "android") || opts.touch,
             touch_zones: touch::layout_profile(640, 480, &touch_profile),
             touch_layout_key: (640, 480, touch_profile.signature()),
@@ -572,7 +582,7 @@ impl App {
                 self.battery = Some(battery);
                 if let Err(e) = result {
                     eprintln!("Save: {e}");
-                    self.say("Erro ao gravar save");
+                    self.say(format!("Erro ao gravar save: {e}"));
                     return false;
                 }
                 true
@@ -580,8 +590,33 @@ impl App {
             Err(_) => {
                 // Thread morreu sem devolver a Battery: sem ela não
                 // dá pra gravar com segurança nesta sessão.
-                self.say("Erro ao gravar save");
+                self.say("Erro ao gravar save (thread interrompida)");
                 false
+            }
+        }
+    }
+
+    /// Recolhe o save em thread sem bloquear (try_recv): chamado
+    /// a cada quadro pelo loop e antes de cada save periódico.
+    /// Antes ninguém recolhia até um save síncrono: a Battery
+    /// ficava presa na thread, os saves periódicos seguintes eram
+    /// pulados pra sempre e o rewind não preservava a bateria.
+    fn poll_save_thread(&mut self) {
+        use std::sync::mpsc::TryRecvError;
+        let Some(rx) = &self.save_rx else { return };
+        match rx.try_recv() {
+            Ok((battery, result)) => {
+                self.save_rx = None;
+                self.battery = Some(battery);
+                if let Err(e) = result {
+                    eprintln!("Save: {e}");
+                    self.say(format!("Erro ao gravar save: {e}"));
+                }
+            }
+            Err(TryRecvError::Empty) => {}
+            Err(TryRecvError::Disconnected) => {
+                self.save_rx = None;
+                self.say("Erro ao gravar save (thread interrompida)");
             }
         }
     }
@@ -593,7 +628,7 @@ impl App {
         let Some(battery) = &mut self.battery else { return false };
         if let Err(e) = battery.flush(self.sys.as_ref()) {
             eprintln!("Save: {e}");
-            self.say("Erro ao gravar save");
+            self.say(format!("Erro ao gravar save: {e}"));
             return false;
         }
         true
@@ -603,6 +638,7 @@ impl App {
     /// no cartão SD não engasga mais o quadro. Atomicidade e
     /// backup iguais; se já houver um em andamento, pula.
     fn save_battery_periodic(&mut self) {
+        self.poll_save_thread();
         if self.save_rx.is_some() {
             return;
         }
@@ -754,7 +790,11 @@ impl App {
             return false;
         };
         self.rewind_bytes -= state.len();
-        let battery = self.battery.as_ref().map(|b| b.has_current_save()).unwrap_or(false)
+        // Sempre preserva a RAM de bateria atual: rewind não toca
+        // no save. (Antes dependia de self.battery, que fica None
+        // enquanto o save periódico está na thread — aí o estado
+        // antigo revertia a bateria.)
+        let battery = (!self.sys.save_ram().is_empty())
             .then(|| self.sys.save_ram().to_vec());
         if !self.sys.load_state(&state) {
             self.say("Rewind: estado inválido descartado");
@@ -993,17 +1033,23 @@ impl App {
         self.say("Jogo reiniciado");
     }
 
-    /// Linhas visíveis da aba (Jogo perde "Trocar de jogo" no R36S).
+    /// Linhas visíveis da aba: Jogo perde "Trocar de jogo" no
+    /// R36S; Controles perde as 5 linhas touch fora do
+    /// Android/--touch (skin/opacidade/tamanho/editar/restaurar).
     fn menu_rows(&self, tab: usize) -> usize {
-        TAB_ROWS[tab] - usize::from(tab == TAB_JOGO && self.hide_switch_game)
+        TAB_ROWS[tab]
+            - usize::from(tab == TAB_JOGO && self.hide_switch_game)
+            - if tab == TAB_CONTROLES && !self.touch_allowed { 5 } else { 0 }
     }
 
     /// Linha visível -> linha lógica (índices de menu_row/adjust/
-    /// confirm). Só a aba Jogo muda: sem "Trocar de jogo" (lógica
-    /// 1), tudo abaixo sobe uma posição na tela.
+    /// confirm). Sem "Trocar de jogo" (lógica 1) ou sem as linhas
+    /// touch (lógicas 6..=10), o que está abaixo sobe na tela.
     fn menu_logical_row(&self, tab: usize, visible: usize) -> usize {
         if tab == TAB_JOGO && self.hide_switch_game && visible >= 1 {
             visible + 1
+        } else if tab == TAB_CONTROLES && !self.touch_allowed && visible >= 6 {
+            visible + 5
         } else {
             visible
         }
@@ -1124,28 +1170,48 @@ impl App {
     /// Grava os ajustes no escopo escolhido. No global, apaga o
     /// arquivo por jogo pra ele não sobrescrever na próxima abertura.
     fn persist_settings(&mut self) {
+        // Destino principal; se a pasta não aceitar escrita
+        // (ROM/exe somente leitura, exFAT montado ro), cai pro
+        // próximo destino em vez de perder o ajuste em silêncio:
+        // por jogo -> global -> global reserva (XDG/HOME), que
+        // vira o global da sessão e é lido na próxima abertura
+        // (config::load confere o reserva se o principal faltar).
+        let per_game = config::per_game_path(&self.rom_path);
+        let mut global = self.settings.clone();
+        global.hardcore = false; // hardcore nunca vai pro global
         let result = match self.scope {
-            Scope::PorJogo => config::save(&config::per_game_path(&self.rom_path), &self.settings),
-            Scope::Global => {
-                // Hardcore nunca vai pro global (task 84).
-                let mut global = self.settings.clone();
-                global.hardcore = false;
+            Scope::PorJogo => config::save(&per_game, &self.settings).or_else(|e| {
+                eprintln!("Ajustes por jogo: {e}; gravando no global");
+                self.say("Pasta do jogo sem escrita — ajustes no global");
                 config::save(&self.global_cfg, &global)
-            }.and_then(|()| {
-                match std::fs::remove_file(config::per_game_path(&self.rom_path)) {
-                    Ok(()) => Ok(()),
-                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
-                    Err(e) => Err(e),
-                }
-            }).and_then(|()| {
-                // Apagar o por-jogo não pode levar o hardcore junto.
-                if self.settings.hardcore {
-                    config::save_hardcore(&self.rom_path, true)
-                } else {
-                    Ok(())
-                }
             }),
+            Scope::Global => config::save(&self.global_cfg, &global)
+                .and_then(|()| {
+                    match std::fs::remove_file(&per_game) {
+                        Ok(()) => Ok(()),
+                        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+                        Err(e) => Err(e),
+                    }
+                })
+                .and_then(|()| {
+                    // Apagar o por-jogo não pode levar o hardcore.
+                    if self.settings.hardcore {
+                        config::save_hardcore(&self.rom_path, true)
+                    } else {
+                        Ok(())
+                    }
+                }),
         };
+        let result = result.or_else(|e| {
+            if self.fallback_cfg == self.global_cfg {
+                return Err(e);
+            }
+            eprintln!("Ajustes: {e}; gravando no reserva {:?}", self.fallback_cfg);
+            config::save(&self.fallback_cfg, &global).map(|()| {
+                self.global_cfg = self.fallback_cfg.clone();
+                self.say("Ajustes gravados na pasta do usuário");
+            })
+        });
         if let Err(e) = result {
             eprintln!("Ajustes: {e}");
             self.say("Erro ao gravar ajustes");
@@ -1295,8 +1361,10 @@ impl App {
                 self.persist_settings();
                 self.say("Layout touch restaurado");
             }
-            (TAB_CONTROLES, _) => {}
-            // Linhas ajustáveis: confirmar avança um passo.
+            // Linhas ajustáveis (incl. Controles: rewind/skin/
+            // opacidade/tamanho): confirmar avança um passo e
+            // persiste, igual a esquerda/direita. As linhas de
+            // informação caem no menu_adjust sem mudança.
             _ => self.menu_adjust(1),
         }
     }

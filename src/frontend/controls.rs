@@ -64,6 +64,9 @@ impl App {
     /// arrastar move o botão (grade de 4px), segundo dedo no
     /// botão muda o tamanho dele, MENU/B/Esc sai gravando.
     pub(super) fn enter_touch_edit(&mut self) {
+        if !self.touch_allowed {
+            return;
+        }
         self.reload_skin();
         self.touch_visible = true;
         self.touch_edit = true;
@@ -176,6 +179,11 @@ impl App {
     /// só o toque inicial dispara ação de menu — motion arrastando
     /// o dedo não pode repetir navegação/confirmar sem parar.
     pub(super) fn touch_event(&mut self, finger: i64, x: i32, y: i32, held: bool, pressed: bool, canvas: &Canvas) {
+        // Fora do Android/--touch, dedo/mouse não liga o overlay
+        // nem alimenta o jogo (Linux/Windows: clique é clique).
+        if !self.touch_allowed {
+            return;
+        }
         self.touch_visible = true;
         if self.touch_edit {
             self.touch_edit_event(finger, x, y, held, pressed);
