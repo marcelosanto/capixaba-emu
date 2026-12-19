@@ -2,6 +2,8 @@
 //! O frontend gráfico (SDL2, menu grande) entra depois, usando o mesmo core.
 
 #[cfg(feature = "dev-tools")]
+mod bench_state;
+#[cfg(feature = "dev-tools")]
 use capixaba_emu::gb::Gb;
 #[cfg(feature = "dev-tools")]
 use capixaba_emu::gba::Gba;
@@ -39,6 +41,20 @@ fn load(path: &str) -> (capixaba_emu::archive::LoadedRom, Kind) {
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
+    if args.get(1).is_some_and(|arg| arg == "bench-state") {
+        #[cfg(feature = "dev-tools")]
+        if let Err(e) = bench_state::run(&args[2..]) {
+            eprintln!("bench-state: {e}");
+            std::process::exit(2);
+        }
+        #[cfg(not(feature = "dev-tools"))]
+        {
+            eprintln!("bench-state exige o binário LOG com dev-tools");
+            std::process::exit(2);
+        }
+        #[cfg(feature = "dev-tools")]
+        return;
+    }
     if matches!(args.get(1).map(String::as_str), Some("-V" | "--version")) {
         println!("capixaba-emu {}", env!("CARGO_PKG_VERSION"));
         return;

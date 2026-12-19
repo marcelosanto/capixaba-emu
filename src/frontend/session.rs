@@ -581,11 +581,16 @@ pub(super) fn run_game(mut app: App, sdl: &mut Sdl, opts: &PlayOptions) -> Resul
             let mut f = std::fs::File::create(path)
                 .map_err(|e| format!("perf-log: {e}"))?;
             use std::io::Write;
-            writeln!(f, "bloco,sistema,fps_capacidade,frame_ms_medio,frame_ms_p95,frame_ms_max,velocidade,menu_aberto,frame_real_ms_medio,frame_real_ms_max,hitches,rss_kb,audio_fila_ms,audio_underruns,tempo_s,fps_real,quadros_jogo,core_ms,cpu_ms,bus_ms,irq_ms,ppu_ms,timers_ms,dma_ms,som_rtc_ms,audio_sdl_ms,overlay_ms,apresentacao_ms,frameskip_pulados,bus_bios,bus_ewram,bus_iwram,bus_io,bus_palette,bus_vram,bus_oam,bus_gamepak,bus_save,bus_outros,fetch_arm,fetch_thumb,icache_hits,icache_misses,irq_entradas,bateria_pct,temperatura_c,cpu_mhz").map_err(|e|format!("perf-log: {e}"))?;
+            writeln!(f, "bloco,sistema,fps_capacidade,frame_ms_medio,frame_ms_p95,frame_ms_max,velocidade,menu_aberto,frame_real_ms_medio,frame_real_ms_max,hitches,rss_kb,audio_fila_ms,audio_underruns,tempo_s,fps_real,quadros_jogo,core_ms,cpu_ms,bus_ms,irq_ms,ppu_ms,timers_ms,dma_ms,som_rtc_ms,audio_sdl_ms,overlay_ms,apresentacao_ms,frameskip_pulados,bus_bios,bus_ewram,bus_iwram,bus_io,bus_palette,bus_vram,bus_oam,bus_gamepak,bus_save,bus_outros,fetch_arm,fetch_thumb,icache_hits,icache_misses,irq_entradas,bateria_pct,temperatura_c,cpu_mhz,pico_quadro,pico_tempo_s,pico_menu,pico_eventos_ms,pico_core_ms,pico_rewind_ms,pico_trabalho_ms,pico_apresentacao_ms,pico_log_ms,pico_save_ms,pico_espera_ms,pico_save_pendente,versao,layout").map_err(|e|format!("perf-log: {e}"))?;
             Some(f)
         }
         None => None,
     };
+    // Intervalo entre apresentações: LOG, save e espera do passo anterior
+    // antecedem os eventos e a emulação do passo atual.
+    let mut tail_ms = [0.0; 3];
+    let mut worst_ms = -1.0;
+    let mut peak = String::new();
     let mut perf_samples: Vec<f64> = Vec::with_capacity(60);
     let mut perf_real: Vec<f64> = Vec::with_capacity(60);
     let mut perf_hitches = 0u32;
@@ -605,6 +610,10 @@ pub(super) fn run_game(mut app: App, sdl: &mut Sdl, opts: &PlayOptions) -> Resul
     let session_start = Instant::now();
 
     while !app.quit && !app.open_browser {
+        let loop_start = perf_file.is_some().then(Instant::now);
+        let pending_save = app.save_rx.is_some();
+        let mut rewind_ms = 0.0;
+        let mut frame_core_ms = 0.0;
         app.poll_save_thread();
         app.pad_capture_tick();
         let (lw, lh) = sdl.sync_logical();
@@ -726,7 +735,9 @@ pub(super) fn run_game(mut app: App, sdl: &mut Sdl, opts: &PlayOptions) -> Resul
             // Rewind (task 85): um passo do anel a cada 6
             // apresentações (~5× pra trás com intervalo de 30).
             if app.rewind_pop_wait == 0 {
+                let t = logging.then(Instant::now);
                 app.rewind_pop();
+                if let Some(t) = t { rewind_ms = t.elapsed().as_secs_f64() * 1000.0; }
                 app.rewind_pop_wait = 5;
             } else {
                 app.rewind_pop_wait -= 1;
@@ -781,16 +792,15 @@ pub(super) fn run_game(mut app: App, sdl: &mut Sdl, opts: &PlayOptions) -> Resul
                 }
                 app.sys.run_frame_skip_render(skip);
             }
+            let rewind_start = logging.then(Instant::now);
             app.rewind_tick(steps);
             let audio_start = logging.then(Instant::now);
             if let (Some(t), Some(ws)) = (audio_start, work_start) {
-                let core_ms = t.duration_since(ws).as_secs_f64() * 1000.0;
+                let end = rewind_start.unwrap();
+                rewind_ms = t.duration_since(end).as_secs_f64() * 1000.0;
+                let core_ms = end.duration_since(ws).as_secs_f64() * 1000.0;
+                frame_core_ms = core_ms;
                 parts[0] += core_ms;
-                let mut residual = core_ms;
-                // Task 51: resíduo (CPU+barramento+IRQ) repartido pelos
-                // contadores de ciclos do core; subsistemas cronometrados
-                // (PPU/timers/DMA/som) saem antes da repartição.
-                let (mut bus_share, mut irq_share) = (0.0f64, 0.0f64);
                 if let Some(profile) = app.sys.profile() {
                     let r = &profile.regions;
                     let frame_counts = [
@@ -802,29 +812,13 @@ pub(super) fn run_game(mut app: App, sdl: &mut Sdl, opts: &PlayOptions) -> Resul
                     for (i,ns) in profile.ns.iter().enumerate() {
                         let ms = *ns as f64 / 1_000_000.0;
                         parts[4+i] += ms;
-                        residual -= ms;
                     }
-                    if profile.total_cycles > 0 {
-                        // Proporção de acessos (não de ciclos emulados:
-                        // waitstate é tempo do jogo, não do host).
-                        let denom = (profile.bus_accesses + profile.instructions) as f64;
-                        bus_share = if denom > 0.0 {
-                            profile.bus_accesses as f64 / denom
-                        } else {
-                            0.0
-                        };
-                        // Entrada de IRQ custa ~3 ciclos + trampolim;
-                        // o handler em si conta como CPU.
-                        irq_share = (profile.irq_entries * 3) as f64
-                            / profile.total_cycles as f64;
+                    for (sum, value) in parts[1..4].iter_mut().zip(profile.cpu_bus_irq_ms(core_ms)) {
+                        *sum += value;
                     }
+                } else {
+                    parts[1] += core_ms;
                 }
-                let residual = residual.max(0.0);
-                let bus_ms = residual * bus_share.min(0.95);
-                let irq_ms = residual * irq_share.min(0.5);
-                parts[1] += (residual - bus_ms - irq_ms).max(0.0);
-                parts[2] += bus_ms;
-                parts[3] += irq_ms;
             }
             sdl.volume = app.settings.volume;
             sdl.mono = app.settings.mono;
@@ -887,7 +881,8 @@ pub(super) fn run_game(mut app: App, sdl: &mut Sdl, opts: &PlayOptions) -> Resul
             if touch_dirty { Some(&touch_canvas.px) } else { None },
             app.touch_visible && app.touch_dynamic(),
         );
-        if let Some(t) = display_start { parts[10] += t.elapsed().as_secs_f64() * 1000.0; }
+        let present_ms = display_start.map_or(0.0, |t| t.elapsed().as_secs_f64() * 1000.0);
+        parts[10] += present_ms;
         // Manter work_ms do CSV separado da apresentação por compatibilidade.
         if !app.menu_open && app.settings.frameskip == Frameskip::Auto {
             prev_work = work_start.unwrap().elapsed();
@@ -904,7 +899,15 @@ pub(super) fn run_game(mut app: App, sdl: &mut Sdl, opts: &PlayOptions) -> Resul
             perf_samples.push(work_ms);
             let now_frame = Instant::now();
             if let Some(prev) = last_frame_at {
-                let real_ms = prev.elapsed().as_secs_f64() * 1000.0;
+                let real_ms = now_frame.duration_since(prev).as_secs_f64() * 1000.0;
+                if real_ms > worst_ms {
+                    worst_ms = real_ms;
+                    let events = work_start.unwrap().duration_since(loop_start.unwrap()).as_secs_f64() * 1000.0;
+                    let [log, save, sleep] = tail_ms;
+                    let time = now_frame.duration_since(session_start).as_secs_f64();
+                    peak = format!("{},{time:.4},{},{events:.4},{frame_core_ms:.4},{rewind_ms:.4},{work_ms:.4},{present_ms:.4},{log:.4},{save:.4},{sleep:.4},{}",
+                        app.frames, app.menu_open as u8, pending_save as u8);
+                }
                 perf_real.push(real_ms);
                 // Hitch: trabalho estourou o orçamento ou o intervalo
                 // real passou de 1,5 quadro (25 ms).
@@ -942,7 +945,7 @@ pub(super) fn run_game(mut app: App, sdl: &mut Sdl, opts: &PlayOptions) -> Resul
                     let cpu_mhz = sys.cpu_mhz.map(|v| v.to_string()).unwrap_or_default();
                     if let Err(e) = writeln!(
                         f,
-                        "{},{:?},{:.1},{:.3},{:.3},{:.3},{},{},{:.3},{:.3},{},{},{:.1},{},{:.3},{:.2},{},{:.4},{:.4},{:.4},{:.4},{:.4},{:.4},{:.4},{:.4},{:.4},{:.4},{:.4},{},{counters},{bateria},{temperatura},{cpu_mhz}",
+                        "{},{:?},{:.1},{:.3},{:.3},{:.3},{},{},{:.3},{:.3},{},{},{:.1},{},{:.3},{:.2},{},{:.4},{:.4},{:.4},{:.4},{:.4},{:.4},{:.4},{:.4},{:.4},{:.4},{:.4},{},{counters},{bateria},{temperatura},{cpu_mhz},{peak},{},{}",
                         perf_block,
                         app.kind,
                         1000.0 / avg.max(0.001),
@@ -960,7 +963,8 @@ pub(super) fn run_game(mut app: App, sdl: &mut Sdl, opts: &PlayOptions) -> Resul
                         session_start.elapsed().as_secs_f64(),
                         1000.0 / real_avg.max(0.001),
                         playing,
-                        means[0],means[1],means[2],means[3],means[4],means[5],means[6],means[7],means[8],means[9],means[10],perf_skipped
+                        means[0],means[1],means[2],means[3],means[4],means[5],means[6],means[7],means[8],means[9],means[10],perf_skipped,env!("CARGO_PKG_VERSION"),
+                        if cfg!(feature = "bus-agrupado") { "agrupado" } else { "normal" }
                     ).and_then(|_| f.flush()) {
                         eprintln!("perf-log interrompido: {e}");
                         perf_file = None;
@@ -975,14 +979,18 @@ pub(super) fn run_game(mut app: App, sdl: &mut Sdl, opts: &PlayOptions) -> Resul
                 perf_hitches = 0;
                 perf_underruns = 0;
                 perf_skipped = 0;
+                worst_ms = -1.0;
             }
+            tail_ms = [now_frame.elapsed().as_secs_f64() * 1000.0, 0.0, 0.0];
         }
         if app.message_frames > 0 {
             app.message_frames -= 1;
         }
         // Save de bateria periódico (a cada ~10 s), em thread.
         if app.frames % 600 == 0 {
+            let t = logging.then(Instant::now);
             app.save_battery_periodic();
+            if let Some(t) = t { tail_ms[1] = t.elapsed().as_secs_f64() * 1000.0; }
         }
         if let Some(max) = opts.max_frames {
             if app.frames >= max {
@@ -995,6 +1003,7 @@ pub(super) fn run_game(mut app: App, sdl: &mut Sdl, opts: &PlayOptions) -> Resul
         next_frame = frame_deadline(next_frame, frame_time, now);
         if next_frame > now {
             std::thread::sleep(next_frame - now);
+            if logging { tail_ms[2] = now.elapsed().as_secs_f64() * 1000.0; }
         }
     }
 

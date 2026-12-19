@@ -92,6 +92,11 @@ impl Gba {
         std::mem::swap(&mut b.rom, &mut self.bus.rom);
         std::mem::swap(&mut b.rom_fingerprint, &mut self.bus.rom_fingerprint);
         std::mem::swap(&mut b.bios, &mut self.bus.bios);
+        // O Bus temporário nasceu com uma ROM vazia. Refaça os ponteiros
+        // depois da troca, antes de qualquer acesso rápido ao cartucho.
+        b.refresh_read_pages();
+        b.refresh_waitcnt();
+        b.refresh_irq_pending();
         cpu.trace_enabled = self.cpu.trace_enabled;
         self.cpu = cpu;
         self.bus = b;

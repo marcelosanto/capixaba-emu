@@ -16,6 +16,8 @@ frontend = []
 # Ferramentas de desenvolvimento (diag/bench/test e --perf-log).
 # A build pública das releases NÃO ativa: só execução normal.
 dev-tools = []
+# Variante B para medir o layout no Cortex-A35 sem mudar a release.
+bus-agrupado = []
 
 [profile.release]
 opt-level = 3

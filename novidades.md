@@ -2,6 +2,9 @@
 
 ## 0.19.6 — 2026-12-19
 
+- Corrigido o erro de compilação no Linux ao identificar controles pela SDL2.
+- Corrigido um encerramento ao carregar estados do GBA. A leitura do cartucho e a temporização voltam a usar os dados da partida restaurada.
+- Ferramentas de desenvolvimento do R36S agora comparam cenas salvas, detalham travamentos e permitem treinar a otimização com quatro jogos na mesma versão.
 - Corrigida a falha ao criar e reabrir personagens nas traduções brasileiras de Zelda A Link to the Past & Four Swords e The Minish Cap.
 - Ajustada a busca de instruções Thumb no GBA para reduzir acessos ao cache durante a emulação no R36S.
 - EEPROM de 8 KiB reconhecida pelo código do cartucho e pela assinatura do DMA mesmo sem a string na ROM traduzida, janela EEPROM em todo o endereço do jogo, arquivo .sav criado já no primeiro save periódico e pasta reserva automática se a pasta da ROM estiver somente-leitura no R36S, com aviso na tela.

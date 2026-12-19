@@ -41,7 +41,7 @@ extern "C" {
     pub(super) fn SDL_JoystickClose(j: *mut c_void);
     pub(super) fn SDL_JoystickName(j: *mut c_void) -> *const c_char;
     pub(super) fn SDL_JoystickGetGUID(j: *mut c_void) -> JoystickGuid;
-    pub(super) fn SDL_JoystickGUIDToString(guid: JoystickGuid, buf: *mut c_char, len: c_int);
+    pub(super) fn SDL_JoystickGetGUIDString(guid: JoystickGuid, buf: *mut c_char, len: c_int);
     pub(super) fn SDL_JoystickInstanceID(j: *mut c_void) -> c_int;
     pub(super) fn SDL_ShowCursor(toggle: c_int) -> c_int;
     pub(super) fn SDL_OpenAudioDevice(
@@ -463,7 +463,7 @@ impl Sdl {
                 String::new()
             } else {
                 let mut buf = [0 as c_char; 64];
-                SDL_JoystickGUIDToString(
+                SDL_JoystickGetGUIDString(
                     SDL_JoystickGetGUID(joystick), buf.as_mut_ptr(), 64,
                 );
                 std::ffi::CStr::from_ptr(buf.as_ptr()).to_string_lossy().into_owned()

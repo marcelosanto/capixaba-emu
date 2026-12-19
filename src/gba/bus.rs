@@ -331,7 +331,45 @@ impl Rtc {
     }
 }
 
+// Variante B: custos e prazos juntos antes dos contadores e da tabela.
+// A serialização de estados é campo a campo, independente deste layout.
+#[cfg_attr(feature = "bus-agrupado", repr(C, align(64)))]
 pub struct Bus {
+    // Ciclos desde a última sincronização e prazo absoluto relativo a ela.
+    pub(super) timer_pending: u32,
+    pub(super) timer_deadline: u32,
+    /// Ciclos de barramento (waitstates) acumulados no passo atual (task 18).
+    pub(super) access_cycles: u32,
+    /// Ciclos gastos por DMA: a CPU fica parada (contenção básica).
+    pub(super) dma_cycles: u32,
+    /// Último endereço acessado, pra distinguir acesso sequencial (S)
+    /// de não-sequencial (N) nos waitstates de ROM.
+    pub(super) last_access: u32,
+    /// Prefetch do WAITCNT (bit 14, task 38): buffer de até 8 halfwords
+    /// a partir de prefetch_start, enchido durante ciclos livres.
+    pub(super) prefetch_start: u32,
+    pub(super) audio_window_cycles: u32,
+    pub(super) current_pc: u32,
+    pub(super) sram_cost: u32,
+    pub(super) prefetch_halfwords: u8,
+    pub(super) halted: bool,
+    pub(super) prefetch_on: bool,
+    /// IRQ pendente cacheado (task 46): IE & IF & IME sem reler o IO
+    /// a cada instrução. Atualizado em escrita 0x200/0x202/0x208 e
+    /// em request_irq; recalculado ao restaurar estado.
+    pub(super) irq_pending_cached: bool,
+    /// WAITCNT decodificado (task 46): custo de halfword ROM por região
+    /// [WS0/WS1/WS2][não-sequencial/sequencial], SRAM e prefetch ligado.
+    /// Recalculado só na escrita em 0x204, não a cada acesso.
+    pub(super) rom_half_cost: [[u32; 2]; 3],
+    pub(super) profile: crate::CoreProfile,
+    /// Page table de leitura (0.19.6): por região (addr>>24),
+    /// ponteiro base + máscara + custo — leitura de dados sem
+    /// match de região nem bounds check. Ponteiros são das
+    /// alocações Box/Arc do próprio Bus (estáveis ao mover o
+    /// Bus); trocar a ROM exige refresh_read_pages().
+    pub(super) read_pages: [ReadPage; 16],
+
     pub(super) rom: Arc<[u8]>,
     pub(super) rom_fingerprint: u64,
     pub(super) bios: Box<[u8; 0x4000]>,
@@ -355,10 +393,6 @@ pub struct Bus {
     pub(super) eeprom_read: VecDeque<u8>,
     pub(super) dma: [Dma; 4],
     pub(super) timers: [Timer; 4],
-    // Ciclos desde a última sincronização e prazo absoluto relativo a ela.
-    pub(super) timer_pending: u32,
-    pub(super) timer_deadline: u32,
-    pub(super) profile: crate::CoreProfile,
     pub(super) fifo: [VecDeque<i8>; 2],
     /// Linha do tempo do DirectSound na janela de áudio corrente:
     /// (offset em ciclos, ds_current após o overflow). Sem isto, um
@@ -369,44 +403,13 @@ pub struct Bus {
     /// offsets certos, mantendo o agrupamento de 512 ciclos.
     pub(super) ds_events: VecDeque<(u32, [i8; 2])>,
     pub(super) ds_audio_start: [i8; 2],
-    pub(super) audio_window_cycles: u32,
-    pub(super) halted: bool,
     pub(super) last_bios_word: u32,
-    pub(super) current_pc: u32,
     pub(super) key_state: u16,
     pub(super) bg_ref: [[i32; 2]; 2],
     pub(super) sound: Sound,
-    /// Ciclos de barramento (waitstates) acumulados no passo atual (task 18).
-    pub(super) access_cycles: u32,
-    /// Ciclos gastos por DMA: a CPU fica parada (contenção básica).
-    pub(super) dma_cycles: u32,
-    /// Último endereço acessado, pra distinguir acesso sequencial (S)
-    /// de não-sequencial (N) nos waitstates de ROM.
-    pub(super) last_access: u32,
-    /// Prefetch do WAITCNT (bit 14, task 38): buffer de até 8 halfwords
-    /// a partir de prefetch_start, enchido durante ciclos livres.
-    pub(super) prefetch_start: u32,
-    pub(super) prefetch_halfwords: u8,
     /// Cache de paleta já convertida pra RGB888 (task 09).
     pub(super) palette_cache: Box<[u32; 512]>,
     pub(super) rtc: Rtc,
-    /// WAITCNT decodificado (task 46): custo de halfword ROM por região
-    /// [WS0/WS1/WS2][não-sequencial/sequencial], SRAM e prefetch ligado.
-    /// Recalculado só na escrita em 0x204, não a cada acesso.
-    pub(super) rom_half_cost: [[u32; 2]; 3],
-    /// Page table de leitura (0.19.6): por região (addr>>24),
-    /// ponteiro base + máscara + custo — leitura de dados sem
-    /// match de região nem bounds check. Ponteiros são das
-    /// alocações Box/Arc do próprio Bus (estáveis ao mover o
-    /// Bus); trocar a ROM exige refresh_read_pages().
-    pub(super) read_pages: [ReadPage; 16],
-
-    pub(super) sram_cost: u32,
-    pub(super) prefetch_on: bool,
-    /// IRQ pendente cacheado (task 46): IE & IF & IME sem reler o IO
-    /// a cada instrução. Atualizado em escrita 0x200/0x202/0x208 e
-    /// em request_irq; recalculado ao restaurar estado.
-    pub(super) irq_pending_cached: bool,
     /// Cache de instruções pré-decodificadas + blocos (tasks 44/48):
     /// direct-mapped por PC+estado, guarda opcode e classe decodificada.
     /// ROM é imutável; EWRAM/IWRAM invalidam por geração de sub-região
@@ -1038,6 +1041,10 @@ impl Bus {
                     } else { 0xFF };
             }
         }
+        #[cfg(feature = "dev-tools")]
+        if self.profile.enabled && addr >> 24 == 4 {
+            self.profile.observe_io(self.current_pc, addr, 1);
+        }
         self.charge(addr, 1);
         self.read8_inner(addr)
     }
@@ -1096,6 +1103,10 @@ impl Bus {
                         unsafe { ((page.ptr + off) as *const u16).read_unaligned() }.to_le()
                     } else { 0xFFFF };
             }
+        }
+        #[cfg(feature = "dev-tools")]
+        if self.profile.enabled && addr >> 24 == 4 {
+            self.profile.observe_io(self.current_pc, addr, 2);
         }
         self.charge(addr, 2);
         self.read16_inner(addr)
@@ -1158,6 +1169,10 @@ impl Bus {
                         unsafe { ((page.ptr + off) as *const u32).read_unaligned() }.to_le()
                     } else { 0xFFFF_FFFF };
             }
+        }
+        #[cfg(feature = "dev-tools")]
+        if self.profile.enabled && addr >> 24 == 4 {
+            self.profile.observe_io(self.current_pc, addr, 4);
         }
         self.charge(addr, 4);
         self.read32_inner(addr)
@@ -1243,6 +1258,8 @@ impl Bus {
 
     #[inline(always)]
     pub fn write8(&mut self, addr: u32, val: u8) {
+        #[cfg(feature = "dev-tools")]
+        if self.profile.enabled { self.profile.break_poll(); }
         match addr >> 24 {
             0x02 => {
                 self.account(addr, 3, false);
@@ -1301,6 +1318,8 @@ impl Bus {
 
     #[inline(always)]
     pub fn write16(&mut self, addr: u32, val: u16) {
+        #[cfg(feature = "dev-tools")]
+        if self.profile.enabled { self.profile.break_poll(); }
         let a = addr & !1;
         match a >> 24 {
             0x02 => {
@@ -1383,6 +1402,8 @@ impl Bus {
 
     #[inline(always)]
     pub fn write32(&mut self, addr: u32, val: u32) {
+        #[cfg(feature = "dev-tools")]
+        if self.profile.enabled { self.profile.break_poll(); }
         // Caminho quente fundido (0.15.0) pra RAM/ROM.
         let a = addr & !3;
         match a >> 24 {

@@ -1319,3 +1319,59 @@ fn zelda_dma3_le_save_apos_reinicio_com_preenchimento_alto() {
         assert_eq!(restart.save_ram(), game.save_ram());
     }
 }
+
+#[cfg(feature = "dev-tools")]
+#[test]
+fn polling_apenas_pc_repetido_sem_escrita_e_sem_saltar_ciclos() {
+    let mut b = Bus::new(rom_with(&[0xeaff_fffe]).into());
+    b.profile.enabled = true;
+    for (i, addr) in [0x04000004, 0x04000006, 0x04000202].into_iter().enumerate() {
+        b.current_pc = 0x08000100;
+        b.read16(addr);
+        b.profile.instructions += 3;
+        b.profile.total_cycles += 12;
+        b.read16(addr);
+        assert_eq!(b.profile.poll_cycles[i], 12);
+        b.write8(0x03000000, 1);
+        b.profile.instructions += 4;
+        b.profile.total_cycles += 20;
+        b.read16(addr);
+        b.current_pc += 2;
+        b.profile.instructions += 1;
+        b.profile.total_cycles += 1;
+        b.read16(addr);
+        assert_eq!(b.profile.poll_cycles[i], 12);
+    }
+    b.profile.reset();
+    assert_eq!(b.profile.poll_cycles, [0; 3]);
+}
+
+#[cfg(feature = "bus-agrupado")]
+#[test]
+fn bus_prazos_e_waitcnt_na_primeira_linha() {
+    assert_eq!(std::mem::align_of::<Bus>(), 64);
+    assert!(std::mem::offset_of!(Bus, rom_half_cost) + 24 <= 64);
+    assert_eq!(std::mem::offset_of!(Bus, profile), 64);
+}
+
+#[test]
+fn estado_reconstroi_paginas_rom_waitcnt_e_irq() {
+    let mut g = Gba::new(rom_with(&[0x12345678]));
+    g.bus.write_io16(0x204, 0x4014);
+    g.bus.set_io16(0x200, 1);
+    g.bus.set_io16(0x202, 1);
+    g.bus.set_io16(0x208, 1);
+    let state = g.save_state();
+    g.bus.write_io16(0x204, 0);
+    for _ in 0..2 {
+        assert!(g.load_state(&state));
+        assert!(g.bus.irq_pending_cached && g.bus.prefetch_on);
+        assert_eq!(g.bus.rom_half_cost[0], [3, 1]);
+        for r in 8..=12 {
+            assert_eq!(g.bus.read_pages[r].ptr, g.bus.rom.as_ptr() as usize);
+        }
+        assert_eq!(g.bus.read8(0x08000001), 0x56);
+        assert_eq!(g.bus.read16(0x0a000002), 0x1234);
+        assert_eq!(g.bus.read32(0x0c000000), 0x12345678);
+    }
+}

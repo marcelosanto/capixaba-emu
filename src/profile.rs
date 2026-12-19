@@ -112,6 +112,7 @@ pub(crate) const DMA: usize = 2;
 pub(crate) const SOUND: usize = 3;
 
 #[derive(Default, Clone, Copy)]
+#[cfg_attr(feature = "bus-agrupado", repr(C))]
 pub struct CoreProfile {
     pub enabled: bool,
     pub ns: [u64; 4],
@@ -131,9 +132,45 @@ pub struct CoreProfile {
     pub fetch_thumb: u64,
     pub cache_hits: u64,
     pub cache_misses: u64,
+    /// Estimativa de ciclos entre leituras repetidas: DISPSTAT, VCOUNT, IF.
+    #[cfg(feature = "dev-tools")]
+    pub poll_cycles: [u64; 3],
+    #[cfg(feature = "dev-tools")]
+    poll: Option<(u32, u32, u64, u64)>,
 }
 
 impl CoreProfile {
+    // Só observa. Nunca adianta o relógio nem omite a leitura ou IRQ.
+    #[cfg(feature = "dev-tools")]
+    pub(crate) fn break_poll(&mut self) { self.poll = None; }
+
+    #[cfg(feature = "dev-tools")]
+    pub(crate) fn observe_io(&mut self, pc: u32, addr: u32, width: u32) {
+        let index = match (addr & !1, width) {
+            (0x04000004, _) => 0,
+            (0x04000006, _) => 1,
+            (0x04000202, _) | (0x04000200, 4) => 2,
+            _ => return self.break_poll(),
+        };
+        let next = (pc, addr, self.total_cycles, self.instructions);
+        if let Some((last_pc, last_addr, cycles, ins)) = self.poll.replace(next) {
+            if pc == last_pc && addr == last_addr && (1..=16).contains(&(self.instructions - ins)) {
+                self.poll_cycles[index] += self.total_cycles - cycles;
+            }
+        }
+    }
+
+    /// CPU e barramento são estimativas. PPU, timers, DMA e som usam relógio.
+    pub fn cpu_bus_irq_ms(&self, core_ms: f64) -> [f64; 3] {
+        let rest = (core_ms - self.ns.iter().sum::<u64>() as f64 / 1e6).max(0.0);
+        let denom = (self.bus_accesses + self.instructions).max(1) as f64;
+        let bus = rest * (self.bus_accesses as f64 / denom).min(0.95);
+        let irq = rest * (self.irq_entries as f64 * 3.0 / self.total_cycles.max(1) as f64).min(0.5);
+        [(rest - bus - irq).max(0.0), bus, irq]
+    }
+
+    pub fn ppu_ms(&self) -> f64 { self.ns[PPU] as f64 / 1e6 }
+
     #[inline]
     pub(crate) fn count_region(&mut self, addr: u32, count: u64) {
         self.regions[((addr >> 24) as usize).min(16)] += count;
