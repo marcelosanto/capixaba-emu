@@ -3,26 +3,139 @@
 use super::*;
 
 impl App {
+    /// Controle conectado/desconectado (task 67). No Android
+    /// (touch_allowed), controle conectado esconde o overlay
+    /// touch; desconectar traz de volta. No desktop o touch nem
+    /// existe, então nada muda. Nome/GUID alimentam o menu e o
+    /// perfil de mapeamento.
+    pub(super) fn set_pad_connected(&mut self, connected: bool, name: &str, guid: &str) {
+        let changed = connected != self.pad_connected || guid != self.pad_guid;
+        self.pad_connected = connected;
+        self.pad_name = name.to_owned();
+        self.pad_guid = guid.to_owned();
+        if connected {
+            self.refresh_pad();
+            if self.touch_allowed {
+                self.touch_visible = false;
+                self.touch_fingers.clear();
+                self.refresh_touch();
+                self.touch_drawn_key = None;
+            }
+            if changed && !name.is_empty() {
+                self.say(format!("Controle conectado: {name}"));
+            }
+        } else {
+            self.controller_removed();
+            if self.touch_allowed && !self.touch_edit {
+                self.touch_visible = true;
+                self.touch_drawn_key = None;
+            }
+            if changed {
+                self.say("Controle desconectado");
+            }
+        }
+        self.overlay_key = None;
+    }
+
     /// Controle removido: zera botões/eixos pra não ficar botão
-    /// preso; o fechamento do ponteiro é do Sdl::close_controller.
+    /// preso; o fechamento do ponteiro é do Sdl.
     pub(super) fn controller_removed(&mut self) {
         self.pad = Input::default();
+        self.pad_buttons_held = [false; 32];
+        self.pad_hat = 0;
         self.pad_rewind = false;
+        self.pad_capture = None;
         self.r2_held = false;
         self.r2_combo = false;
         self.axis_x = 0;
         self.axis_y = 0;
+        self.axis_rx = 0;
+        self.axis_ry = 0;
+    }
+
+    /// Recalcula o Input do controle a partir dos botões físicos
+    /// segurados + mapa vigente (perfil do GUID). Aliases X/Y/
+    /// Guide valem só se o botão não foi remapeado (e X/Y fora
+    /// do turbo, que pulsa em current_input).
+    pub(super) fn refresh_pad(&mut self) {
+        let profile = self.settings.pad_profile(&self.pad_guid);
+        let mut pad = Input::default();
+        let mut rewind = false;
+        for (button, held) in self.pad_buttons_held.iter().enumerate() {
+            if !held {
+                continue;
+            }
+            let button = button as u8;
+            match profile.action_of(button) {
+                Some(PadAction::A) => pad.a = true,
+                Some(PadAction::B) => pad.b = true,
+                Some(PadAction::L) => pad.l = true,
+                Some(PadAction::R) => pad.r = true,
+                Some(PadAction::Select) => pad.select = true,
+                Some(PadAction::Start) => pad.start = true,
+                Some(PadAction::Up) => pad.up = true,
+                Some(PadAction::Down) => pad.down = true,
+                Some(PadAction::Left) => pad.left = true,
+                Some(PadAction::Right) => pad.right = true,
+                Some(PadAction::Menu) => {}
+                Some(PadAction::Rewind) => rewind = true,
+                None => match button {
+                    2 if profile.turbo & 1 == 0 => pad.a = true, // X
+                    3 if profile.turbo & 2 == 0 => pad.b = true, // Y
+                    _ => {}
+                },
+            }
+        }
+        // Hat de joystick genérico (1 cima, 2 dir, 4 baixo, 8 esq).
+        pad.up |= self.pad_hat & 1 != 0;
+        pad.right |= self.pad_hat & 2 != 0;
+        pad.down |= self.pad_hat & 4 != 0;
+        pad.left |= self.pad_hat & 8 != 0;
+        self.pad = pad;
+        self.pad_rewind = rewind;
+    }
+
+    pub(super) fn pad_hat_event(&mut self, value: u8) {
+        self.pad_hat = value & 0x0F;
+        self.refresh_pad();
+    }
+
+    /// Captura de remapeamento expira em 10 s sem botão.
+    pub(super) fn pad_capture_tick(&mut self) {
+        if let Some((_, since)) = self.pad_capture {
+            if since.elapsed() > Duration::from_secs(10) {
+                self.pad_capture = None;
+                self.say("Remapeamento cancelado");
+                self.overlay_key = None;
+            }
+        }
     }
 
     pub(super) fn current_input(&self) -> Input {
         let mut i = self.kb;
         let p = self.pad;
         i.a |= p.a; i.b |= p.b; i.select |= p.select; i.start |= p.start;
-        i.right |= p.right || self.axis_x > 12000;
-        i.left |= p.left || self.axis_x < -12000;
-        i.down |= p.down || self.axis_y > 12000;
-        i.up |= p.up || self.axis_y < -12000;
+        i.right |= p.right; i.left |= p.left; i.down |= p.down; i.up |= p.up;
         i.l |= p.l; i.r |= p.r;
+        let profile = self.settings.pad_profile(&self.pad_guid);
+        if profile.analog_dpad {
+            let dz = profile.deadzone;
+            i.right |= self.axis_x > dz || self.axis_rx > dz;
+            i.left |= self.axis_x < -dz || self.axis_rx < -dz;
+            i.down |= self.axis_y > dz || self.axis_ry > dz;
+            i.up |= self.axis_y < -dz || self.axis_ry < -dz;
+        }
+        // Turbo X/Y: pulsa ~7,5 Hz (4 quadros ligado, 4 desligado)
+        // enquanto segurado, só se X/Y não foram remapeados.
+        let pulse = (self.frames / 4) % 2 == 0;
+        if pulse && profile.turbo & 1 != 0
+            && self.pad_buttons_held[2] && profile.action_of(2).is_none() {
+            i.a = true;
+        }
+        if pulse && profile.turbo & 2 != 0
+            && self.pad_buttons_held[3] && profile.action_of(3).is_none() {
+            i.b = true;
+        }
         let t = self.touch;
         i.a |= t.a; i.b |= t.b; i.select |= t.select; i.start |= t.start;
         i.right |= t.right; i.left |= t.left; i.down |= t.down; i.up |= t.up;
@@ -182,6 +295,11 @@ impl App {
         // Fora do Android/--touch, dedo/mouse não liga o overlay
         // nem alimenta o jogo (Linux/Windows: clique é clique).
         if !self.touch_allowed {
+            return;
+        }
+        // Controle conectado: toque não ressuscita o overlay
+        // (só o modo de edição, aberto pelo menu, mostra).
+        if self.pad_connected && !self.touch_edit {
             return;
         }
         self.touch_visible = true;
@@ -421,6 +539,12 @@ impl App {
     }
 
     pub(super) fn key(&mut self, sym: i32, down: bool, repeat: bool, canvas: &Canvas) {
+        if down && sym == 27 && self.pad_capture.is_some() {
+            self.pad_capture = None;
+            self.say("Remapeamento cancelado");
+            self.overlay_key = None;
+            return;
+        }
         // Teclas de jogo (estado)
         match sym {
             1073741903 => self.kb.right = down,
@@ -495,69 +619,87 @@ impl App {
 
     pub(super) fn pad_button(&mut self, button: u8, down: bool, canvas: &Canvas) {
         // SDL_GameControllerButton: A0 B1 X2 Y3 Back4 Guide5 Start6
-        // L3=7 R3=8 L=9 R=10 Up11 Down12 Left13 Right14
-        match button {
-            0 | 2 => self.pad.a = down,   // A e X
-            1 | 3 => self.pad.b = down,   // B e Y
-            4 => self.pad.select = down,
-            6 => self.pad.start = down,
-            9 => self.pad.l = down,
-            10 => self.pad.r = down,
-            11 => self.pad.up = down,
-            12 => self.pad.down = down,
-            13 => self.pad.left = down,
-            14 => self.pad.right = down,
-            8 => {                               // R3 = rewind
-                if down && !self.pad_rewind && !self.menu_open {
-                    if self.hardcore {
-                        self.say("Hardcore: rewind bloqueado");
-                    } else if !self.settings.rewind {
-                        self.say("Rewind desligado (aba Controles)");
+        // L3=7 R3=8 L=9 R=10 Up11 Down12 Left13 Right14 (+15..20)
+        if (button as usize) < self.pad_buttons_held.len() {
+            self.pad_buttons_held[button as usize] = down;
+        }
+        // Captura de remapeamento: o próximo botão apertado vira
+        // o botão da ação; conflito avisa e mantém o anterior.
+        if down {
+            if let Some((target, _)) = self.pad_capture.take() {
+                let guid = self.pad_guid.clone();
+                match self.settings.pad_profile_mut(&guid).assign(target, button) {
+                    Ok(()) => {
+                        self.refresh_pad();
+                        self.persist_settings();
+                        self.say(format!(
+                            "{} = {}", target.label(), pad_button_label(button as i16)
+                        ));
                     }
+                    Err(owner) => self.say(format!(
+                        "{} já é {} — mapeamento mantido",
+                        pad_button_label(button as i16), owner.label()
+                    )),
                 }
-                self.pad_rewind = down;
+                self.overlay_key = None;
+                return;
             }
-            _ => {}
+        }
+        let profile = self.settings.pad_profile(&self.pad_guid);
+        let action = profile.action_of(button);
+        let was_rewind = self.pad_rewind;
+        self.refresh_pad();
+        if down && self.pad_rewind && !was_rewind && !self.menu_open {
+            if self.hardcore {
+                self.say("Hardcore: rewind bloqueado");
+            } else if !self.settings.rewind {
+                self.say("Rewind desligado (aba Controles)");
+            }
         }
         if !down {
             return;
         }
-        // Combos estilo DraStic-KK / Arch-R
-        let combo_menu = (self.pad.select && (button == 2 || button == 6))
-            || button == 7   // L3
-            || button == 5;  // Guide/FN
-        if combo_menu {
+        // Combos estilo DraStic-KK / Arch-R: botão de Menu do mapa,
+        // Guide (se não remapeado), Select+X ou Select+Start.
+        let combo_menu = action == Some(PadAction::Menu)
+            || (button == 5 && action.is_none())
+            || (self.pad.select && (button == 2 || action == Some(PadAction::Start)));
+        if combo_menu && !self.touch_edit {
             self.handle_action(Action::Menu, canvas);
             return;
         }
-        // Select+R1 salva / Select+L1 carrega o slot atual, só no
+        // Select+R salva / Select+L carrega o slot atual, só no
         // jogo: no menu, L/R continua trocando de aba. O combo é
         // consumido (Select/L/R não chegam ao jogo enquanto
-        // segurados) e o retorno é a mensagem na tela do
-        // save/load (slot, vazio ou bloqueado no hardcore).
-        if !self.menu_open && self.pad.select && matches!(button, 9 | 10) {
+        // segurados) e o retorno é a mensagem na tela.
+        if !self.menu_open && self.pad.select
+            && matches!(action, Some(PadAction::L) | Some(PadAction::R)) {
             self.pad.select = false;
             self.pad.l = false;
             self.pad.r = false;
             self.handle_action(
-                if button == 10 { Action::Save } else { Action::Load },
+                if action == Some(PadAction::R) { Action::Save } else { Action::Load },
                 canvas,
             );
             return;
         }
         if self.menu_open || self.touch_edit {
-            let action = match button {
-                11 => Some(Action::Up),
-                12 => Some(Action::Down),
-                13 => Some(Action::Left),
-                14 => Some(Action::Right),
-                9 => Some(Action::TabPrev),
-                10 => Some(Action::TabNext),
-                0 => Some(Action::Confirm),
-                1 => Some(Action::Back),
+            let menu_action = match action {
+                Some(PadAction::Up) => Some(Action::Up),
+                Some(PadAction::Down) => Some(Action::Down),
+                Some(PadAction::Left) => Some(Action::Left),
+                Some(PadAction::Right) => Some(Action::Right),
+                Some(PadAction::L) => Some(Action::TabPrev),
+                Some(PadAction::R) => Some(Action::TabNext),
+                Some(PadAction::A) => Some(Action::Confirm),
+                Some(PadAction::B) => Some(Action::Back),
+                // Aliases de navegação quando A/B foram remapeados
+                // pra longe: X confirma, Y volta (se livres).
+                None if button == 2 => Some(Action::Confirm),
+                None if button == 3 => Some(Action::Back),
                 _ => None,
             };
-            if let Some(a) = action {
+            if let Some(a) = menu_action {
                 self.handle_action(a, canvas);
             }
         }

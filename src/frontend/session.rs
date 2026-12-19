@@ -126,6 +126,10 @@ pub(super) fn session(
                 continue;
             }
         };
+        let mut app = app;
+        // Controle já conectado ao abrir: nome/GUID pro menu e,
+        // no Android, touch nasce oculto (task 67).
+        app.set_pad_connected(sdl.pad_connected(), &sdl.pad_name.clone(), &sdl.pad_guid.clone());
         sdl.resize_game(app.sys.width(), app.sys.height());
         sdl.clear_audio();
         match run_game(app, &mut sdl, &opts)? {
@@ -269,8 +273,46 @@ pub(super) fn run_browser(
                         _ => {}
                     }
                 }
-                EV_CONTROLLER_DEVICEADDED => sdl.open_controller(),
-                EV_CONTROLLER_DEVICEREMOVED => sdl.close_controller(),
+                EV_CONTROLLER_DEVICEADDED | EV_JOY_DEVICEADDED => {
+                    sdl.open_controller_index(event_which(&event));
+                }
+                EV_CONTROLLER_DEVICEREMOVED | EV_JOY_DEVICEREMOVED => {
+                    sdl.close_controller_instance(event_which(&event));
+                }
+                EV_JOY_BUTTONDOWN => match event[12] {
+                    11 => browser.move_selection(-1),
+                    12 => browser.move_selection(1),
+                    13 => browser.move_selection(-12),
+                    14 => browser.move_selection(12),
+                    0 | 6 => chosen = browser.activate(),
+                    1 => {
+                        if !browser.back() {
+                            quit = true;
+                        }
+                    }
+                    9 => browser.set_mode(browser.mode.cycle(-1)),
+                    10 => browser.set_mode(browser.mode.cycle(1)),
+                    _ => {}
+                },
+                EV_JOY_HAT => {
+                    if event[12] == 0 {
+                        match event[13] {
+                            1 => browser.move_selection(-1),
+                            4 => browser.move_selection(1),
+                            8 => browser.move_selection(-12),
+                            2 => browser.move_selection(12),
+                            _ => {}
+                        }
+                    }
+                }
+                EV_JOY_AXIS => {
+                    let value = i16::from_le_bytes(event[16..18].try_into().unwrap());
+                    match event[12] {
+                        0 => axis_x = value,
+                        1 => axis_y = value,
+                        _ => {}
+                    }
+                }
                 EV_FINGERDOWN => {
                     let (_, nx, ny) = finger_event(&event);
                     let (x, y) = sdl.to_logical(nx, ny);
@@ -564,6 +606,7 @@ pub(super) fn run_game(mut app: App, sdl: &mut Sdl, opts: &PlayOptions) -> Resul
 
     while !app.quit && !app.open_browser {
         app.poll_save_thread();
+        app.pad_capture_tick();
         let (lw, lh) = sdl.sync_logical();
         app.set_touch_layout(lw, lh);
         let before = (app.menu_open, app.effective_speed(), app.settings.speed, app.settings.sound_on, app.settings.frameskip, app.settings.audio_latency_ms);
@@ -589,10 +632,38 @@ pub(super) fn run_game(mut app: App, sdl: &mut Sdl, opts: &PlayOptions) -> Resul
                     let value = i16::from_le_bytes(event[16..18].try_into().unwrap());
                     app.pad_axis(event[12], value);
                 }
-                EV_CONTROLLER_DEVICEADDED => sdl.open_controller(),
-                EV_CONTROLLER_DEVICEREMOVED => {
-                    sdl.close_controller();
-                    app.controller_removed();
+                EV_CONTROLLER_DEVICEADDED | EV_JOY_DEVICEADDED => {
+                    sdl.open_controller_index(event_which(&event));
+                    app.set_pad_connected(
+                        sdl.pad_connected(), &sdl.pad_name.clone(), &sdl.pad_guid.clone(),
+                    );
+                }
+                EV_CONTROLLER_DEVICEREMOVED | EV_JOY_DEVICEREMOVED => {
+                    if sdl.close_controller_instance(event_which(&event)) {
+                        // Outro controle pode ter assumido no lugar.
+                        app.set_pad_connected(
+                            sdl.pad_connected(), &sdl.pad_name.clone(), &sdl.pad_guid.clone(),
+                        );
+                    }
+                }
+                EV_JOY_BUTTONDOWN | EV_JOY_BUTTONUP => {
+                    // Joystick genérico: botões como estão (o mapa
+                    // padrão cobre os layouts comuns); GameController
+                    // já gera os eventos próprios, sem duplicar.
+                    if sdl.controller.is_null() {
+                        app.pad_button(event[12], ev_type == EV_JOY_BUTTONDOWN, &canvas);
+                    }
+                }
+                EV_JOY_AXIS => {
+                    if sdl.controller.is_null() {
+                        let value = i16::from_le_bytes(event[16..18].try_into().unwrap());
+                        app.pad_axis(event[12], value);
+                    }
+                }
+                EV_JOY_HAT => {
+                    if sdl.controller.is_null() && event[12] == 0 {
+                        app.pad_hat_event(event[13]);
+                    }
                 }
                 EV_FINGERDOWN | EV_FINGERMOTION | EV_FINGERUP => {
                     let (finger, nx, ny) = finger_event(&event);

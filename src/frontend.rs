@@ -48,7 +48,7 @@ use session::{audio_ready_alvo, truncate_to_width};
 use session::{audio_ready, auto_skip, frame_deadline};
 use touch::{Orientation, TouchButton, TouchTheme};
 use color::{filter_pixels, ColorLut};
-use config::{ScaleMode, Scope, Settings, Smoothing};
+use config::{pad_button_label, PadAction, ScaleMode, Scope, Settings, Smoothing};
 use cheats::CheatEntry;
 use browser::{Browser, Library, Mode as BrowserMode};
 use storage::{Battery, write_atomic};
@@ -190,6 +190,10 @@ struct OverlayKey {
     hardcore: bool,
     confirm_hardcore: bool,
     hide_switch_game: bool,
+    pad_connected: bool,
+    pad_name: String,
+    pad_capture: Option<PadAction>,
+    pad_remap_target: usize,
     touch_allowed: bool,
     touch_edit: bool,
     touch_edit_selected: usize,
@@ -208,12 +212,13 @@ pub const TAB_JOGO: usize = 3;
 pub const TAB_SISTEMA: usize = 4;
 const TABS: [&str; 5] = ["VÍDEO", "ÁUDIO", "CONTROLES", "JOGO", "SISTEMA"];
 /// Linhas por aba (ver menu_row).
-const TAB_ROWS: [usize; 5] = [11, 4, 12, 13, 4];
+const TAB_ROWS: [usize; 5] = [11, 4, 18, 13, 4];
 // Vídeo: Escala, Posição vertical, Suavização, Filtro LCD, Scanlines,
 // Correção de cor, Saturação, Brilho, Contraste, Gamma, Paleta GB
 // Áudio: Som, Volume, Canais, Latência alvo
-// Controles: informações, Rewind ligado/intervalo (task 85;
-// remapeamento é a task 67)
+// Controles: controle conectado (nome/GUID), remapeamento por
+// GUID, zona morta, analógico, turbo, informações, Rewind
+// ligado/intervalo (task 85), touch (task 92)
 // Jogo: Continuar, Trocar de jogo (task 68; oculta no
 // R36S/Arch-R — quem lança é o EmulationStation), Salvar estado,
 // Carregar estado, Slot, Carregar estado ao iniciar, Velocidade,
@@ -312,6 +317,19 @@ struct App {
     suspended: bool,
     axis_x: i16,
     axis_y: i16,
+    axis_rx: i16,
+    axis_ry: i16,
+    /// Controle conectado (task 67): nome/GUID do SDL, botões
+    /// físicos segurados (recalcula o Input pelo mapa vigente,
+    /// sem botão preso ao remapear/desconectar) e captura de
+    /// remapeamento em curso.
+    pad_connected: bool,
+    pad_name: String,
+    pad_guid: String,
+    pad_buttons_held: [bool; 32],
+    pad_hat: u8,
+    pad_remap_target: usize,
+    pad_capture: Option<(PadAction, Instant)>,
     fast_forward: bool,
     /// R2 (gatilho direito) segurado: acelera enquanto segurar.
     r2_held: bool,
@@ -467,6 +485,15 @@ impl App {
             suspended: false,
             axis_x: 0,
             axis_y: 0,
+            axis_rx: 0,
+            axis_ry: 0,
+            pad_connected: false,
+            pad_name: String::new(),
+            pad_guid: String::new(),
+            pad_buttons_held: [false; 32],
+            pad_hat: 0,
+            pad_remap_target: 0,
+            pad_capture: None,
             fast_forward: false,
             r2_held: false,
             r2_combo: false,
@@ -703,6 +730,8 @@ impl App {
         match axis {
             0 => self.axis_x = value,
             1 => self.axis_y = value,
+            2 => self.axis_rx = value,
+            3 => self.axis_ry = value,
             5 => {
                 let held = if self.r2_held { value > 8000 } else { value > 12000 };
                 if held == self.r2_held {
@@ -1048,7 +1077,7 @@ impl App {
     fn menu_logical_row(&self, tab: usize, visible: usize) -> usize {
         if tab == TAB_JOGO && self.hide_switch_game && visible >= 1 {
             visible + 1
-        } else if tab == TAB_CONTROLES && !self.touch_allowed && visible >= 6 {
+        } else if tab == TAB_CONTROLES && !self.touch_allowed && visible >= 12 {
             visible + 5
         } else {
             visible
@@ -1097,18 +1126,42 @@ impl App {
                 if s.mono { "Mono".into() } else { "Estéreo".into() }),
             (TAB_AUDIO, _) => ("Latência alvo".into(),
                 format!("{} ms", s.audio_latency_ms)),
-            (TAB_CONTROLES, 0) => ("Menu: L3, Select+X ou Esc".into(), String::new()),
-            (TAB_CONTROLES, 1) => ("Abas: L/R ou Q/W".into(), String::new()),
-            (TAB_CONTROLES, 2) => ("Rewind: segurar R3 ou Backspace".into(), String::new()),
-            (TAB_CONTROLES, 3) => ("Turbo: X/Y viram A/B".into(), String::new()),
-            (TAB_CONTROLES, 4) => ("Rewind".into(), match (self.hardcore, s.rewind) {
+            (TAB_CONTROLES, 0) => ("Controle".into(), if self.pad_connected {
+                if self.pad_name.is_empty() { "Conectado".into() }
+                else { self.pad_name.chars().take(24).collect() }
+            } else { "Nenhum".into() }),
+            (TAB_CONTROLES, 1) => ("Remapear botão".into(), {
+                let target = PadAction::ALL[self.pad_remap_target];
+                if self.pad_capture.is_some() {
+                    format!("{}: aperte um botão…", target.label())
+                } else {
+                    let profile = s.pad_profile(&self.pad_guid);
+                    format!("{} = {}", target.label(),
+                            pad_button_label(profile.map[target.index()]))
+                }
+            }),
+            (TAB_CONTROLES, 2) => ("Zona morta do analógico".into(),
+                format!("{}%", s.pad_profile(&self.pad_guid).deadzone as i32 * 100 / 32767)),
+            (TAB_CONTROLES, 3) => ("Analógico como D-pad".into(),
+                if s.pad_profile(&self.pad_guid).analog_dpad { "Ligado".into() }
+                else { "Desligado".into() }),
+            (TAB_CONTROLES, 4) => ("Turbo X/Y".into(), match s.pad_profile(&self.pad_guid).turbo {
+                1 => "X pulsa A".into(), 2 => "Y pulsa B".into(),
+                3 => "X/Y pulsam A/B".into(), _ => "Desligado".into(),
+            }),
+            (TAB_CONTROLES, 5) => ("Restaurar mapeamento".into(), String::new()),
+            (TAB_CONTROLES, 6) => ("Menu: L3, Select+X ou Esc".into(), String::new()),
+            (TAB_CONTROLES, 7) => ("Abas: L/R ou Q/W".into(), String::new()),
+            (TAB_CONTROLES, 8) => ("Rewind: segurar R3 ou Backspace".into(), String::new()),
+            (TAB_CONTROLES, 9) => ("Select+R1/L1 estado · R2 acelera".into(), String::new()),
+            (TAB_CONTROLES, 10) => ("Rewind".into(), match (self.hardcore, s.rewind) {
                 (true, _) => "Bloqueado (hardcore)".into(),
                 (false, true) => "Ligado".into(),
                 (false, false) => "Desligado".into(),
             }),
-            (TAB_CONTROLES, 5) => ("Intervalo do rewind".into(),
+            (TAB_CONTROLES, 11) => ("Intervalo do rewind".into(),
                 format!("{} quadros", s.rewind_interval)),
-            (TAB_CONTROLES, 6) => ("Skin touch".into(), {
+            (TAB_CONTROLES, 12) => ("Skin touch".into(), {
                 let profile = s.touch_profile(self.kind);
                 if profile.theme == TouchTheme::Personalizado {
                     format!("{} ({}/11 PNG)", profile.theme.label(), self.skin_images.count)
@@ -1116,13 +1169,13 @@ impl App {
                     profile.theme.label().into()
                 }
             }),
-            (TAB_CONTROLES, 7) => ("Botões touch: opacidade".into(),
+            (TAB_CONTROLES, 13) => ("Botões touch: opacidade".into(),
                 format!("{}%", s.touch_profile(self.kind).opacity)),
-            (TAB_CONTROLES, 8) => ("Botões touch: tamanho".into(),
+            (TAB_CONTROLES, 14) => ("Botões touch: tamanho".into(),
                 format!("{}%", s.touch_profile(self.kind).size)),
-            (TAB_CONTROLES, 9) => ("Editar posições touch".into(), String::new()),
-            (TAB_CONTROLES, 10) => ("Restaurar layout touch".into(), String::new()),
-            (TAB_CONTROLES, _) => ("Select+R1/L1 estado · R2 acelera · Select+R2 fixa".into(), String::new()),
+            (TAB_CONTROLES, 15) => ("Editar posições touch".into(), String::new()),
+            (TAB_CONTROLES, 16) => ("Restaurar layout touch".into(), String::new()),
+            (TAB_CONTROLES, _) => ("Select+R2 fixa velocidade".into(), String::new()),
             (TAB_JOGO, 0) => ("Continuar".into(), String::new()),
             (TAB_JOGO, 1) => ("Trocar de jogo".into(), String::new()),
             (TAB_JOGO, 2) => ("Salvar estado".into(), String::new()),
@@ -1266,22 +1319,43 @@ impl App {
                 let i = speeds.iter().position(|&v| v == s.speed).unwrap_or(0) as i32;
                 s.speed = speeds[(i + dir).rem_euclid(speeds.len() as i32) as usize];
             }
+            (TAB_CONTROLES, 1) => {
+                self.pad_remap_target =
+                    (self.pad_remap_target as i32 + dir).rem_euclid(12) as usize;
+                changed = false; // só escolhe o alvo; A captura
+            }
+            (TAB_CONTROLES, 2) => {
+                let guid = self.pad_guid.clone();
+                let profile = s.pad_profile_mut(&guid);
+                profile.deadzone = (profile.deadzone as i32 + dir * 2000)
+                    .clamp(0, 24000) as i16;
+            }
+            (TAB_CONTROLES, 3) => {
+                let guid = self.pad_guid.clone();
+                let profile = s.pad_profile_mut(&guid);
+                profile.analog_dpad = !profile.analog_dpad;
+            }
             (TAB_CONTROLES, 4) => {
+                let guid = self.pad_guid.clone();
+                let profile = s.pad_profile_mut(&guid);
+                profile.turbo = (profile.turbo as i32 + dir).rem_euclid(4) as u8;
+            }
+            (TAB_CONTROLES, 10) => {
                 s.rewind = !s.rewind;
             }
-            (TAB_CONTROLES, 5) => {
+            (TAB_CONTROLES, 11) => {
                 let all = [15u16, 30, 60, 120];
                 let i = all.iter().position(|&v| v == s.rewind_interval).unwrap_or(1) as i32;
                 s.rewind_interval = all[(i + dir).rem_euclid(4) as usize];
             }
-            (TAB_CONTROLES, 6) => {
+            (TAB_CONTROLES, 12) => {
                 let profile = s.touch_profile_mut(kind);
                 profile.theme = profile.theme.cycle(dir);
             }
-            (TAB_CONTROLES, 7) => {
+            (TAB_CONTROLES, 13) => {
                 step_pct(&mut s.touch_profile_mut(kind).opacity, dir, 20, 90, 5)
             }
-            (TAB_CONTROLES, 8) => {
+            (TAB_CONTROLES, 14) => {
                 step_pct(&mut s.touch_profile_mut(kind).size, dir, 80, 130, 10)
             }
             (TAB_JOGO, 7) => s.frameskip = s.frameskip.cycle(dir),
@@ -1298,7 +1372,7 @@ impl App {
             _ => changed = false,
         }
         if changed {
-            if self.tab == TAB_CONTROLES && row == 6 {
+            if self.tab == TAB_CONTROLES && row == 12 {
                 // Recarrega os PNGs: usuário pode ter acabado de
                 // copiar a skin pra pasta (SAF/USB).
                 self.reload_skin();
@@ -1340,7 +1414,9 @@ impl App {
             (TAB_JOGO, 12) => self.restore_backup(),
             (TAB_SISTEMA, 2) => {
                 let hardcore = self.settings.hardcore;
+                let pad_profiles = std::mem::take(&mut self.settings.pad_profiles);
                 self.settings = Settings::default();
+                self.settings.pad_profiles = pad_profiles;
                 // Padrões não desligam o hardcore sem reset (task 84).
                 self.settings.hardcore = hardcore;
                 if self.hardcore && self.settings.speed == 0 {
@@ -1352,8 +1428,22 @@ impl App {
                 self.say("Ajustes restaurados");
             }
             (TAB_SISTEMA, 3) => self.quit = true,
-            (TAB_CONTROLES, 9) => self.enter_touch_edit(),
-            (TAB_CONTROLES, 10) => {
+            (TAB_CONTROLES, 1) => {
+                let target = PadAction::ALL[self.pad_remap_target];
+                self.pad_capture = Some((target, Instant::now()));
+                self.say(format!(
+                    "Aperte o botão pra {} (Esc cancela)", target.label()
+                ));
+            }
+            (TAB_CONTROLES, 5) => {
+                let guid = self.pad_guid.clone();
+                self.settings.pad_profile_reset(&guid);
+                self.refresh_pad();
+                self.persist_settings();
+                self.say("Mapeamento restaurado");
+            }
+            (TAB_CONTROLES, 15) => self.enter_touch_edit(),
+            (TAB_CONTROLES, 16) => {
                 let kind = self.kind;
                 let profile = self.settings.touch_profile_mut(kind);
                 profile.landscape = [touch::TouchAdjust::default(); 11];

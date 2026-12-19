@@ -949,7 +949,7 @@ fn hardcore_bloqueia_load_cheat_rewind_e_camera_lenta() {
     // Menu mostra as travas.
     assert_eq!(app.menu_row(TAB_JOGO, 11).1, "Ligado");
     assert!(app.menu_row(TAB_JOGO, 8).1.contains("Bloqueado"));
-    assert!(app.menu_row(TAB_CONTROLES, 4).1.contains("Bloqueado"));
+    assert!(app.menu_row(TAB_CONTROLES, 10).1.contains("Bloqueado"));
 }
 
 #[test]
@@ -1497,12 +1497,12 @@ fn skin_editar_arrastar_grava_e_menu_tema() {
     // Menu Controles: tema cicla e persiste por jogo.
     app.menu_open = true;
     app.tab = TAB_CONTROLES;
-    app.selected[TAB_CONTROLES] = 6;
+    app.selected[TAB_CONTROLES] = 12;
     app.menu_adjust(1);
     assert_eq!(app.settings.touch_profile(Kind::Gba).theme, TouchTheme::Classico);
-    assert_eq!(app.menu_row(TAB_CONTROLES, 6).1, "Clássico");
+    assert_eq!(app.menu_row(TAB_CONTROLES, 12).1, "Clássico");
     // Editar posições: arrasta o A 40px pra esquerda, solta grava.
-    app.selected[TAB_CONTROLES] = 9;
+    app.selected[TAB_CONTROLES] = 15;
     app.menu_confirm(&Canvas::new());
     assert!(app.touch_edit && !app.menu_open);
     let a = *app.touch_zones.iter().find(|z| z.button == TouchButton::A).unwrap();
@@ -1755,7 +1755,7 @@ fn touch_so_no_android_ou_com_flag_e_menu_sem_linhas_touch() {
     let f = Fixture::new();
     let mut app = f.app(Kind::Gba);
     assert!(!app.touch_allowed && !app.touch_visible);
-    assert_eq!(app.menu_rows(TAB_CONTROLES), 7);
+    assert_eq!(app.menu_rows(TAB_CONTROLES), 13);
     for row in 0..app.menu_rows(TAB_CONTROLES) {
         assert!(
             !app.menu_row(TAB_CONTROLES, row).0.contains("touch"),
@@ -1763,8 +1763,8 @@ fn touch_so_no_android_ou_com_flag_e_menu_sem_linhas_touch() {
             app.menu_row(TAB_CONTROLES, row).0
         );
     }
-    // Última linha visível é a informação de atalhos (lógica 11).
-    assert!(app.menu_row(TAB_CONTROLES, 6).0.contains("Select+R1"));
+    // Última linha visível é a informação de atalhos (lógica 17).
+    assert!(app.menu_row(TAB_CONTROLES, 12).0.contains("Select+R2"));
     let a = *app.touch_zones.iter().find(|z| z.button == TouchButton::A).unwrap();
     app.touch_event(1, a.x + a.w / 2, a.y + a.h / 2, true, true, &Canvas::new());
     assert!(!app.touch_visible && !app.touch.a && app.touch_fingers.is_empty());
@@ -1775,8 +1775,8 @@ fn touch_so_no_android_ou_com_flag_e_menu_sem_linhas_touch() {
     let rom = vec![0u8; 0x8000];
     let app = App::new(rom.into(), Kind::Gba, f.0.clone(), &opts).unwrap();
     assert!(app.touch_allowed && app.touch_visible);
-    assert_eq!(app.menu_rows(TAB_CONTROLES), 12);
-    assert_eq!(app.menu_row(TAB_CONTROLES, 6).0, "Skin touch");
+    assert_eq!(app.menu_rows(TAB_CONTROLES), 18);
+    assert_eq!(app.menu_row(TAB_CONTROLES, 12).0, "Skin touch");
 }
 
 #[test]
@@ -1788,7 +1788,7 @@ fn opcoes_do_menu_persistem_com_confirm_e_fallback_de_destino() {
     let mut app = f.app(Kind::Gba);
     app.menu_open = true;
     app.tab = TAB_CONTROLES;
-    app.selected[TAB_CONTROLES] = 5; // Intervalo do rewind
+    app.selected[TAB_CONTROLES] = 11; // Intervalo do rewind
     app.menu_confirm(&Canvas::new());
     assert_eq!(app.settings.rewind_interval, 60);
     assert!(fs::read_to_string(config::per_game_path(&f.0))
@@ -1820,4 +1820,111 @@ fn opcoes_do_menu_persistem_com_confirm_e_fallback_de_destino() {
     assert!(fs::read_to_string(&reserva).unwrap().contains("filtro_lcd=20"));
     let loaded = config::load(&f.0, &app.global_cfg, &reserva);
     assert_eq!(loaded.lcd_grid, 20);
+}
+
+#[test]
+fn controle_remapeia_por_guid_com_conflito_e_persiste() {
+    let f = Fixture::new();
+    let mut app = f.app(Kind::Gba);
+    app.set_pad_connected(true, "Pad Teste", "guid123");
+    assert_eq!(app.menu_row(TAB_CONTROLES, 0).1, "Pad Teste");
+    // Captura: A passa pro botão físico X (2)? X é alias livre,
+    // sem dono no mapa, então atribui.
+    app.menu_open = true;
+    app.tab = TAB_CONTROLES;
+    app.selected[TAB_CONTROLES] = 1;
+    app.pad_remap_target = PadAction::A.index();
+    app.menu_confirm(&Canvas::new());
+    assert!(app.pad_capture.is_some());
+    app.pad_button(2, true, &Canvas::new());
+    assert!(app.pad_capture.is_none());
+    assert_eq!(app.settings.pad_profile("guid123").map[PadAction::A.index()], 2);
+    assert!(app.current_input().a);
+    app.pad_button(2, false, &Canvas::new());
+    // Conflito: B tentando pegar o botão do A mantém o anterior.
+    app.pad_remap_target = PadAction::B.index();
+    app.menu_confirm(&Canvas::new());
+    app.pad_button(2, true, &Canvas::new());
+    assert_eq!(app.settings.pad_profile("guid123").map[PadAction::B.index()], 1);
+    assert!(app.message.contains("já é A"), "{}", app.message);
+    app.pad_button(2, false, &Canvas::new());
+    // Esc cancela captura.
+    app.menu_confirm(&Canvas::new());
+    app.key(27, true, false, &Canvas::new());
+    assert!(app.pad_capture.is_none());
+    // Persiste por jogo e reaplica ao reconectar o mesmo GUID;
+    // outro GUID volta ao padrão.
+    let fresh = f.app(Kind::Gba);
+    assert_eq!(fresh.settings.pad_profile("guid123").map[PadAction::A.index()], 2);
+    assert_eq!(fresh.settings.pad_profile("outro").map[PadAction::A.index()], 0);
+    // Restaurar mapeamento volta ao padrão.
+    app.selected[TAB_CONTROLES] = 5;
+    app.menu_confirm(&Canvas::new());
+    assert_eq!(app.settings.pad_profile("guid123").map[PadAction::A.index()], 0);
+}
+
+#[test]
+fn controle_zona_morta_analogico_e_turbo() {
+    let f = Fixture::new();
+    let mut app = f.app(Kind::Gba);
+    app.axis_x = 10000; // abaixo da zona morta padrão 12000
+    assert!(!app.current_input().right);
+    app.axis_x = 20000;
+    assert!(app.current_input().right);
+    // Zona morta maior pelo menu segura o mesmo eixo.
+    app.menu_open = true;
+    app.tab = TAB_CONTROLES;
+    app.selected[TAB_CONTROLES] = 2;
+    for _ in 0..5 { app.menu_adjust(1); }
+    assert!(!app.current_input().right);
+    // Analógico desligado: eixo não vira D-pad.
+    app.selected[TAB_CONTROLES] = 3;
+    app.menu_adjust(1);
+    app.axis_x = 32000;
+    assert!(!app.current_input().right);
+    app.menu_adjust(1);
+    // Turbo X pulsa A: ligado na fase 0, desligado na fase 1.
+    app.selected[TAB_CONTROLES] = 4;
+    app.menu_adjust(1); // X pulsa A
+    app.menu_open = false;
+    app.pad_button(2, true, &Canvas::new());
+    app.frames = 0;
+    assert!(app.current_input().a);
+    app.frames = 4;
+    assert!(!app.current_input().a);
+    app.frames = 8;
+    assert!(app.current_input().a);
+    app.pad_button(2, false, &Canvas::new());
+    // Config roundtrip do perfil.
+    let mut back = Settings::default();
+    back.apply_text(&app.settings.to_text());
+    assert_eq!(back.pad_profiles, app.settings.pad_profiles);
+}
+
+#[test]
+fn controle_conectado_esconde_touch_e_desconectar_mostra() {
+    // Android (--touch simula): controle conectado oculta o
+    // overlay; desconectar traz de volta. Desktop sem touch
+    // nunca mostra.
+    let f = Fixture::new();
+    let opts = PlayOptions { touch: true, ..f.opts() };
+    let rom = vec![0u8; 0x8000];
+    let mut app = App::new(rom.into(), Kind::Gba, f.0.clone(), &opts).unwrap();
+    assert!(app.touch_visible);
+    app.set_pad_connected(true, "Pad BT", "guidbt");
+    assert!(!app.touch_visible);
+    // Toque não ressuscita com controle conectado.
+    let a = *app.touch_zones.iter().find(|z| z.button == TouchButton::A).unwrap();
+    app.touch_event(1, a.x + a.w / 2, a.y + a.h / 2, true, true, &Canvas::new());
+    assert!(!app.touch_visible && !app.touch.a);
+    app.pad_button(0, true, &Canvas::new());
+    assert!(app.current_input().a);
+    app.set_pad_connected(false, "", "");
+    assert!(app.touch_visible);
+    assert!(!app.current_input().a, "botão não fica preso ao desconectar");
+    // Desktop: sem touch_allowed, conectar não liga overlay.
+    let mut desk = f.app(Kind::Gba);
+    desk.set_pad_connected(true, "Pad USB", "guidusb");
+    desk.set_pad_connected(false, "", "");
+    assert!(!desk.touch_visible);
 }

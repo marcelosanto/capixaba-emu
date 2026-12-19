@@ -104,6 +104,99 @@ impl ColorProfile {
     }
 }
 
+/// Ações remapeáveis do controle (task 67), na ordem do menu.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum PadAction {
+    A, B, L, R, Select, Start, Up, Down, Left, Right, Menu, Rewind,
+}
+impl PadAction {
+    pub const ALL: [Self; 12] = [
+        Self::A, Self::B, Self::L, Self::R, Self::Select, Self::Start,
+        Self::Up, Self::Down, Self::Left, Self::Right, Self::Menu, Self::Rewind,
+    ];
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::A => "A", Self::B => "B", Self::L => "L", Self::R => "R",
+            Self::Select => "Select", Self::Start => "Start",
+            Self::Up => "Cima", Self::Down => "Baixo",
+            Self::Left => "Esquerda", Self::Right => "Direita",
+            Self::Menu => "Menu", Self::Rewind => "Rewind",
+        }
+    }
+    pub fn index(self) -> usize { Self::ALL.iter().position(|&a| a == self).unwrap() }
+}
+
+/// Nome legível de um botão SDL GameController (0..=20).
+pub fn pad_button_label(button: i16) -> String {
+    match button {
+        0 => "A".into(), 1 => "B".into(), 2 => "X".into(), 3 => "Y".into(),
+        4 => "Back".into(), 5 => "Guide".into(), 6 => "Start".into(),
+        7 => "L3".into(), 8 => "R3".into(), 9 => "L1".into(), 10 => "R1".into(),
+        11 => "Cima".into(), 12 => "Baixo".into(), 13 => "Esquerda".into(),
+        14 => "Direita".into(), 15 => "Misc".into(), 16 => "Paddle1".into(),
+        17 => "Paddle2".into(), 18 => "Paddle3".into(), 19 => "Paddle4".into(),
+        20 => "Touchpad".into(), n if n >= 0 => format!("Botão {n}"),
+        _ => "—".into(),
+    }
+}
+
+/// Perfil de um controle (por GUID; "" = padrão/sem GUID).
+/// `map[i]` = botão físico da ação i, -1 = sem botão.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct PadProfile {
+    pub map: [i16; 12],
+    /// Zona morta do analógico (0..=24000, padrão 12000).
+    pub deadzone: i16,
+    /// Analógico esquerdo/direito como D-pad.
+    pub analog_dpad: bool,
+    /// Turbo: 0 desligado, 1 = X pulsa A, 2 = Y pulsa B, 3 = ambos.
+    pub turbo: u8,
+}
+impl Default for PadProfile {
+    fn default() -> Self {
+        // SDL: A0 B1 Back4 Start6 L3=7 R3=8 L1=9 R1=10 D-pad 11..14.
+        Self { map: [0, 1, 9, 10, 4, 6, 11, 12, 13, 14, 7, 8],
+               deadzone: 12000, analog_dpad: true, turbo: 0 }
+    }
+}
+impl PadProfile {
+    pub fn action_of(&self, button: u8) -> Option<PadAction> {
+        PadAction::ALL.into_iter().find(|a| self.map[a.index()] == button as i16)
+    }
+    /// Atribui botão à ação; conflito (botão já é outra ação)
+    /// devolve a ação dona e NÃO altera nada.
+    pub fn assign(&mut self, action: PadAction, button: u8) -> Result<(), PadAction> {
+        if let Some(owner) = self.action_of(button) {
+            if owner != action { return Err(owner); }
+        }
+        self.map[action.index()] = button as i16;
+        Ok(())
+    }
+    fn encode(&self) -> String {
+        let map: Vec<String> = self.map.iter().map(|n| n.to_string()).collect();
+        format!("{};{};{};{}", map.join(","), self.deadzone,
+                if self.analog_dpad { "sim" } else { "nao" }, self.turbo)
+    }
+    fn decode(text: &str) -> Option<Self> {
+        let mut parts = text.split(';');
+        let nums: Vec<i64> = parts.next()?.split(',')
+            .map(|v| v.trim().parse().ok()).collect::<Option<Vec<_>>>()?;
+        if nums.len() != 12 { return None; }
+        let mut profile = Self::default();
+        for (dst, n) in profile.map.iter_mut().zip(nums) {
+            *dst = n.clamp(-1, 31) as i16;
+        }
+        if let Some(n) = parts.next().and_then(|v| v.trim().parse::<i64>().ok()) {
+            profile.deadzone = n.clamp(0, 24000) as i16;
+        }
+        if let Some(v) = parts.next() { profile.analog_dpad = v.trim() != "nao"; }
+        if let Some(n) = parts.next().and_then(|v| v.trim().parse::<i64>().ok()) {
+            profile.turbo = n.clamp(0, 3) as u8;
+        }
+        Some(profile)
+    }
+}
+
 /// Onde os ajustes feitos no menu são gravados.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Scope {
@@ -156,6 +249,9 @@ pub struct Settings {
     /// Perfis touch por sistema [GB, GBC, GBA] (task 92):
     /// tema, opacidade, tamanho e posição por botão/orientação.
     pub touch_profiles: [TouchProfile; 3],
+    /// Perfis de controle por GUID (task 67); chave "" = padrão.
+    /// Vale no escopo escolhido (global/per jogo) como o resto.
+    pub pad_profiles: Vec<(String, PadProfile)>,
 }
 
 impl Default for Settings {
@@ -185,6 +281,7 @@ impl Default for Settings {
             auto_load_state: true,
             show_fps: true,
             touch_profiles: [TouchProfile::default(); 3],
+            pad_profiles: Vec::new(),
         }
     }
 }
@@ -195,6 +292,26 @@ impl Settings {
     }
     pub fn touch_profile_mut(&mut self, kind: Kind) -> &mut TouchProfile {
         &mut self.touch_profiles[kind_index(kind)]
+    }
+
+    /// Perfil vigente pro GUID conectado ("" ou desconhecido =
+    /// perfil padrão gravado, senão o de fábrica).
+    pub fn pad_profile(&self, guid: &str) -> PadProfile {
+        self.pad_profiles.iter().find(|(g, _)| g == guid)
+            .or_else(|| self.pad_profiles.iter().find(|(g, _)| g.is_empty()))
+            .map(|(_, p)| *p)
+            .unwrap_or_default()
+    }
+    /// Perfil editável do GUID (cria a partir do vigente).
+    pub fn pad_profile_mut(&mut self, guid: &str) -> &mut PadProfile {
+        if !self.pad_profiles.iter().any(|(g, _)| g == guid) {
+            let base = self.pad_profile(guid);
+            self.pad_profiles.push((guid.to_owned(), base));
+        }
+        &mut self.pad_profiles.iter_mut().find(|(g, _)| g == guid).unwrap().1
+    }
+    pub fn pad_profile_reset(&mut self, guid: &str) {
+        self.pad_profiles.retain(|(g, _)| g != guid);
     }
 
     /// Aplica as linhas `chave=valor` de um arquivo sobre os valores
@@ -308,6 +425,16 @@ impl Settings {
                     self.auto_load_state = value != "nao"
                 }
                 "mostrar_fps" => self.show_fps = value != "nao",
+                // controle_perfil=<guid|padrao>:mapa;zona;analogico;turbo
+                "controle_perfil" => {
+                    if let Some((guid, rest)) = value.split_once(':') {
+                        if let Some(profile) = PadProfile::decode(rest) {
+                            let guid = if guid == "padrao" { "" } else { guid.trim() };
+                            self.pad_profiles.retain(|(g, _)| g != guid);
+                            self.pad_profiles.push((guid.to_owned(), profile));
+                        }
+                    }
+                }
                 _ => {}
             }
         }
@@ -409,7 +536,7 @@ impl Settings {
              slot={}\n\
              carregar_estado_ao_iniciar={}\n\
              mostrar_fps={}\n\
-             {}",
+             {}{}",
             self.scale.key(),
             self.pos_y,
             match self.smoothing {
@@ -441,8 +568,18 @@ impl Settings {
             self.slot,
             sim_nao(self.auto_load_state),
             sim_nao(self.show_fps),
+            self.pad_text(),
             self.touch_text(),
         )
+    }
+
+    fn pad_text(&self) -> String {
+        let mut out = String::new();
+        for (guid, profile) in &self.pad_profiles {
+            let guid = if guid.is_empty() { "padrao" } else { guid };
+            out.push_str(&format!("controle_perfil={guid}:{}\n", profile.encode()));
+        }
+        out
     }
 
     fn touch_text(&self) -> String {

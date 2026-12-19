@@ -35,6 +35,14 @@ extern "C" {
     pub(super) fn SDL_IsGameController(index: c_int) -> c_int;
     pub(super) fn SDL_GameControllerOpen(index: c_int) -> *mut c_void;
     pub(super) fn SDL_GameControllerClose(c: *mut c_void);
+    pub(super) fn SDL_GameControllerName(c: *mut c_void) -> *const c_char;
+    pub(super) fn SDL_GameControllerGetJoystick(c: *mut c_void) -> *mut c_void;
+    pub(super) fn SDL_JoystickOpen(index: c_int) -> *mut c_void;
+    pub(super) fn SDL_JoystickClose(j: *mut c_void);
+    pub(super) fn SDL_JoystickName(j: *mut c_void) -> *const c_char;
+    pub(super) fn SDL_JoystickGetGUID(j: *mut c_void) -> JoystickGuid;
+    pub(super) fn SDL_JoystickGUIDToString(guid: JoystickGuid, buf: *mut c_char, len: c_int);
+    pub(super) fn SDL_JoystickInstanceID(j: *mut c_void) -> c_int;
     pub(super) fn SDL_ShowCursor(toggle: c_int) -> c_int;
     pub(super) fn SDL_OpenAudioDevice(
         device: *const c_char, iscapture: c_int,
@@ -46,6 +54,10 @@ extern "C" {
     pub(super) fn SDL_ClearQueuedAudio(dev: u32);
     pub(super) fn SDL_CloseAudioDevice(dev: u32);
 }
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub(super) struct JoystickGuid(pub(super) [u8; 16]);
 
 #[repr(C)]
 pub(super) struct AudioSpec {
@@ -88,6 +100,20 @@ pub(super) const EV_CONTROLLER_BUTTONDOWN: u32 = 0x651;
 pub(super) const EV_CONTROLLER_BUTTONUP: u32 = 0x652;
 pub(super) const EV_CONTROLLER_DEVICEADDED: u32 = 0x653;
 pub(super) const EV_CONTROLLER_DEVICEREMOVED: u32 = 0x654;
+// Joystick genérico (sem mapeamento GameController): fallback
+// pra controle USB/Bluetooth que a SDL não conhece.
+pub(super) const EV_JOY_AXIS: u32 = 0x600;
+pub(super) const EV_JOY_HAT: u32 = 0x602;
+pub(super) const EV_JOY_BUTTONDOWN: u32 = 0x603;
+pub(super) const EV_JOY_BUTTONUP: u32 = 0x604;
+pub(super) const EV_JOY_DEVICEADDED: u32 = 0x605;
+pub(super) const EV_JOY_DEVICEREMOVED: u32 = 0x606;
+
+/// `which` de evento de controle: DEVICEADDED = índice do
+/// aparelho, DEVICEREMOVED/botão/eixo = instance id.
+pub(super) fn event_which(event: &[u8; 56]) -> i32 {
+    i32::from_le_bytes(event[8..12].try_into().unwrap())
+}
 // Ciclo de vida (Android, task 89) e touch.
 pub(super) const EV_APP_TERMINATING: u32 = 0x101;
 pub(super) const EV_APP_WILLENTERBACKGROUND: u32 = 0x103;
@@ -303,6 +329,12 @@ pub(super) struct Sdl {
     pub(super) smoothing: Smoothing,
     pub(super) game_w: usize,
     pub(super) controller: *mut c_void,
+    /// Joystick genérico aberto quando não há GameController
+    /// (fechar é nosso; o do GameController é emprestado).
+    pub(super) joystick: *mut c_void,
+    pub(super) pad_instance: i32,
+    pub(super) pad_name: String,
+    pub(super) pad_guid: String,
     pub(super) audio_device: u32,
     pub(super) audio_priming: bool,
     pub(super) audio_scratch: Vec<i16>,
@@ -387,7 +419,12 @@ impl Sdl {
                 filter_size: (0, 0),
                 smoothing: Smoothing::Nearest,
                 game_w,
-                controller: std::ptr::null_mut(), audio_device,
+                controller: std::ptr::null_mut(),
+                joystick: std::ptr::null_mut(),
+                pad_instance: -1,
+                pad_name: String::new(),
+                pad_guid: String::new(),
+                audio_device,
                 audio_scratch: Vec::new(),
                 audio_priming: true,
                 volume: 100,
@@ -399,30 +436,110 @@ impl Sdl {
         }
     }
 
-    pub(super) fn open_controller(&mut self) {
+    pub(super) fn pad_connected(&self) -> bool {
+        !self.controller.is_null() || !self.joystick.is_null()
+    }
+
+    fn adopt_pad(&mut self, joystick: *mut c_void) {
         unsafe {
-            if !self.controller.is_null() {
-                return;
-            }
-            for i in 0..SDL_NumJoysticks() {
-                if SDL_IsGameController(i) == 1 {
-                    self.controller = SDL_GameControllerOpen(i);
-                    if !self.controller.is_null() {
-                        break;
-                    }
+            self.pad_instance = if joystick.is_null() {
+                -1
+            } else {
+                SDL_JoystickInstanceID(joystick)
+            };
+            let name_ptr = if !self.controller.is_null() {
+                SDL_GameControllerName(self.controller)
+            } else if !joystick.is_null() {
+                SDL_JoystickName(joystick)
+            } else {
+                std::ptr::null()
+            };
+            self.pad_name = if name_ptr.is_null() {
+                String::new()
+            } else {
+                std::ffi::CStr::from_ptr(name_ptr).to_string_lossy().into_owned()
+            };
+            self.pad_guid = if joystick.is_null() {
+                String::new()
+            } else {
+                let mut buf = [0 as c_char; 64];
+                SDL_JoystickGUIDToString(
+                    SDL_JoystickGetGUID(joystick), buf.as_mut_ptr(), 64,
+                );
+                std::ffi::CStr::from_ptr(buf.as_ptr()).to_string_lossy().into_owned()
+            };
+        }
+    }
+
+    /// Abre o aparelho de índice `index` (DEVICEADDED) se ainda
+    /// não houver controle ativo: GameController quando a SDL
+    /// conhece o mapeamento, joystick genérico senão.
+    pub(super) fn open_controller_index(&mut self, index: i32) {
+        if self.pad_connected() || index < 0 {
+            return;
+        }
+        unsafe {
+            if SDL_IsGameController(index) == 1 {
+                self.controller = SDL_GameControllerOpen(index);
+                if !self.controller.is_null() {
+                    let joy = SDL_GameControllerGetJoystick(self.controller);
+                    self.adopt_pad(joy);
+                    return;
                 }
+            }
+            self.joystick = SDL_JoystickOpen(index);
+            if !self.joystick.is_null() {
+                let joy = self.joystick;
+                self.adopt_pad(joy);
             }
         }
     }
 
-    /// Fecha o controle removido e anula o ponteiro, pra um
-    /// reconectado poder ser aberto de novo (DEVICEADDED).
-    pub(super) fn close_controller(&mut self) {
-        if !self.controller.is_null() {
-            unsafe { SDL_GameControllerClose(self.controller) };
-            self.controller = std::ptr::null_mut();
+    pub(super) fn open_controller(&mut self) {
+        if self.pad_connected() {
+            return;
+        }
+        // Prefere GameController; genérico só se nenhum conhecido.
+        let mut generic = None;
+        for i in 0..unsafe { SDL_NumJoysticks() } {
+            if unsafe { SDL_IsGameController(i) } == 1 {
+                self.open_controller_index(i);
+                if self.pad_connected() {
+                    return;
+                }
+            } else if generic.is_none() {
+                generic = Some(i);
+            }
+        }
+        if let Some(i) = generic {
+            self.open_controller_index(i);
         }
     }
+
+    /// Fecha o controle ativo se for o removido (instance id) e
+    /// tenta abrir outro que continue conectado. Devolve true
+    /// se o ativo caiu (quem chama zera os botões).
+    pub(super) fn close_controller_instance(&mut self, instance: i32) -> bool {
+        if !self.pad_connected() || instance != self.pad_instance {
+            return false;
+        }
+        unsafe {
+            if !self.controller.is_null() {
+                SDL_GameControllerClose(self.controller);
+                self.controller = std::ptr::null_mut();
+            }
+            if !self.joystick.is_null() {
+                SDL_JoystickClose(self.joystick);
+                self.joystick = std::ptr::null_mut();
+            }
+        }
+        self.pad_instance = -1;
+        self.pad_name.clear();
+        self.pad_guid.clear();
+        self.open_controller();
+        true
+    }
+
 
     /// Enfileira com correção de deriva; devolve (fila_ms antes, underrun).
     pub(super) fn queue_audio(&mut self, samples: &[i16]) -> (f64, bool) {
@@ -672,6 +789,7 @@ impl Drop for Sdl {
         unsafe {
             if self.audio_device != 0 { SDL_CloseAudioDevice(self.audio_device); }
             if !self.controller.is_null() { SDL_GameControllerClose(self.controller); }
+            if !self.joystick.is_null() { SDL_JoystickClose(self.joystick); }
             if !self.game_texture.is_null() { SDL_DestroyTexture(self.game_texture); }
             if !self.overlay_texture.is_null() { SDL_DestroyTexture(self.overlay_texture); }
             if !self.touch_texture.is_null() { SDL_DestroyTexture(self.touch_texture); }

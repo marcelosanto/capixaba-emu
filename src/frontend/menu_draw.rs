@@ -88,6 +88,10 @@ impl App {
             hardcore: self.hardcore,
             confirm_hardcore: self.confirm_hardcore,
             hide_switch_game: self.hide_switch_game,
+            pad_connected: self.pad_connected,
+            pad_name: self.pad_name.clone(),
+            pad_capture: self.pad_capture.map(|(a, _)| a),
+            pad_remap_target: self.pad_remap_target,
             touch_allowed: self.touch_allowed,
             touch_edit: self.touch_edit,
             touch_edit_selected: self.touch_edit_selected.index(),
@@ -372,9 +376,15 @@ impl App {
                 canvas.text_h(tx + (widths[i] - tw) / 2, tab_y + 5, 16, color, tab);
                 tx += widths[i] + 8;
             }
-            // Linhas da aba
-            for row in 0..self.menu_rows(self.tab) {
-                let iy = y + 110 + row as i32 * 24;
+            // Linhas da aba (janela de 13 com rolagem: Controles
+            // tem 18 linhas e não cabe inteira).
+            let total_rows = self.menu_rows(self.tab);
+            let visible_rows = total_rows.min(13);
+            let start_row = self.selected[self.tab]
+                .saturating_sub(6)
+                .min(total_rows - visible_rows);
+            for row in start_row..start_row + visible_rows {
+                let iy = y + 110 + (row - start_row) as i32 * 24;
                 let selected = row == self.selected[self.tab];
                 if selected {
                     canvas.rounded(x + 20, iy - 4, w - 40, 27, 8, Some((0x1D4A44, 255)), None);
@@ -402,12 +412,16 @@ impl App {
                 } else {
                     "Ao abrir, carrega o estado mais recente guardado"
                 }
-            } else if self.tab == TAB_CONTROLES && self.selected[TAB_CONTROLES] == 6 {
+            } else if self.tab == TAB_CONTROLES && self.pad_capture.is_some() {
+                "Aperte o botão do controle; Esc cancela"
+            } else if self.tab == TAB_CONTROLES && self.selected[TAB_CONTROLES] == 1 {
+                "‹ › escolhe a ação; A captura o próximo botão"
+            } else if self.tab == TAB_CONTROLES
+                && self.menu_logical_row(TAB_CONTROLES, self.selected[TAB_CONTROLES]) == 12 {
                 "Skin por sistema; PNGs na pasta skins (ver LEIA-ME)"
-            } else if self.tab == TAB_CONTROLES && self.selected[TAB_CONTROLES] == 9 {
+            } else if self.tab == TAB_CONTROLES
+                && self.menu_logical_row(TAB_CONTROLES, self.selected[TAB_CONTROLES]) == 15 {
                 "A abre: arraste os botões; MENU/B sai e grava"
-            } else if self.tab == TAB_CONTROLES && self.selected[TAB_CONTROLES] >= 4 {
-                "Segure R3 ou Backspace no jogo pra voltar no tempo"
             } else if self.tab == TAB_JOGO && jogo_row == 8 {
                 if self.hardcore {
                     "Hardcore: cheats bloqueados"
