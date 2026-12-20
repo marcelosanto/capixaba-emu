@@ -350,7 +350,7 @@ impl System for Gba {
             budget = budget.max(1);
             let mut step = 0u32;
             while step < budget {
-                step += self.cpu.step(&mut self.bus).max(1);
+                step += self.cpu.step_until(&mut self.bus, budget - step).max(1);
             }
             cycles += step;
             line_cycles += step;

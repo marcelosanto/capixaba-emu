@@ -1470,3 +1470,44 @@ fn rtc_epoca_fixa_somente_no_boot_do_benchmark() {
     assert!(other.load_state(&state));
     assert_eq!(other.bus.rtc.datetime, [0, 1, 1, 6, 0, 0, 1]);
 }
+
+#[test]
+fn bios_copy_aligns_thumb_source_and_destination() {
+    let mut rom = rom_with(&[]);
+    for i in 0..64 {
+        rom[0x100 + i] = (i + 1) as u8;
+    }
+    let mut g = Gba::new(rom);
+    for (swi, width, count) in [(0x0b, 2usize, 5usize), (0x0b, 4, 5), (0x0c, 4, 8)] {
+        for fixed in [false, true] {
+            g.bus.iwram[..40].fill(0xcc);
+            let ctrl = count as u32 | ((fixed as u32) << 24) | (((width == 4) as u32) << 26);
+            g.cpu.regs[..3].copy_from_slice(&[0x0800_0101, 0x0300_0000 + width as u32 - 1, ctrl]);
+            g.cpu.handle_swi(&mut g.bus, swi, 0x0800_0000);
+            for i in 0..width * count {
+                let offset = if fixed { i % width } else { i };
+                assert_eq!(g.bus.iwram[i], (offset + 1) as u8);
+            }
+            assert_eq!(g.bus.iwram[width * count], 0xcc);
+        }
+    }
+}
+
+#[test]
+fn halt_respects_hblank_and_preserves_dma_and_irq() {
+    let mut g = Gba::new(rom_with(&[]));
+    g.bus.halted = true;
+    g.bus.profile.enabled = true;
+    let pc = g.cpu.regs[15];
+    assert_eq!(g.cpu.step_until(&mut g.bus, 43), 43);
+    assert_eq!(g.cpu.regs[15], pc);
+    assert_eq!(g.bus.profile.total_cycles, 43);
+    g.bus.dma_cycles = 9;
+    assert_eq!(g.cpu.step_until(&mut g.bus, 1), 10);
+    assert_eq!(g.bus.dma_cycles, 0);
+    assert!(g.bus.halted);
+    g.bus.write16(0x0400_0200, 2);
+    g.bus.request_irq(2);
+    g.cpu.step_until(&mut g.bus, 128);
+    assert!(!g.bus.halted);
+}

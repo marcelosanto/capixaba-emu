@@ -1543,6 +1543,10 @@ impl Bus {
         if count == 0 {
             return true;
         }
+        // Mesmo alinhamento de read16/read32 e write16/write32 no caminho
+        // escalar. Um ponteiro Thumb pode trazer o bit 0 ligado (FF6).
+        let src = src & !(width - 1);
+        let dst = dst & !(width - 1);
         let bytes = count as usize * width as usize;
         let src_region = src >> 24;
         let dst_region = dst >> 24;

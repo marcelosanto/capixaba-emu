@@ -1034,7 +1034,7 @@ pub(super) fn run_game(mut app: App, sdl: &mut Sdl, opts: &PlayOptions) -> Resul
                         session_start.elapsed().as_secs_f64(),
                         1000.0 / real_avg.max(0.001),
                         playing,
-                        means[0],means[1],means[2],means[3],means[4],means[5],means[6],means[7],means[8],means[9],means[10],perf_skipped,env!("CARGO_PKG_VERSION"),
+                        means[0],means[1],means[2],means[3],means[4],means[5],means[6],means[7],means[8],means[9],means[10],perf_skipped,crate::VERSION,
                         if cfg!(feature = "bus-agrupado") { "agrupado" } else { "normal" }
                     ).and_then(|_| f.flush()) {
                         eprintln!("perf-log interrompido: {e}");

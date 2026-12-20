@@ -203,10 +203,15 @@ impl Cpu {
         }
     }
 
-    #[inline]
+    #[cfg(test)]
     pub(super) fn step(&mut self, bus: &mut Bus) -> u32 {
+        self.step_until(bus, u32::MAX)
+    }
+
+    #[inline]
+    pub(super) fn step_until(&mut self, bus: &mut Bus, remaining: u32) -> u32 {
         bus.access_cycles = 0;
-        let base = self.step_inner(bus);
+        let base = self.step_inner(bus, remaining);
         // O custo base já inclui 1 ciclo de acesso típico; somamos só o
         // excedente dos waitstates + o tempo em que o DMA ocupou o
         // barramento. Instrução em IWRAM sem acesso externo: base puro.
@@ -224,7 +229,7 @@ impl Cpu {
         total
     }
 
-    pub(super) fn step_inner(&mut self, bus: &mut Bus) -> u32 {
+    pub(super) fn step_inner(&mut self, bus: &mut Bus, remaining: u32) -> u32 {
         bus.current_pc = self.regs[15];
         let pending = bus.irq_pending();
         if bus.halted {
@@ -232,7 +237,8 @@ impl Cpu {
                 bus.halted = false;
             } else {
                 // HALT: nada muda até IRQ/timer — pula em blocos (task 45)
-                return bus.idle_skip();
+                // Não atrasar HBlank até a próxima linha (Metroid Fusion).
+                return bus.idle_skip().min(remaining);
             }
         }
         if pending && self.cpsr & 0x80 == 0 {

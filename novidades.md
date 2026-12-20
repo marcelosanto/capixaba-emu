@@ -1,5 +1,10 @@
 # Novidades do Capixaba Emu
 
+## 0.19.8a — 2026-12-20
+
+- Corrigido o travamento das batalhas em Final Fantasy VI Advance que impedia os inimigos de aparecer e os personagens de atacar.
+- Corrigida a tela preta durante a história da vacina em Metroid Fusion.
+
 ## 0.19.8 — 2026-12-20
 
 - Desktop e Android identificam capas de GB, GBC e GBA pelo CRC32 da ROM e pelo título no catálogo No-Intro, inclusive em ZIP e 7z.

@@ -113,7 +113,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
         "normal"
     };
     println!("versao,layout,modo,quadros,entrada,hash,tempo_ms,core_ms,p95_ms,max_ms,cpu_ms,bus_ms,ppu_ms,ciclos,dispstat_ciclos,vcount_ciclos,if_ciclos");
-    println!("{},{layout},{mode},{frames},{mask},{:016x},{total:.6},{core:.6},{p95:.6},{max:.6},{detail}",env!("CARGO_PKG_VERSION"),hash.finish());
+    println!("{},{layout},{mode},{frames},{mask},{:016x},{total:.6},{core:.6},{p95:.6},{max:.6},{detail}",capixaba_emu::VERSION,hash.finish());
     Ok(())
 }
 

@@ -15,7 +15,8 @@
 #![allow(clippy::too_many_arguments)]
 
 /// Versão exibida pelo emulador.
-pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+pub const VERSION: &str = concat!(env!("CARGO_PKG_VERSION_MAJOR"), ".", env!("CARGO_PKG_VERSION_MINOR"), ".",
+    env!("CARGO_PKG_VERSION_PATCH"), env!("CARGO_PKG_VERSION_PRE"));
 
 pub mod archive;
 pub(crate) mod lzma;
