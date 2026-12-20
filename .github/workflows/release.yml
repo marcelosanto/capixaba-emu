@@ -97,6 +97,13 @@ jobs:
               run: |
                   cargo test --release --locked
                   cargo clippy --release --all-targets --locked -- -D warnings
+            - name: Compilar e validar o executável Windows
+              shell: bash
+              run: |
+                  cargo build --release --locked --bin capixaba-emu
+                  actual=$(target/release/capixaba-emu.exe --version | tr -d '\r')
+                  echo "$actual"
+                  test "$actual" = "capixaba-emu ${GITHUB_REF_NAME#v}"
             - name: Gerar banco de cheats (libretro-database)
               shell: bash
               run: sh scripts/gerar-banco-cheats.sh
