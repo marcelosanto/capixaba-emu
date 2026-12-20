@@ -73,7 +73,7 @@ pub fn local_offset_secs() -> i64 {
                 return offset;
             }
         }
-        return -3 * 3600;
+        -3 * 3600
     }
     #[cfg(not(windows))]
     {

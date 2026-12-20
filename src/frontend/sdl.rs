@@ -176,17 +176,65 @@ pub(super) fn sdl_error() -> String {
     }
 }
 
-/// RSS do processo em KiB via /proc (Linux/R36S); 0 se indisponível.
+/// RSS do processo em KiB: /proc no Linux/R36S, PSAPI no Windows;
+/// 0 se indisponível.
 pub(super) fn rss_kb() -> u64 {
-    let Ok(status) = std::fs::read_to_string("/proc/self/status") else {
-        return 0;
-    };
-    for line in status.lines() {
-        if let Some(rest) = line.strip_prefix("VmRSS:") {
-            return rest.trim().trim_end_matches(" kB").trim().parse().unwrap_or(0);
+    #[cfg(windows)]
+    {
+        #[repr(C)]
+        struct ProcessMemoryCounters {
+            cb: u32,
+            page_fault_count: u32,
+            peak_working_set_size: usize,
+            working_set_size: usize,
+            quota_peak_paged_pool_usage: usize,
+            quota_paged_pool_usage: usize,
+            quota_peak_non_paged_pool_usage: usize,
+            quota_non_paged_pool_usage: usize,
+            pagefile_usage: usize,
+            peak_pagefile_usage: usize,
         }
+        #[link(name = "psapi")]
+        extern "system" {
+            fn GetCurrentProcess() -> *mut core::ffi::c_void;
+            fn GetProcessMemoryInfo(
+                process: *mut core::ffi::c_void,
+                counters: *mut ProcessMemoryCounters,
+                cb: u32,
+            ) -> i32;
+        }
+        let mut counters = ProcessMemoryCounters {
+            cb: core::mem::size_of::<ProcessMemoryCounters>() as u32,
+            page_fault_count: 0,
+            peak_working_set_size: 0,
+            working_set_size: 0,
+            quota_peak_paged_pool_usage: 0,
+            quota_paged_pool_usage: 0,
+            quota_peak_non_paged_pool_usage: 0,
+            quota_non_paged_pool_usage: 0,
+            pagefile_usage: 0,
+            peak_pagefile_usage: 0,
+        };
+        let ok = unsafe {
+            GetProcessMemoryInfo(GetCurrentProcess(), &mut counters, counters.cb)
+        };
+        if ok != 0 {
+            return (counters.working_set_size / 1024) as u64;
+        }
+        0
     }
-    0
+    #[cfg(not(windows))]
+    {
+        let Ok(status) = std::fs::read_to_string("/proc/self/status") else {
+            return 0;
+        };
+        for line in status.lines() {
+            if let Some(rest) = line.strip_prefix("VmRSS:") {
+                return rest.trim().trim_end_matches(" kB").trim().parse().unwrap_or(0);
+            }
+        }
+        0
+    }
 }
 
 /// Correção de deriva áudio/vídeo: mira ~50 ms de fila com

@@ -258,7 +258,8 @@ fn ajuste_de_deriva_de_audio() {
     assert_eq!(fila_para_ajuste(120.0), 120.0);
     ajustar_audio(&samples, fila_para_ajuste(900.0), &mut out);
     assert_eq!(out, samples);
-    // RSS legível no Linux (0 fora dele, mas aqui é Linux)
+    // RSS legível no Linux e no Windows.
+    #[cfg(any(target_os = "linux", windows))]
     assert!(rss_kb() > 0);
 }
 
