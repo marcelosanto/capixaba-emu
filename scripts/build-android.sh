@@ -120,16 +120,18 @@ build_apk_manual() {
     bt=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
     android_jar="$ANDROID_HOME/platforms/android-34/android.jar"
     work=target/android-manual
-    # Versão acompanha o Cargo.toml (0.19.4 -> code 1904).
+    # Versão acompanha o Cargo.toml; letra dev vira sufixo
+    # (0.19.7-a -> nome 0.19.7a, code 19071; 0.19.8 -> 19080).
     ver=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
-    code=$(echo "$ver" | awk -F. '{print $1 * 10000 + $2 * 100 + $3}')
+    name=$(echo "$ver" | sed 's/-\([a-z]\)$/\1/')
+    code=$(echo "$ver" | awk -F. '{split($3,a,"-"); letter=(a[2]==""?0:index("abcdefghijklmnopqrstuvwxyz",a[2])); print $1*100000+$2*1000+a[1]*10+letter}')
     rm -rf "$work"; mkdir -p "$work/gen" "$work/classes" "$work/dex"
     "$bt/aapt2" compile --dir android/app/src/main/res -o "$work/res.zip"
     "$bt/aapt2" link -o "$work/unsigned.apk" -I "$android_jar" \
         --manifest android/app/src/main/AndroidManifest.xml \
         -A cheats-assets --java "$work/gen" \
         --min-sdk-version 24 --target-sdk-version 34 \
-        --version-code "$code" --version-name "$ver" "$work/res.zip"
+        --version-code "$code" --version-name "$name" "$work/res.zip"
     find "$sdl_dir/android-project/app/src/main/java" \
          android/app/src/main/java "$work/gen" -name '*.java' > "$work/sources.txt"
     "$JAVA_HOME/bin/javac" -encoding UTF-8 -source 17 -target 17 -cp "$android_jar" \

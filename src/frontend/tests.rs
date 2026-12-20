@@ -538,7 +538,7 @@ fn menu_abas_e_ajuste_video() {
     assert_eq!(f.app(Kind::Gba).settings.scale, ScaleMode::Preencher);
     // Restaurar padrões volta ao neutro e grava.
     app.tab = TAB_SISTEMA;
-    app.selected[TAB_SISTEMA] = 2;
+    app.selected[TAB_SISTEMA] = 3;
     app.menu_confirm(&canvas);
     assert_eq!(app.settings, Settings::default());
     assert_eq!(f.app(Kind::Gba).settings, Settings::default());
@@ -1748,6 +1748,15 @@ fn save_cai_pra_pasta_reserva_se_pasta_da_rom_sem_escrita() {
 }
 
 #[test]
+fn acelerometro_android_nao_e_controle_fantasma() {
+    // Regressão 0.19.7: SDL lista "Android Accelerometer" como
+    // joystick; adotá-lo escondia o touch sem controle real.
+    assert!(is_ghost_pad_name("Android Accelerometer"));
+    assert!(!is_ghost_pad_name("Xbox Wireless Controller"));
+    assert!(!is_ghost_pad_name(""));
+}
+
+#[test]
 fn touch_so_no_android_ou_com_flag_e_menu_sem_linhas_touch() {
     // Feedback 19/12: controles Android aparecendo no Linux.
     // Sem --touch, clique/dedo não liga overlay nem alimenta o
@@ -1927,4 +1936,48 @@ fn controle_conectado_esconde_touch_e_desconectar_mostra() {
     desk.set_pad_connected(true, "Pad USB", "guidusb");
     desk.set_pad_connected(false, "", "");
     assert!(!desk.touch_visible);
+}
+
+#[test]
+fn escopo_global_vira_padrao_e_filtros_salvam_no_reinicio() {
+    // Feedback 19/12: entrava sempre "por jogo"; mudar pra
+    // global não virava padrão e tela/filtros "não salvavam"
+    // (o .cfg por jogo antigo sobrescrevia o global na abertura).
+    let f = Fixture::new();
+    let global = f.0.parent().unwrap().join("capixaba-emu.cfg");
+    // Arquivo por jogo antigo com filtro desligado.
+    fs::write(config::per_game_path(&f.0), "filtro_lcd=0\nescala=inteira\n").unwrap();
+    let mut app = f.app(Kind::Gba);
+    assert_eq!(app.scope, Scope::PorJogo);
+    // Muda pra Global no menu Sistema: grava na hora.
+    app.menu_open = true;
+    app.tab = TAB_SISTEMA;
+    app.selected[TAB_SISTEMA] = 0;
+    app.menu_adjust(1);
+    assert_eq!(app.scope, Scope::Global);
+    assert!(fs::read_to_string(&global).unwrap().contains("salvar_ajustes_em=global"));
+    // Ajusta tela/filtro já no global.
+    app.tab = TAB_VIDEO;
+    app.selected[TAB_VIDEO] = 3; // Filtro LCD
+    app.menu_adjust(1);
+    app.selected[TAB_VIDEO] = 0; // Escala
+    app.menu_adjust(1);
+    // Reinício simulado: escopo global é o padrão e os ajustes
+    // valem, mesmo com .cfg por jogo antigo no caminho.
+    fs::write(config::per_game_path(&f.0), "filtro_lcd=0\nescala=inteira\nhardcore=sim\n").unwrap();
+    let app2 = f.app(Kind::Gba);
+    assert_eq!(app2.scope, Scope::Global);
+    assert_eq!(app2.settings.lcd_grid, 10);
+    assert_ne!(app2.settings.scale, ScaleMode::Inteira);
+    assert!(app2.settings.hardcore); // hardcore segue por jogo
+    // Voltar pra por jogo também persiste e volta a sobrescrever.
+    let mut app3 = f.app(Kind::Gba);
+    app3.menu_open = true;
+    app3.tab = TAB_SISTEMA;
+    app3.selected[TAB_SISTEMA] = 0;
+    app3.menu_adjust(1);
+    assert_eq!(app3.scope, Scope::PorJogo);
+    let app4 = f.app(Kind::Gba);
+    assert_eq!(app4.scope, Scope::PorJogo);
+    assert_eq!(app4.settings.lcd_grid, 10); // gravado no por-jogo
 }

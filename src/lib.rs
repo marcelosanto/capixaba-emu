@@ -14,6 +14,10 @@
 #![allow(clippy::needless_range_loop)]
 #![allow(clippy::too_many_arguments)]
 
+/// Versão exibida (letra = correção dev sobre o patch;
+/// Cargo usa a forma semver 0.19.7-b).
+pub const VERSION: &str = "0.19.7b";
+
 pub mod archive;
 pub(crate) mod lzma;
 pub mod apu;

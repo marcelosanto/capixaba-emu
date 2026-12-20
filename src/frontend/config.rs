@@ -207,6 +207,12 @@ pub enum Scope {
 
 #[derive(Clone, PartialEq, Debug)]
 pub struct Settings {
+    /// Escopo de gravação escolhido no menu (Sistema). Persistido
+    /// no global: mudar pra Global vira o padrão das próximas
+    /// aberturas, em qualquer jogo.
+    pub scope: Scope,
+    /// Baixar capas no navegador (só título vai pra rede).
+    pub baixar_capas: bool,
     pub scale: ScaleMode,
     /// Deslocamento vertical da imagem em px (-60..=60).
     pub pos_y: i32,
@@ -257,6 +263,8 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Self {
+            scope: Scope::PorJogo,
+            baixar_capas: true,
             scale: ScaleMode::Inteira,
             pos_y: 0,
             smoothing: Smoothing::Nearest,
@@ -425,6 +433,14 @@ impl Settings {
                     self.auto_load_state = value != "nao"
                 }
                 "mostrar_fps" => self.show_fps = value != "nao",
+                "salvar_ajustes_em" => {
+                    self.scope = if value == "global" {
+                        Scope::Global
+                    } else {
+                        Scope::PorJogo
+                    }
+                }
+                "baixar_capas" => self.baixar_capas = value != "nao",
                 // controle_perfil=<guid|padrao>:mapa;zona;analogico;turbo
                 "controle_perfil" => {
                     if let Some((guid, rest)) = value.split_once(':') {
@@ -536,6 +552,8 @@ impl Settings {
              slot={}\n\
              carregar_estado_ao_iniciar={}\n\
              mostrar_fps={}\n\
+             salvar_ajustes_em={}\n\
+             baixar_capas={}\n\
              {}{}",
             self.scale.key(),
             self.pos_y,
@@ -568,6 +586,11 @@ impl Settings {
             self.slot,
             sim_nao(self.auto_load_state),
             sim_nao(self.show_fps),
+            match self.scope {
+                Scope::Global => "global",
+                Scope::PorJogo => "por_jogo",
+            },
+            sim_nao(self.baixar_capas),
             self.pad_text(),
             self.touch_text(),
         )
@@ -689,6 +712,18 @@ pub fn fallback_global_path() -> PathBuf {
     PathBuf::from("capixaba-emu.cfg")
 }
 
+/// Só o global (navegador de ROMs: escopo e baixar capas).
+pub fn load_global(global: &Path, fallback: &Path) -> Settings {
+    let mut settings = Settings::default();
+    if let Ok(text) = std::fs::read_to_string(global)
+        .or_else(|_| std::fs::read_to_string(fallback))
+    {
+        settings.apply_text(&text);
+        settings.hardcore = false;
+    }
+    settings
+}
+
 /// Carrega global (ou o reserva, se o principal não existir —
 /// foi onde o fallback gravou) e depois o por jogo, que sobrescreve.
 pub fn load(rom_path: &Path, global: &Path, fallback: &Path) -> Settings {
@@ -702,7 +737,20 @@ pub fn load(rom_path: &Path, global: &Path, fallback: &Path) -> Settings {
         settings.hardcore = false;
     }
     if let Ok(text) = std::fs::read_to_string(per_game_path(rom_path)) {
-        settings.apply_text(&text);
+        if settings.scope == Scope::Global {
+            // Escopo global é o padrão persistente: um .cfg por
+            // jogo antigo NÃO sobrescreve tela/filtros gravados no
+            // global (era o "não salva" — salvava, mas o arquivo
+            // velho ganhava na abertura). Só o hardcore, que é
+            // por jogo por natureza, é lido dele.
+            let mut per_game = Settings::default();
+            per_game.apply_text(&text);
+            settings.hardcore = per_game.hardcore;
+        } else {
+            settings.apply_text(&text);
+            // O escopo vem do global, não do arquivo do jogo.
+            settings.scope = Scope::PorJogo;
+        }
     }
     settings
 }

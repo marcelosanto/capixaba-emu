@@ -21,7 +21,9 @@ com ajustes salvos por jogo ou no global:
 | Escala, filtro LCD/scanlines, correção de cor e gamma | Volume, mono/estéreo e latência | Savestate, velocidade, frameskip e cheats |
 
 Abrir sem ROM cai no navegador de ROMs, com pastas, recentes,
-favoritos, busca por nome e capa local ao lado do jogo. No PC,
+favoritos, busca por nome e capa do jogo — local ao lado da ROM
+ou baixada automaticamente (só o título é consultado; dá para
+desligar na aba Sistema do menu ou com F3 no navegador). No PC,
 Windows e Android também dá para trocar de jogo pelo menu, sem sair
 do emulador; no R36S quem escolhe o jogo é o EmulationStation.
 

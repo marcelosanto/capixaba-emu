@@ -521,11 +521,15 @@ pub fn cover_path(rom: &Path) -> Option<PathBuf> {
         rom.with_extension("bmp"),
         rom.with_extension("ppm"),
         rom.with_extension("png"),
+        rom.with_extension("jpg"),
+        rom.with_extension("jpeg"),
     ];
     if let Some(dir) = rom.parent() {
         candidates.push(dir.join("cover.bmp"));
         candidates.push(dir.join("cover.ppm"));
         candidates.push(dir.join("cover.png"));
+        candidates.push(dir.join("cover.jpg"));
+        candidates.push(dir.join("cover.jpeg"));
     }
     candidates.into_iter().find(|p| p.is_file())
 }
@@ -538,16 +542,28 @@ pub type Cover = (usize, usize, Vec<u32>);
 
 pub fn decode_cover(path: &Path) -> Option<Cover> {
     let data = std::fs::read(path).ok()?;
+    decode_cover_bytes(&data)
+}
+
+/// Decodifica pelos bytes (formato farejado): PNG, JPEG, BMP, PPM.
+pub fn decode_cover_bytes(data: &[u8]) -> Option<Cover> {
     if data.len() > 16 * 1024 * 1024 {
         return None;
     }
-    match extension_lower(path).as_str() {
-        "ppm" => decode_ppm(&data),
-        "bmp" => decode_bmp(&data),
-        "png" => super::skin::decode_png(&data)
-            .map(|img| (img.w, img.h, img.px.iter().map(|px| px & 0x00FF_FFFF).collect())),
-        _ => None,
+    if data.starts_with(&[0x89, b'P', b'N', b'G']) {
+        return super::skin::decode_png(data)
+            .map(|img| (img.w, img.h, img.px.iter().map(|px| px & 0x00FF_FFFF).collect()));
     }
+    if data.starts_with(&[0xFF, 0xD8]) {
+        return super::jpeg::decode_jpeg(data);
+    }
+    if data.starts_with(b"BM") {
+        return decode_bmp(data);
+    }
+    if data.starts_with(b"P6") {
+        return decode_ppm(data);
+    }
+    None
 }
 
 fn decode_ppm(data: &[u8]) -> Option<Cover> {

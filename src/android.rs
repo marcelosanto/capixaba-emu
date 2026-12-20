@@ -51,6 +51,10 @@ pub extern "C" fn SDL_main(_argc: c_int, _argv: *mut *mut c_char) -> c_int {
         let _ = std::fs::create_dir_all(&skins);
         std::env::set_var("CAPIXABA_SKINS_DIR", skins);
     }
+    // Capas HTTPS (espelho GitHub) via CoverHttps.java/JNI:
+    // resolver a classe aqui, na thread criada pela Java, onde
+    // o classloader é o do app (na thread de download não é).
+    crate::frontend::init_android_cover_https();
     let opts = PlayOptions {
         fullscreen: true,
         config_dir: internal,

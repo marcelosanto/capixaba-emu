@@ -190,6 +190,16 @@ pub(super) fn run_browser(
     let mut axis_y = 0i16;
     // Capa decodificada só quando a seleção muda.
     let mut cover_cache: Option<(PathBuf, Option<browser::Cover>)> = None;
+    // Baixar capas: cache ao lado da biblioteca (Android/SAF: as
+    // ROMs vivem na pasta do app, então o cache acompanha).
+    let global_cfg = lib_path.with_file_name("capixaba-emu.cfg");
+    let mut cover_settings =
+        config::load_global(&global_cfg, &config::fallback_global_path());
+    let cache_dir = lib_path
+        .parent()
+        .map(|d| d.join("capas"))
+        .unwrap_or_else(|| PathBuf::from("capas"));
+    let mut cover_manager = covers::CoverManager::new(cache_dir);
     loop {
         let mut chosen: Option<PathBuf> = None;
         let mut quit = false;
@@ -223,6 +233,17 @@ pub(super) fn run_browser(
                             browser.set_mode(mode);
                         }
                         1073741883 => browser.toggle_favorite_selected(), // F2
+                        1073741884 => {
+                            // F3: liga/desliga baixar capas (persiste).
+                            cover_settings.baixar_capas =
+                                !cover_settings.baixar_capas;
+                            let _ = config::save(&global_cfg, &cover_settings);
+                            browser.message = if cover_settings.baixar_capas {
+                                "Baixar capas: ligado".into()
+                            } else {
+                                "Baixar capas: desligado".into()
+                            };
+                        }
                         8 => {
                             // Backspace apaga a busca; sem busca, volta.
                             if browser.query.is_empty() {
@@ -359,8 +380,37 @@ pub(super) fn run_browser(
             }
             return Ok(Some(path));
         }
+        if cover_settings.baixar_capas {
+            if let Some(entry) = browser.selected_entry() {
+                if !entry.is_dir && browser::cover_path(&entry.path).is_none() {
+                    cover_manager.request(&entry.path.clone());
+                }
+            }
+        }
+        for (rom, ok) in cover_manager.poll() {
+            cover_cache = None; // redesenha com/sem capa
+            let nome = rom
+                .file_name()
+                .map(|n| covers::clean_title(&n.to_string_lossy()))
+                .unwrap_or_default();
+            browser.message = if ok {
+                format!("Capa baixada: {nome}")
+            } else {
+                format!("Sem capa: {nome} (detalhe em capas/capas.log)")
+            };
+        }
         sdl.sync_logical();
-        draw_browser(&mut canvas, &browser, &mut cover_cache);
+        draw_browser(
+            &mut canvas,
+            &browser,
+            &mut cover_cache,
+            cover_manager.cache_dir(),
+            cover_settings.baixar_capas,
+            browser
+                .selected_entry()
+                .map(|e| cover_manager.downloading(&e.path))
+                .unwrap_or(false),
+        );
         sdl.present_browser(&canvas.px);
         frames += 1;
         if let Some(max) = opts.max_frames {
@@ -409,6 +459,9 @@ pub(super) fn draw_browser(
     canvas: &mut Canvas,
     browser: &Browser,
     cover_cache: &mut Option<(PathBuf, Option<browser::Cover>)>,
+    cover_cache_dir: &Path,
+    baixar_capas: bool,
+    downloading_cover: bool,
 ) {
     canvas.alpha_mode = false;
     canvas.fill(0x101418);
@@ -418,7 +471,7 @@ pub(super) fn draw_browser(
         y + 12,
         28,
         0xFFFFFF,
-        concat!("CAPIXABA EMU ", env!("CARGO_PKG_VERSION")),
+        &format!("CAPIXABA EMU {}", crate::VERSION),
     );
     // Botão Voltar tocável/clicável (Android não tem B físico aqui).
     canvas.rounded(36, 22, 84, 30, 8, Some((0x1D4A44, 255)), Some(0x2EC4B6));
@@ -504,7 +557,9 @@ pub(super) fn draw_browser(
         let cover = if entry.is_dir {
             None
         } else {
-            match browser::cover_path(&entry.path) {
+            match browser::cover_path(&entry.path)
+                .or_else(|| covers::cached_path(cover_cache_dir, &entry.path))
+            {
                 Some(path) => {
                     if cover_cache.as_ref().map(|(p, _)| p) != Some(&path) {
                         let decoded = browser::decode_cover(&path);
@@ -545,7 +600,9 @@ pub(super) fn draw_browser(
         let name = truncate_to_width(&entry.name, 15, cw - 16);
         let tw = font::text_width(&name, 15) as i32;
         canvas.text_h(cx + (cw - tw) / 2, cy + ch - 40, 15, 0xDCE8EA, &name);
-        let detail = if browser.library.is_favorite(&entry.path) {
+        let detail = if downloading_cover {
+            "Baixando capa…"
+        } else if browser.library.is_favorite(&entry.path) {
             "Favorito"
         } else {
             entry.system_label()
@@ -566,7 +623,11 @@ pub(super) fn draw_browser(
         y + h - 28,
         14,
         0x7FA8A0,
-        "A abre   B volta   X favorita   L/R listas   digite pra buscar",
+        if baixar_capas {
+            "A abre   B volta   X favorita   L/R listas   F3 capas: ligadas"
+        } else {
+            "A abre   B volta   X favorita   L/R listas   F3 capas: desligadas"
+        },
     );
 }
 

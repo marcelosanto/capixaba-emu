@@ -56,7 +56,7 @@ fn main() {
         return;
     }
     if matches!(args.get(1).map(String::as_str), Some("-V" | "--version")) {
-        println!("capixaba-emu {}", env!("CARGO_PKG_VERSION"));
+        println!("capixaba-emu {}", capixaba_emu::VERSION);
         return;
     }
     #[cfg(feature = "dev-tools")]

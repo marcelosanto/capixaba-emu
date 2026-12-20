@@ -27,6 +27,8 @@
 //!   (`<rom>.cfg`) ou no global, conforme a aba Sistema.
 
 mod browser;
+mod covers;
+mod jpeg;
 mod canvas;
 mod cheats;
 mod color;
@@ -43,6 +45,12 @@ use canvas::Canvas;
 use controls::Action;
 use sdl::*;
 pub use session::{play, play_without_rom};
+/// Capas HTTPS no Android: resolve a classe Java do JNI ainda
+/// na thread do SDL_main (classloader do app).
+#[cfg(target_os = "android")]
+pub(crate) fn init_android_cover_https() {
+    covers::android_init();
+}
 use session::{audio_ready_alvo, truncate_to_width};
 #[cfg(test)]
 use session::{audio_ready, auto_skip, frame_deadline};
@@ -212,7 +220,7 @@ pub const TAB_JOGO: usize = 3;
 pub const TAB_SISTEMA: usize = 4;
 const TABS: [&str; 5] = ["VÍDEO", "ÁUDIO", "CONTROLES", "JOGO", "SISTEMA"];
 /// Linhas por aba (ver menu_row).
-const TAB_ROWS: [usize; 5] = [11, 4, 18, 13, 4];
+const TAB_ROWS: [usize; 5] = [11, 4, 18, 13, 5];
 // Vídeo: Escala, Posição vertical, Suavização, Filtro LCD, Scanlines,
 // Correção de cor, Saturação, Brilho, Contraste, Gamma, Paleta GB
 // Áudio: Som, Volume, Canais, Latência alvo
@@ -224,7 +232,8 @@ const TAB_ROWS: [usize; 5] = [11, 4, 18, 13, 4];
 // Carregar estado, Slot, Carregar estado ao iniciar, Velocidade,
 // Frameskip, Cheats, Tirar foto, Reiniciar jogo, Modo hardcore
 // (task 84), Restaurar backup
-// Sistema: Salvar ajustes em, Mostrar FPS, Restaurar padrões, Sair
+// Sistema: Salvar ajustes em, Mostrar FPS, Baixar capas,
+// Restaurar padrões, Sair
 
 /// Teto de RAM do anel de rewind (task 85): estado GBA ~400 KB,
 /// então ~60 capturas; GB/GBC bem mais, limitado também em nº.
@@ -460,8 +469,8 @@ impl App {
             menu_open: opts.start_in_menu,
             tab: opts.start_tab.min(4),
             selected: [0; 5],
+            scope: settings.scope,
             settings,
-            scope: Scope::PorJogo,
             global_cfg,
             fallback_cfg,
             lut,
@@ -1215,7 +1224,9 @@ impl App {
             }),
             (TAB_SISTEMA, 1) => ("Mostrar FPS".into(),
                 if s.show_fps { "Sim".into() } else { "Não".into() }),
-            (TAB_SISTEMA, 2) => ("Restaurar padrões".into(), String::new()),
+            (TAB_SISTEMA, 2) => ("Baixar capas".into(),
+                if s.baixar_capas { "Sim".into() } else { "Não".into() }),
+            (TAB_SISTEMA, 3) => ("Restaurar padrões".into(), String::new()),
             _ => ("Sair".into(), String::new()),
         }
     }
@@ -1255,6 +1266,17 @@ impl App {
                     }
                 }),
         };
+        if self.scope == Scope::PorJogo && result.is_ok() {
+            // A preferência de escopo mora no global: voltar pra
+            // por-jogo também vira padrão, sem mexer nos ajustes
+            // globais já gravados.
+            let mut pref = config::load_global(&self.global_cfg, &self.fallback_cfg);
+            if pref.scope != Scope::PorJogo {
+                pref.scope = Scope::PorJogo;
+                let _ = config::save(&self.global_cfg, &pref)
+                    .or_else(|_| config::save(&self.fallback_cfg, &pref));
+            }
+        }
         let result = result.or_else(|e| {
             if self.fallback_cfg == self.global_cfg {
                 return Err(e);
@@ -1362,13 +1384,17 @@ impl App {
             // Cheats: A abre a lista (0.19.3); ‹ › não ajusta.
             (TAB_JOGO, 8) => changed = false,
             (TAB_SISTEMA, 0) => {
+                // Mudar o escopo grava na hora: Global vira o
+                // padrão persistente (e leva os ajustes atuais
+                // junto, apagando o por-jogo que sobrescrevia).
                 self.scope = match self.scope {
                     Scope::PorJogo => Scope::Global,
                     Scope::Global => Scope::PorJogo,
                 };
-                changed = false; // o escopo vale pro próximo ajuste
+                s.scope = self.scope;
             }
             (TAB_SISTEMA, 1) => s.show_fps = !s.show_fps,
+            (TAB_SISTEMA, 2) => s.baixar_capas = !s.baixar_capas,
             _ => changed = false,
         }
         if changed {
@@ -1412,13 +1438,17 @@ impl App {
             (TAB_JOGO, 10) => self.reset(),
             (TAB_JOGO, 11) => self.toggle_hardcore(),
             (TAB_JOGO, 12) => self.restore_backup(),
-            (TAB_SISTEMA, 2) => {
+            (TAB_SISTEMA, 3) => {
                 let hardcore = self.settings.hardcore;
+                let scope = self.settings.scope;
+                let baixar_capas = self.settings.baixar_capas;
                 let pad_profiles = std::mem::take(&mut self.settings.pad_profiles);
                 self.settings = Settings::default();
                 self.settings.pad_profiles = pad_profiles;
                 // Padrões não desligam o hardcore sem reset (task 84).
                 self.settings.hardcore = hardcore;
+                self.settings.scope = scope;
+                self.settings.baixar_capas = baixar_capas;
                 if self.hardcore && self.settings.speed == 0 {
                     self.settings.speed = 1;
                 }
@@ -1427,7 +1457,7 @@ impl App {
                 self.persist_settings();
                 self.say("Ajustes restaurados");
             }
-            (TAB_SISTEMA, 3) => self.quit = true,
+            (TAB_SISTEMA, 4) => self.quit = true,
             (TAB_CONTROLES, 1) => {
                 let target = PadAction::ALL[self.pad_remap_target];
                 self.pad_capture = Some((target, Instant::now()));

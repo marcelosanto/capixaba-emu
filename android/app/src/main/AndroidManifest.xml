@@ -1,6 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.capixabaapps.capixabaemu">
 
+    <!-- Capas do navegador: HTTP libretro-thumbnails e HTTPS do
+         espelho oficial no GitHub via CoverHttps (JNI). Sem
+         cleartext liberado: o HTTPS usa o TLS do sistema. -->
+    <uses-permission android:name="android.permission.INTERNET" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
     <uses-feature android:name="android.hardware.gamepad" android:required="false" />
 

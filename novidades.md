@@ -1,5 +1,20 @@
 # Novidades do Capixaba Emu
 
+## 0.19.7b — 2026-12-19
+
+- Correção dev Android: os controles touch voltam a aparecer — o acelerômetro do aparelho era confundido com um controle conectado e escondia a tela de botões.
+- Capas: marcador antigo que bloqueava o download é ignorado, o espelho HTTPS é tentado primeiro e o navegador mostra se a capa baixou ou não, com diagnóstico em capas/capas.log.
+
+## 0.19.7a — 2026-12-19
+
+- Correção dev Android: baixar capas não fecha mais o aplicativo; a permissão de internet já estava no pacote e o erro era na conversa com a parte Java ao repetir o download na mesma thread.
+
+## 0.19.7 — 2026-12-19
+
+- Build dev Android para teste: suporte completo a controle com remapeamento, zona morta, analógico como D-pad e turbo opcional; controle conectado esconde os controles touch e desconectar traz de volta.
+- Capas dos jogos no Android também pelo espelho HTTPS oficial quando o servidor principal estiver fora do ar, com cache local e opção de desligar.
+- Menu: escopo global vira o padrão persistente e tela e filtros salvam de verdade; controles touch aparecem só no Android ou com --touch.
+
 ## 0.19.6 — 2026-12-19
 
 - Corrigido um encerramento durante leituras prolongadas do relógio de cartuchos GBA.
@@ -15,6 +30,8 @@
 - Desempenho: leitura de dados por tabela de páginas e decodificação Thumb por tabela de classes — acesso misto a memória bem mais barato nos jogos lentos, sem mudar ciclos nem imagem.
 - Correções do teste da 0.19.5: sombra semitransparente não pinta sobre o personagem (Harry Potter), save periódico recolhido sem travar nem reverter a bateria, opções do menu salvando com destino reserva, controles touch só no Android ou com --touch, e áudio tocando também em 2x/4x.
 - README público limpo, sem instruções internas de desenvolvimento.
+- Navegador baixa a capa do jogo automaticamente (só o título é consultado; dá pra desligar em Sistema → Baixar capas ou com F3), com cache local.
+- Menu: o escopo global vira o padrão persistente e tela/filtros salvam de verdade, sem o arquivo por jogo antigo sobrescrever na abertura.
 
 ## 0.19.5 — 2026-12-19
 

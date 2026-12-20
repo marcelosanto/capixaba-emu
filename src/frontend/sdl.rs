@@ -40,6 +40,8 @@ extern "C" {
     pub(super) fn SDL_JoystickOpen(index: c_int) -> *mut c_void;
     pub(super) fn SDL_JoystickClose(j: *mut c_void);
     pub(super) fn SDL_JoystickName(j: *mut c_void) -> *const c_char;
+    pub(super) fn SDL_JoystickNameForIndex(index: c_int) -> *const c_char;
+    pub(super) fn SDL_JoystickNumButtons(j: *mut c_void) -> c_int;
     pub(super) fn SDL_JoystickGetGUID(j: *mut c_void) -> JoystickGuid;
     pub(super) fn SDL_JoystickGetGUIDString(guid: JoystickGuid, buf: *mut c_char, len: c_int);
     pub(super) fn SDL_JoystickInstanceID(j: *mut c_void) -> c_int;
@@ -344,12 +346,25 @@ pub(super) struct Sdl {
     pub(super) audio_latency_ms: u16,
 }
 
+/// Nome de aparelho fantasma que a SDL lista como joystick mas
+/// não é controle: o acelerômetro do Android.
+pub(super) fn is_ghost_pad_name(name: &str) -> bool {
+    name.to_ascii_lowercase().contains("accelerometer")
+}
+
 impl Sdl {
     pub(super) fn new(fullscreen: bool, game_w: usize, game_h: usize) -> Result<Self, String> {
         unsafe {
             // Toque vira só evento de dedo e mouse só evento de
             // mouse: sem síntese cruzada duplicando ações.
-            for hint in ["SDL_TOUCH_MOUSE_EVENTS", "SDL_MOUSE_TOUCH_EVENTS"] {
+            // Android expõe o acelerômetro como joystick fantasma
+            // (0 botões, 3 eixos): sem isto ele vira "controle
+            // conectado" e esconde o touch (regressão 0.19.7).
+            for hint in [
+                "SDL_TOUCH_MOUSE_EVENTS",
+                "SDL_MOUSE_TOUCH_EVENTS",
+                "SDL_ACCELEROMETER_AS_JOYSTICK",
+            ] {
                 let name = CString::new(hint).unwrap();
                 let value = CString::new("0").unwrap();
                 SDL_SetHint(name.as_ptr(), value.as_ptr());
@@ -478,6 +493,19 @@ impl Sdl {
         if self.pad_connected() || index < 0 {
             return;
         }
+        // Controle fantasma (acelerômetro Android): nunca adota,
+        // senão o touch some sem controle de verdade.
+        let name = unsafe {
+            let ptr = SDL_JoystickNameForIndex(index);
+            if ptr.is_null() {
+                String::new()
+            } else {
+                std::ffi::CStr::from_ptr(ptr).to_string_lossy().into_owned()
+            }
+        };
+        if is_ghost_pad_name(&name) {
+            return;
+        }
         unsafe {
             if SDL_IsGameController(index) == 1 {
                 self.controller = SDL_GameControllerOpen(index);
@@ -489,6 +517,13 @@ impl Sdl {
             }
             self.joystick = SDL_JoystickOpen(index);
             if !self.joystick.is_null() {
+                // Genérico sem nenhum botão não é controle
+                // (sensor/acelerômetro): fecha e ignora.
+                if SDL_JoystickNumButtons(self.joystick) <= 0 {
+                    SDL_JoystickClose(self.joystick);
+                    self.joystick = std::ptr::null_mut();
+                    return;
+                }
                 let joy = self.joystick;
                 self.adopt_pad(joy);
             }

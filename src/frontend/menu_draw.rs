@@ -196,7 +196,7 @@ impl App {
             y + 14,
             30,
             0xFFFFFF,
-            concat!("CAPIXABA EMU ", env!("CARGO_PKG_VERSION")),
+            &format!("CAPIXABA EMU {}", crate::VERSION),
         );
         let on = self.cheats.iter().filter(|c| c.on).count();
         let subtitle = format!("Cheats  •  {on}/{} ligados  •  {}", self.cheats.len(), self.game_title);
@@ -346,7 +346,7 @@ impl App {
                 y + 14,
                 30,
                 0xFFFFFF,
-                concat!("CAPIXABA EMU ", env!("CARGO_PKG_VERSION")),
+                &format!("CAPIXABA EMU {}", crate::VERSION),
             );
             let scope = match self.scope {
                 Scope::PorJogo => "por jogo",
