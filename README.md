@@ -115,19 +115,6 @@ a escolhida com um nome próprio. Os números começam em 1.
 
 O destino deve ter a extensão da entrada. A extração recusa arquivos existentes.
 
-### Verificação de saves e ROM Tester
-
-`cargo test --release save_roundtrip` verifica SRAM, EEPROM e Flash de
-64 e 128 KiB com arquivos temporários. O teste simula reinício, gravação
-assíncrona, truncamento e perda do arquivo principal. A suíte completa
-também verifica alterações externas e estados antigos.
-
-Com o projeto `capixaba-rom-tester` na pasta vizinha, rode
-`sh scripts/build-rom-tester.sh`. O script trabalha em uma cópia,
-aplica os ajustes do diagnóstico e do áudio e testa o binário gerado em
-`target/rom-tester/release/capixaba-rom-tester`. O diretório original
-do testador fica intacto.
-
 ## Cheats
 
 Na aba Jogo, aperte A em **Cheats** para abrir a lista com os nomes

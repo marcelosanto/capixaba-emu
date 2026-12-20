@@ -1,5 +1,11 @@
 # Novidades do Capixaba Emu
 
+## 0.20.0 — 2026-12-20
+
+- Versão 0.20 com suporte a Android: modo retrato e paisagem, controles touch com temas, capas automáticas e controles físicos.
+- Modo retrato com uma ou duas mãos, ghosting LCD e filtro de escala xBR/hqx.
+- Correções de compatibilidade em Final Fantasy VI, Metroid Fusion, GTA Advance e The Knight of Lodis, e leitura de pacotes 7z com várias ROMs.
+
 ## 0.19.9 — 2026-12-20
 
 - O ROM Tester compilado pelo projeto usa blocos de áudio maiores para reduzir as interrupções durante o diagnóstico.
