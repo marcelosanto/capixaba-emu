@@ -1,40 +1,46 @@
-//! Baixar capas no navegador: fonte pública libretro-thumbnails
-//! (`thumbnails.libretro.com`, HTTP puro — sem crate de TLS, o
-//! mesmo caminho serve Linux, Windows e Android/SAF, onde as
-//! ROMs já vivem copiadas na pasta do app).
-//!
-//! O servidor oficial ficou vazio/fora do ar (conferido em
-//! 19/12/2026: 404 em tudo, inclusive títulos conhecidos), então
-//! quando o HTTP falha tentamos o espelho oficial no GitHub
-//! (`raw.githubusercontent.com/libretro-thumbnails/...`) — HTTPS
-//! sem crate nova: no PC/R36S via `curl`/`wget` do sistema, no
-//! Android via `HttpsURLConnection` da casca Java chamado por
-//! JNI (`CoverHttps.fetch`, TLS do sistema; Android não tem
-//! curl/wget).
-//!
-//! Privacidade: só o título limpo do arquivo vai na URL. Nada de
-//! caminho, usuário ou conteúdo da ROM. Desligável no menu
-//! (Sistema → Baixar capas) e com F3 no navegador.
-//!
-//! Cache em `<pasta da biblioteca>/capas/<sistema>/<jogo>.png`,
-//! gravado atomicamente; sem capa/offline grava marcador
-//! `.sem-capa2` e só tenta de novo depois de 7 dias (o `.sem-capa`
-//! da 0.19.7/7a é ignorado: foi gravado com o download quebrado
-//! e envenenava o cache). Diagnóstico em `capas/capas.log`.
-//! Download em
-//! thread com timeout — a UI nunca espera a rede.
-
-use std::collections::HashSet;
-use std::io::{Read, Write};
-use std::net::TcpStream;
+//! Capas por CRC32 e título. Só os nomes candidatos saem do aparelho.
+//! Catálogo No-Intro e imagens via HTTPS fora da thread de desenho.
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::mpsc::{channel, Receiver, Sender};
-use std::time::{Duration, SystemTime};
+use std::sync::{
+    mpsc::{channel, Receiver, Sender},
+    Arc, Mutex,
+};
+use std::time::{Duration, Instant};
 
+const INDEX: &str =
+    "https://raw.githubusercontent.com/libretro/libretro-database/master/metadat/no-intro/";
+const MIRROR: &str = "https://raw.githubusercontent.com/libretro-thumbnails/";
+fn limit(url: &str) -> Option<usize> {
+    if url.starts_with(INDEX) {
+        Some(8 * 1024 * 1024)
+    } else if url.starts_with(MIRROR) || url.starts_with("https://thumbnails.libretro.com/") {
+        Some(MAX_BYTES)
+    } else {
+        None
+    }
+}
 const HOST: &str = "thumbnails.libretro.com";
 const MAX_BYTES: usize = 4 * 1024 * 1024;
-const TIMEOUT: Duration = Duration::from_secs(6);
-const RETRY_AFTER: Duration = Duration::from_secs(7 * 24 * 3600);
+const RETRY_AFTER: Duration = Duration::from_secs(60);
+
+fn unpack_name(file: &str) -> &str {
+    if let Some((base, ext)) = file.rsplit_once('.') {
+        if ext.eq_ignore_ascii_case("zip") || ext.eq_ignore_ascii_case("7z") {
+            if matches!(
+                base.rsplit('.')
+                    .next()
+                    .unwrap_or("")
+                    .to_ascii_lowercase()
+                    .as_str(),
+                "gba" | "gbc" | "gb"
+            ) {
+                return base;
+            }
+        }
+    }
+    file
+}
 
 /// Sistema pela extensão (zip/7z tenta GBA, GBC, GB nesta ordem).
 fn systems_for(rom: &Path) -> &'static [(&'static str, &'static str, &'static str)] {
@@ -50,7 +56,8 @@ fn systems_for(rom: &Path) -> &'static [(&'static str, &'static str, &'static st
         "Nintendo_-_Game_Boy_Color",
     );
     const GB: (&str, &str, &str) = ("Nintendo - Game Boy", "gb", "Nintendo_-_Game_Boy");
-    match rom
+    let file = rom.file_name().unwrap_or_default().to_string_lossy();
+    match Path::new(unpack_name(&file))
         .extension()
         .map(|e| e.to_string_lossy().to_ascii_lowercase())
         .as_deref()
@@ -67,7 +74,7 @@ fn systems_for(rom: &Path) -> &'static [(&'static str, &'static str, &'static st
 /// "Avatar - The Last Airbender (BR) (www.x.com).gba" vira
 /// "Avatar - The Last Airbender".
 pub fn clean_title(file_name: &str) -> String {
-    let stem = file_name
+    let stem = unpack_name(file_name)
         .rsplit_once('.')
         .map(|(s, _)| s)
         .unwrap_or(file_name);
@@ -139,7 +146,14 @@ pub fn candidates(title: &str) -> Vec<String> {
     bases.push(title.to_owned());
     let mut out = Vec::new();
     for base in &bases {
-        for region in [" (USA)", "", " (Europe)", " (World)", " (USA, Europe)", " (Japan)"] {
+        for region in [
+            " (USA)",
+            "",
+            " (Europe)",
+            " (World)",
+            " (USA, Europe)",
+            " (Japan)",
+        ] {
             let name = format!("{base}{region}")
                 .chars()
                 .map(|c| if "&*/:`<>?\\|".contains(c) { '_' } else { c })
@@ -168,7 +182,7 @@ fn url_encode(text: &str) -> String {
 /// URL (só título/sistema — privacidade) de um candidato.
 pub fn cover_url(system_dir: &str, name: &str) -> String {
     format!(
-        "http://{HOST}/{}/Named_Boxarts/{}.png",
+        "https://{HOST}/{}/Named_Boxarts/{}.png",
         url_encode(system_dir),
         url_encode(name)
     )
@@ -204,7 +218,9 @@ pub fn cached_path(cache_dir: &Path, rom: &Path) -> Option<PathBuf> {
         return None;
     }
     for (_, sub, _) in systems_for(rom) {
-        let path = cache_dir.join(sub).join(format!("{}.png", cache_key(&title)));
+        let path = cache_dir
+            .join(sub)
+            .join(format!("{}.png", cache_key(&title)));
         if path.is_file() {
             return Some(path);
         }
@@ -212,113 +228,118 @@ pub fn cached_path(cache_dir: &Path, rom: &Path) -> Option<PathBuf> {
     None
 }
 
-fn negative_path(cache_dir: &Path, rom: &Path) -> Option<PathBuf> {
-    let title = clean_title(&rom.file_name()?.to_string_lossy());
-    let (_, sub, _) = systems_for(rom)[0];
-    Some(cache_dir.join(sub).join(format!("{}.sem-capa2", cache_key(&title))))
-}
-
-fn recently_failed(cache_dir: &Path, rom: &Path) -> bool {
-    let Some(path) = negative_path(cache_dir, rom) else { return false };
-    std::fs::metadata(&path)
-        .and_then(|m| m.modified())
-        .map(|t| {
-            SystemTime::now()
-                .duration_since(t)
-                .map(|age| age < RETRY_AFTER)
-                .unwrap_or(true)
-        })
-        .unwrap_or(false)
-}
-
-/// Busca HTTP/1.1 pura (timeout, teto de tamanho). Devolve o
-/// corpo só em 200; 404/redirect pra https/offline viram None.
-/// Injetável nos testes (mock sem rede).
 pub type Fetcher = std::sync::Arc<dyn Fn(&str) -> Option<Vec<u8>> + Send + Sync>;
 
-pub fn http_fetch(url: &str) -> Option<Vec<u8>> {
-    let rest = url.strip_prefix("http://")?;
-    let (host, path) = rest.split_once('/')?;
-    let mut stream = TcpStream::connect((host, 80)).ok()?;
-    stream.set_read_timeout(Some(TIMEOUT)).ok()?;
-    stream.set_write_timeout(Some(TIMEOUT)).ok()?;
-    let request = format!(
-        "GET /{path} HTTP/1.1\r\nHost: {host}\r\nUser-Agent: CapixabaEmu\r\nAccept: image/png\r\nConnection: close\r\n\r\n"
-    );
-    stream.write_all(request.as_bytes()).ok()?;
-    let mut raw = Vec::new();
-    let mut buf = [0u8; 8192];
-    loop {
-        match stream.read(&mut buf) {
-            Ok(0) => break,
-            Ok(n) => {
-                raw.extend_from_slice(&buf[..n]);
-                if raw.len() > MAX_BYTES + 65536 {
-                    return None;
-                }
+type Catalog = Vec<(u32, String)>;
+#[derive(Default)]
+struct Catalogs(Mutex<HashMap<String, (Instant, Arc<Catalog>)>>);
+
+fn parse_index(bytes: &[u8], system: &str) -> Catalog {
+    String::from_utf8_lossy(bytes)
+        .lines()
+        .filter_map(|line| {
+            let row = line
+                .trim_start()
+                .strip_prefix("rom")?
+                .trim_start()
+                .strip_prefix('(')?
+                .trim_start()
+                .strip_prefix("name")?
+                .trim_start()
+                .strip_prefix('"')?;
+            let (file, fields) = row.split_once('"')?;
+            let (name, ext) = file.rsplit_once('.')?;
+            if !ext.eq_ignore_ascii_case(system) || name.is_empty() {
+                return None;
             }
-            Err(_) => return None,
-        }
-    }
-    parse_http_response(&raw)
+            let mut words = fields.split_whitespace();
+            words.find(|w| w.eq_ignore_ascii_case("crc"))?;
+            let hex = words.next()?.trim_end_matches(')');
+            if hex.len() != 8 {
+                return None;
+            }
+            Some((u32::from_str_radix(hex, 16).ok()?, name.to_owned()))
+        })
+        .collect()
 }
 
-/// Separa cabeçalho/corpo, aceita Content-Length e chunked.
-pub fn parse_http_response(raw: &[u8]) -> Option<Vec<u8>> {
-    let split = raw.windows(4).position(|w| w == b"\r\n\r\n")?;
-    let head = std::str::from_utf8(&raw[..split]).ok()?;
-    let mut lines = head.lines();
-    let status = lines.next()?;
-    if !status.contains(" 200") {
-        return None;
-    }
-    let mut chunked = false;
-    let mut length: Option<usize> = None;
-    for line in lines {
-        let (key, value) = line.split_once(':')?;
-        match key.trim().to_ascii_lowercase().as_str() {
-            "transfer-encoding" => chunked = value.contains("chunked"),
-            "content-length" => length = value.trim().parse().ok(),
-            _ => {}
+impl Catalogs {
+    fn get(&self, dir: &str, system: &str, fetch: &Fetcher) -> Arc<Catalog> {
+        let mut cache = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((time, entries)) = cache.get(system) {
+            if !entries.is_empty() || time.elapsed() < RETRY_AFTER {
+                return entries.clone();
+            }
         }
+        let url = format!("{INDEX}{}.dat", url_encode(dir));
+        let entries = Arc::new(
+            fetch(&url)
+                .map(|b| parse_index(&b, system))
+                .unwrap_or_default(),
+        );
+        cache.insert(system.to_owned(), (Instant::now(), entries.clone()));
+        entries
     }
-    let body = &raw[split + 4..];
-    let out = if chunked {
-        decode_chunked(body)?
-    } else if let Some(n) = length {
-        body.get(..n.min(body.len()))?.to_vec()
-    } else {
-        body.to_vec()
-    };
-    (out.len() <= MAX_BYTES).then_some(out)
 }
 
-fn decode_chunked(body: &[u8]) -> Option<Vec<u8>> {
+fn normalized(name: &str) -> String {
+    name.to_lowercase()
+        .chars()
+        .filter_map(|c| match c {
+            'á' | 'à' | 'ã' | 'â' | 'ä' => Some('a'),
+            'é' | 'ê' | 'è' | 'ë' => Some('e'),
+            'í' | 'ì' | 'î' | 'ï' => Some('i'),
+            'ó' | 'õ' | 'ô' | 'ò' | 'ö' => Some('o'),
+            'ú' | 'ù' | 'ü' | 'û' => Some('u'),
+            'ç' => Some('c'),
+            c if c.is_alphanumeric() => Some(c),
+            _ => None,
+        })
+        .collect()
+}
+fn ranked(
+    entries: &Catalog,
+    crc: Option<u32>,
+    title: &str,
+    header: &str,
+    region: &str,
+) -> Vec<String> {
+    let keys = [
+        normalized(title),
+        normalized(&no_intro_title(title).unwrap_or_default()),
+        normalized(header),
+    ];
+    let mut matches = Vec::new();
+    for (hash, name) in entries {
+        let key = normalized(name.split(" (").next().unwrap_or(name));
+        let priority = if Some(*hash) == crc {
+            0
+        } else if !key.is_empty() && keys[..2].contains(&key) {
+            1
+        } else if !key.is_empty() && key == keys[2] {
+            2
+        } else {
+            continue;
+        };
+        matches.push((priority, !name.contains(region), name));
+    }
+    matches.sort_by_key(|m| (m.0, m.1));
     let mut out = Vec::new();
-    let mut rest = body;
-    loop {
-        let eol = rest.windows(2).position(|w| w == b"\r\n")?;
-        let size = usize::from_str_radix(
-            std::str::from_utf8(&rest[..eol]).ok()?.trim(),
-            16,
-        )
-        .ok()?;
-        rest = &rest[eol + 2..];
-        if size == 0 {
-            return Some(out);
+    for (_, _, name) in matches {
+        let safe = name
+            .chars()
+            .map(|c| if "&*/:`<>?\\|".contains(c) { '_' } else { c })
+            .collect();
+        if !out.contains(&safe) {
+            out.push(safe)
         }
-        out.extend_from_slice(rest.get(..size)?);
-        if out.len() > MAX_BYTES {
-            return None;
+        if out.len() == 8 {
+            break;
         }
-        rest = rest.get(size + 2..)?;
     }
+    out
 }
 
-/// HTTPS do espelho no GitHub pelo caminho de cada plataforma:
-/// Android usa a casca Java (JNI + HttpsURLConnection), o resto
-/// usa `curl`/`wget` do sistema. Mesmas regras nos dois: só a
-/// URL do espelho oficial, prazo de 6 s, teto de 4 MiB.
 pub fn https_fetch(url: &str) -> Option<Vec<u8>> {
     #[cfg(target_os = "android")]
     {
@@ -330,48 +351,43 @@ pub fn https_fetch(url: &str) -> Option<Vec<u8>> {
     }
 }
 
-/// HTTPS via ferramenta do sistema (`curl`, senão `wget`) —
-/// sem crate de TLS. Só URLs montadas aqui dentro, sem shell:
-/// título vai percent-encoded num único argumento. Sem a
-/// ferramenta, devolve None e vale só o HTTP.
 #[cfg(not(target_os = "android"))]
-pub fn https_fetch_external(url: &str) -> Option<Vec<u8>> {
-    if !url.starts_with("https://raw.githubusercontent.com/libretro-thumbnails/") {
-        return None;
+fn https_fetch_external(url: &str) -> Option<Vec<u8>> {
+    use std::io::Read;
+    use std::process::{Command, Stdio};
+    let max = limit(url)?;
+    let mut curl = Command::new("curl");
+    curl.args([
+        "-q",
+        "-fsS",
+        "--max-time",
+        "6",
+        "--max-filesize",
+        &max.to_string(),
+        "-A",
+        "CapixabaEmu",
+        url,
+    ]);
+    let mut child = match curl.stdout(Stdio::piped()).stderr(Stdio::null()).spawn() {
+        Ok(c) => c,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Command::new("wget")
+            .args(["-qO-", "-T", "6", "-t", "1", "--max-redirect=0", url])
+            .stdout(Stdio::piped())
+            .spawn()
+            .ok()?,
+        Err(_) => return None,
+    };
+    let mut data = Vec::new();
+    let read = child
+        .stdout
+        .take()?
+        .take(max as u64 + 1)
+        .read_to_end(&mut data);
+    if read.is_err() || data.len() > max {
+        let _ = child.kill();
     }
-    let attempts: [(&str, Vec<String>); 2] = [
-        (
-            "curl",
-            vec![
-                "-fsSL".into(),
-                "--max-time".into(),
-                "6".into(),
-                "--max-filesize".into(),
-                MAX_BYTES.to_string(),
-                "-A".into(),
-                "CapixabaEmu".into(),
-                url.into(),
-            ],
-        ),
-        (
-            "wget",
-            vec![
-                "-qO-".into(),
-                "-T".into(),
-                "6".into(),
-                "--user-agent=CapixabaEmu".into(),
-                url.into(),
-            ],
-        ),
-    ];
-    for (program, args) in attempts {
-        if let Ok(out) = std::process::Command::new(program).args(&args).output() {
-            if out.status.success() && !out.stdout.is_empty() && out.stdout.len() <= MAX_BYTES {
-                return Some(out.stdout);
-            }
-        }
-    }
-    None
+    let status = child.wait().ok()?;
+    (read.is_ok() && status.success() && !data.is_empty() && data.len() <= max).then_some(data)
 }
 
 /// HTTPS no Android via JNI: chama `CoverHttps.fetch(String)`
@@ -447,7 +463,7 @@ mod android_https {
 
     /// Resolve e guarda a classe/método. Chamado do SDL_main
     /// (classloader do app); falha aqui só desliga o fallback
-    /// HTTPS — o HTTP e o cache seguem valendo.
+    /// HTTPS — o cache segue valendo.
     pub fn status() -> &'static str {
         match COVER_HTTPS.get() {
             Some(Some(_)) => "https android pronto",
@@ -461,10 +477,7 @@ mod android_https {
     unsafe fn load_cover_class(env: JEnv) -> JClass {
         let find_class: unsafe extern "C" fn(JEnv, *const c_char) -> JClass =
             jni_fn(env, FIND_CLASS);
-        let class = find_class(
-            env,
-            c"com/capixabaapps/capixabaemu/CoverHttps".as_ptr(),
-        );
+        let class = find_class(env, c"com/capixabaapps/capixabaemu/CoverHttps".as_ptr());
         if !class.is_null() {
             return class;
         }
@@ -476,19 +489,25 @@ mod android_https {
         let get_object_class: unsafe extern "C" fn(JEnv, JObject) -> JClass =
             jni_fn(env, GET_OBJECT_CLASS);
         let get_method_id: unsafe extern "C" fn(
-            JEnv, JClass, *const c_char, *const c_char,
+            JEnv,
+            JClass,
+            *const c_char,
+            *const c_char,
         ) -> JMethodId = jni_fn(env, GET_METHOD_ID);
-        let call_object_method: unsafe extern "C" fn(
-            JEnv, JObject, JMethodId,
-        ) -> JObject = jni_fn(env, CALL_OBJECT_METHOD);
+        let call_object_method: unsafe extern "C" fn(JEnv, JObject, JMethodId) -> JObject =
+            jni_fn(env, CALL_OBJECT_METHOD);
         let call_object_method_arg: unsafe extern "C" fn(
-            JEnv, JObject, JMethodId, JObject,
+            JEnv,
+            JObject,
+            JMethodId,
+            JObject,
         ) -> JObject = jni_fn(env, CALL_OBJECT_METHOD);
-        let delete_local_ref: unsafe extern "C" fn(JEnv, JObject) =
-            jni_fn(env, DELETE_LOCAL_REF);
+        let delete_local_ref: unsafe extern "C" fn(JEnv, JObject) = jni_fn(env, DELETE_LOCAL_REF);
         let act_class = get_object_class(env, activity);
         let get_loader = get_method_id(
-            env, act_class, c"getClassLoader".as_ptr(),
+            env,
+            act_class,
+            c"getClassLoader".as_ptr(),
             c"()Ljava/lang/ClassLoader;".as_ptr(),
         );
         if get_loader.is_null() {
@@ -502,7 +521,9 @@ mod android_https {
         }
         let loader_class = get_object_class(env, loader);
         let load_class = get_method_id(
-            env, loader_class, c"loadClass".as_ptr(),
+            env,
+            loader_class,
+            c"loadClass".as_ptr(),
             c"(Ljava/lang/String;)Ljava/lang/Class;".as_ptr(),
         );
         if load_class.is_null() {
@@ -511,9 +532,7 @@ mod android_https {
         }
         let new_string_utf: unsafe extern "C" fn(JEnv, *const c_char) -> JObject =
             jni_fn(env, NEW_STRING_UTF);
-        let name = new_string_utf(
-            env, c"com.capixabaapps.capixabaemu.CoverHttps".as_ptr(),
-        );
+        let name = new_string_utf(env, c"com.capixabaapps.capixabaemu.CoverHttps".as_ptr());
         if name.is_null() {
             clear_exception(env);
             return std::ptr::null_mut();
@@ -561,16 +580,16 @@ mod android_https {
     }
 
     /// Mesmo contrato do caminho curl/wget: só o espelho
-    /// oficial, corpo de até 4 MiB, None em qualquer falha.
+    /// oficial e catálogo, corpo com limite por URL, None em qualquer falha.
     /// Roda na thread de download do CoverManager.
     pub fn fetch(url: &str) -> Option<Vec<u8>> {
-        if !url.starts_with("https://raw.githubusercontent.com/libretro-thumbnails/") {
+        if super::limit(url).is_none() {
             return None;
         }
         // Sem init aqui: FindClass nesta thread usaria o
         // classloader do sistema e envenenaria o OnceLock com
         // None. Quem resolve é o SDL_main; se falhou lá, o
-        // fallback HTTPS fica desligado e vale HTTP/cache.
+        // fallback HTTPS fica desligado e vale o cache.
         let (class, method) = (*COVER_HTTPS.get()?)?;
         let env = env()?;
         unsafe { fetch_attached(env, class as JClass, method as JMethodId, url) }
@@ -582,8 +601,7 @@ mod android_https {
         method: JMethodId,
         url: &str,
     ) -> Option<Vec<u8>> {
-        let delete_local_ref: unsafe extern "C" fn(JEnv, JObject) =
-            jni_fn(env, DELETE_LOCAL_REF);
+        let delete_local_ref: unsafe extern "C" fn(JEnv, JObject) = jni_fn(env, DELETE_LOCAL_REF);
         let c_url = CString::new(url).ok()?;
         let new_string_utf: unsafe extern "C" fn(JEnv, *const c_char) -> JObject =
             jni_fn(env, NEW_STRING_UTF);
@@ -607,15 +625,10 @@ mod android_https {
         let get_array_length: unsafe extern "C" fn(JEnv, JObject) -> c_int =
             jni_fn(env, GET_ARRAY_LENGTH);
         let len = get_array_length(env, array);
-        let bytes = if len > 0 && (len as usize) <= super::MAX_BYTES {
+        let bytes = if len > 0 && (len as usize) <= super::limit(url)? {
             let mut out = vec![0u8; len as usize];
-            let get_byte_array_region: unsafe extern "C" fn(
-                JEnv,
-                JObject,
-                c_int,
-                c_int,
-                *mut u8,
-            ) = jni_fn(env, GET_BYTE_ARRAY_REGION);
+            let get_byte_array_region: unsafe extern "C" fn(JEnv, JObject, c_int, c_int, *mut u8) =
+                jni_fn(env, GET_BYTE_ARRAY_REGION);
             get_byte_array_region(env, array, 0, len, out.as_mut_ptr());
             Some(out)
         } else {
@@ -646,18 +659,8 @@ pub fn https_status() -> &'static str {
     }
 }
 
-/// Baixa (na thread chamadora) a capa da ROM pro cache.
-/// True se gravou. Valida que é imagem decodificável antes de
-/// gravar — 404 com corpo HTML não vira "capa". Tenta o servidor
-/// HTTP e, se ele não entregar, o espelho HTTPS no GitHub.
-fn download_with(
-    cache_dir: &Path,
-    rom: &Path,
-    fetch: &Fetcher,
-    https_fetch: &dyn Fn(&str) -> Option<Vec<u8>>,
-) -> bool {
-    let Some(file_name) = rom.file_name().map(|n| n.to_string_lossy().into_owned())
-    else {
+fn download_with(cache_dir: &Path, rom: &Path, fetch: &Fetcher, catalogs: &Catalogs) -> bool {
+    let Some(file_name) = rom.file_name().map(|n| n.to_string_lossy().into_owned()) else {
         return false;
     };
     let title = clean_title(&file_name);
@@ -676,15 +679,54 @@ fn download_with(
         }
     };
     log(&format!("tentando ({})", https_status()));
-    for (system_dir, sub, repo) in systems_for(rom) {
-        for name in candidates(&title) {
-            // HTTPS (espelho) primeiro: o host HTTP está morto e
-            // cada tentativa nele só atrasa; HTTP vira fallback.
-            let bytes = https_fetch(&github_cover_url(repo, &name))
-                .filter(|b| super::browser::decode_cover_bytes(b).is_some())
-                .or_else(|| {
-                    fetch(&cover_url(system_dir, &name))
-                        .filter(|b| super::browser::decode_cover_bytes(b).is_some())
+    let started = Instant::now();
+    let identity = std::fs::metadata(rom)
+        .ok()
+        .filter(|m| m.is_file() && m.len() <= 64 * 1024 * 1024)
+        .and_then(|_| crate::archive::load(rom).ok())
+        .map(|loaded| {
+            let data = &loaded.bytes;
+            let kind = crate::detect(data);
+            let header = kind.map(|k| crate::title_of(data, k)).unwrap_or_default();
+            let region = match (kind, data.get(0xaf)) {
+                (Some(crate::Kind::Gba), Some(b'P')) => "(Europe)",
+                (Some(crate::Kind::Gba), Some(b'J')) => "(Japan)",
+                _ => "(USA)",
+            };
+            let system = match kind {
+                Some(crate::Kind::Gba) => "gba",
+                Some(crate::Kind::Gbc) => "gbc",
+                Some(crate::Kind::Gb) => "gb",
+                None => "",
+            };
+            (Some(crate::archive::crc32(data)), header, region, system)
+        })
+        .unwrap_or((None, String::new(), "(USA)", ""));
+    let (crc, header, region, system) = identity;
+    let systems = systems_for(rom);
+    for &(system_dir, sub, repo) in systems {
+        if systems.len() > 1 && !system.is_empty() && sub != system {
+            continue;
+        }
+        let entries = catalogs.get(system_dir, sub, fetch);
+        let mut names = ranked(&entries, crc, &title, &header, region);
+        log(&format!(
+            "{sub}: catálogo {} jogos, {} candidatos",
+            entries.len(),
+            names.len()
+        ));
+        if names.is_empty() {
+            names = candidates(&title)
+        }
+        for name in names {
+            if started.elapsed() >= Duration::from_secs(24) {
+                log("tempo limite da busca atingido");
+                return false;
+            }
+            let bytes = [github_cover_url(repo, &name), cover_url(system_dir, &name)]
+                .iter()
+                .find_map(|base| {
+                    fetch(base).filter(|b| super::browser::decode_cover_bytes(b).is_some())
                 });
             let Some(bytes) = bytes else {
                 continue;
@@ -696,45 +738,31 @@ fn download_with(
             let dest = dir.join(format!("{}.png", cache_key(&title)));
             if super::storage::write_atomic(&dest, &bytes).is_ok() {
                 log(&format!("OK {name} -> {}", dest.display()));
-                if let Some(neg) = negative_path(cache_dir, rom) {
-                    let _ = std::fs::remove_file(neg);
-                }
                 return true;
             }
             return false;
         }
     }
     log("sem capa (nenhum candidato baixou)");
-    // Sem capa/offline: marcador pra não martelar a rede a cada
-    // navegação; tenta de novo em 7 dias.
-    if let Some(neg) = negative_path(cache_dir, rom) {
-        if let Some(dir) = neg.parent() {
-            let _ = std::fs::create_dir_all(dir);
-        }
-        let _ = std::fs::write(&neg, b"");
-    }
     false
 }
 
 /// Gerenciador não-bloqueante pro navegador: pede, a thread
 /// baixa, `poll` avisa o que chegou. Deduplica pedidos e não
-/// repete falha na mesma sessão.
+/// repete falha por um minuto.
 pub struct CoverManager {
     cache_dir: PathBuf,
     fetch: Fetcher,
-    https: Fetcher,
+    catalogs: Arc<Catalogs>,
     tx: Sender<(PathBuf, bool)>,
     rx: Receiver<(PathBuf, bool)>,
     in_flight: HashSet<PathBuf>,
-    attempted: HashSet<PathBuf>,
+    attempted: HashMap<PathBuf, Instant>,
 }
 
 impl CoverManager {
     pub fn new(cache_dir: PathBuf) -> Self {
-        let mut manager =
-            Self::with_fetcher(cache_dir, std::sync::Arc::new(http_fetch));
-        manager.https = std::sync::Arc::new(https_fetch);
-        manager
+        Self::with_fetcher(cache_dir, Arc::new(https_fetch))
     }
 
     pub fn with_fetcher(cache_dir: PathBuf, fetch: Fetcher) -> Self {
@@ -742,12 +770,11 @@ impl CoverManager {
         Self {
             cache_dir,
             fetch,
-            // Teste injeta só HTTP; HTTPS real só no `new`.
-            https: std::sync::Arc::new(|_| None),
+            catalogs: Arc::default(),
             tx,
             rx,
             in_flight: HashSet::new(),
-            attempted: HashSet::new(),
+            attempted: HashMap::new(),
         }
     }
 
@@ -755,26 +782,28 @@ impl CoverManager {
         &self.cache_dir
     }
 
-    /// Pede a capa da ROM selecionada (no-op se já tem, já
-    /// tentou nesta sessão, falhou há pouco ou está baixando).
+    /// Pede a capa da ROM selecionada (no-op se já tem, falhou há pouco ou está baixando).
     pub fn request(&mut self, rom: &Path) {
-        if self.attempted.contains(rom)
+        if self.in_flight.len() >= 2
+            || self.in_flight.contains(rom)
+            || self
+                .attempted
+                .get(rom)
+                .is_some_and(|t| t.elapsed() < RETRY_AFTER)
             || cached_path(&self.cache_dir, rom).is_some()
-            || recently_failed(&self.cache_dir, rom)
         {
             return;
         }
-        self.attempted.insert(rom.to_path_buf());
         self.in_flight.insert(rom.to_path_buf());
-        let (cache_dir, fetch, https, tx, rom) = (
+        let (cache_dir, fetch, catalogs, tx, rom) = (
             self.cache_dir.clone(),
             self.fetch.clone(),
-            self.https.clone(),
+            self.catalogs.clone(),
             self.tx.clone(),
             rom.to_path_buf(),
         );
         std::thread::spawn(move || {
-            let ok = download_with(&cache_dir, &rom, &fetch, &*https);
+            let ok = download_with(&cache_dir, &rom, &fetch, &catalogs);
             let _ = tx.send((rom, ok));
         });
     }
@@ -785,6 +814,9 @@ impl CoverManager {
         let mut done = Vec::new();
         while let Ok((rom, ok)) = self.rx.try_recv() {
             self.in_flight.remove(&rom);
+            if !ok {
+                self.attempted.insert(rom.clone(), Instant::now());
+            }
             done.push((rom, ok));
         }
         done
@@ -800,8 +832,7 @@ mod tests {
     use super::*;
 
     fn temp_dir(tag: &str) -> PathBuf {
-        let dir = std::env::temp_dir()
-            .join(format!("capixaba-capas-{tag}-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("capixaba-capas-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir
@@ -843,10 +874,7 @@ mod tests {
             clean_title("Avatar - The Last Airbender (BR) (www.romsportugues.com).gba"),
             "Avatar - The Last Airbender"
         );
-        assert_eq!(
-            clean_title("The Hobbit (USA).gba"),
-            "The Hobbit"
-        );
+        assert_eq!(clean_title("The Hobbit (USA).gba"), "The Hobbit");
         assert_eq!(clean_title("FF6-BR-T1.5.gba"), "FF6");
         // Artigo inicial invertido (No-Intro) vem primeiro.
         let c = candidates("The Hobbit");
@@ -854,59 +882,52 @@ mod tests {
         assert!(c.contains(&"The Hobbit (USA)".to_owned()));
         let zelda = candidates("The Legend of Zelda - The Minish Cap");
         assert_eq!(zelda[0], "Legend of Zelda, The - The Minish Cap (USA)");
-        assert!(cover_url("Nintendo - Game Boy Advance", &c[0])
-            .contains("Nintendo%20-%20Game%20Boy%20Advance/Named_Boxarts/Hobbit%2C%20The%20%28USA%29.png"));
+        assert!(cover_url("Nintendo - Game Boy Advance", &c[0]).contains(
+            "Nintendo%20-%20Game%20Boy%20Advance/Named_Boxarts/Hobbit%2C%20The%20%28USA%29.png"
+        ));
         assert!(github_cover_url("Nintendo_-_Game_Boy_Advance", &zelda[0]).starts_with(
             "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Game_Boy_Advance/master/Named_Boxarts/Legend%20of%20Zelda%2C%20The"
         ));
     }
 
     #[test]
-    fn download_mock_cache_e_negativo() {
+    fn download_mock_cache_sem_bloqueio() {
         let dir = temp_dir("mock");
         let rom = dir.join("The Hobbit (BR).gba");
         let png = png_1x1();
         assert!(crate::frontend::browser::decode_cover_bytes(&png).is_some());
         let fetch: Fetcher = std::sync::Arc::new(move |url: &str| {
-            url.contains("Hobbit%2C%20The%20%28USA%29").then(|| png.clone())
+            url.contains("Hobbit%2C%20The%20%28USA%29")
+                .then(|| png.clone())
         });
-        assert!(download_with(&dir, &rom, &fetch, &|_| None));
+        assert!(download_with(&dir, &rom, &fetch, &Catalogs::default()));
         let cached = cached_path(&dir, &rom).expect("capa no cache");
         assert!(cached.ends_with("gba/the-hobbit.png"));
-        // Servidor HTTP fora do ar: cai pro espelho HTTPS.
-        let rom_gh = dir.join("Metroid Fusion (BR).gba");
-        let png_gh = png_1x1();
-        let https = move |url: &str| {
-            (url.starts_with("https://raw.githubusercontent.com/libretro-thumbnails/")
-                && url.contains("Metroid%20Fusion%20%28USA%29"))
-            .then(|| png_gh.clone())
-        };
-        let fetch_down: Fetcher = std::sync::Arc::new(|_| None);
-        assert!(download_with(&dir, &rom_gh, &fetch_down, &https));
-        assert!(cached_path(&dir, &rom_gh).is_some());
-        // Sem capa: marcador negativo e recently_failed.
         let rom2 = dir.join("Jogo Inexistente.gba");
-        let fetch404: Fetcher = std::sync::Arc::new(|_| None);
-        assert!(!download_with(&dir, &rom2, &fetch404, &|_| None));
-        assert!(recently_failed(&dir, &rom2));
+        let fetch404: Fetcher = Arc::new(|_| None);
+        assert!(!download_with(&dir, &rom2, &fetch404, &Catalogs::default()));
+        assert!(!dir.join("gba/jogo-inexistente.sem-capa2").exists());
         // Corpo inválido não vira capa.
         let rom3 = dir.join("Outro Jogo.gba");
-        let fetch_html: Fetcher =
-            std::sync::Arc::new(|_| Some(b"<html>404</html>".to_vec()));
-        assert!(!download_with(&dir, &rom3, &fetch_html, &|_| None));
+        let fetch_html: Fetcher = std::sync::Arc::new(|_| Some(b"<html>404</html>".to_vec()));
+        assert!(!download_with(
+            &dir,
+            &rom3,
+            &fetch_html,
+            &Catalogs::default()
+        ));
         assert!(cached_path(&dir, &rom3).is_none());
         let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
-    fn https_so_espelho_oficial() {
+    fn https_rejeita_origens_externas() {
         // Fora do espelho oficial nem tenta a rede (vale pro
         // curl/wget do PC e pro JNI/HttpsURLConnection Android).
         assert!(https_fetch("https://example.com/capa.png").is_none());
-        assert!(https_fetch(
-            "http://raw.githubusercontent.com/libretro-thumbnails/x.png"
-        )
-        .is_none());
+        assert!(
+            https_fetch("http://raw.githubusercontent.com/libretro-thumbnails/x.png").is_none()
+        );
         assert!(https_fetch(
             "https://raw.githubusercontent.com.evil.example/libretro-thumbnails/x.png"
         )
@@ -914,28 +935,61 @@ mod tests {
     }
 
     #[test]
-    fn http_parse_length_e_chunked() {
-        let raw = b"HTTP/1.1 200 OK\r\nContent-Length: 3\r\n\r\nabcXYZ";
-        assert_eq!(parse_http_response(raw).unwrap(), b"abc");
-        let raw = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nabc\r\n2\r\nde\r\n0\r\n\r\n";
-        assert_eq!(parse_http_response(raw).unwrap(), b"abcde");
-        let raw = b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n";
-        assert!(parse_http_response(raw).is_none());
+    fn catalogo_prioriza_crc_e_regiao() {
+        let dat = br#" rom ( name "Pokemon (Europe) (Rev 1).gba" size 32 crc AABBCCDD )
+ rom ( name "Pokemon (USA).gba" crc 11111111 )
+ rom ( name "Outro.gbc" crc 12345678 )"#;
+        let entries = parse_index(dat, "gba");
+        assert_eq!(entries.len(), 2);
+        assert_eq!(
+            ranked(&entries, Some(0xaabbccdd), "Renomeado", "", "(USA)"),
+            ["Pokemon (Europe) (Rev 1)"]
+        );
+        assert_eq!(
+            ranked(&entries, None, "Pokémon", "", "(USA)")[0],
+            "Pokemon (USA)"
+        );
+        assert_eq!(clean_title("Jogo (BR).gba.7z"), "Jogo");
+        assert_eq!(systems_for(Path::new("Jogo.GBC.zip"))[0].1, "gbc");
     }
-
     #[test]
-    fn marcador_antigo_envenenado_e_ignorado() {
-        // 0.19.7/7a gravaram .sem-capa com download quebrado;
-        // ele não pode bloquear a capa por 7 dias.
-        let dir = temp_dir("marcador");
-        let rom = dir.join("Metroid Fusion.gba");
-        let sub = dir.join("gba");
-        std::fs::create_dir_all(&sub).unwrap();
-        std::fs::write(sub.join("metroid-fusion.sem-capa"), b"").unwrap();
-        assert!(!recently_failed(&dir, &rom));
-        std::fs::write(sub.join("metroid-fusion.sem-capa2"), b"").unwrap();
-        assert!(recently_failed(&dir, &rom));
-        let _ = std::fs::remove_dir_all(&dir);
+    fn crc_real_e_espelho_com_marcador_antigo() {
+        let dir = temp_dir("crc");
+        let rom = dir.join("Teste.gba");
+        std::fs::write(&rom, b"123456789").unwrap();
+        std::fs::create_dir_all(dir.join("gba")).unwrap();
+        std::fs::write(dir.join("gba/teste.sem-capa2"), b"").unwrap();
+        let fetch: Fetcher = Arc::new(|url| {
+            if url.starts_with(INDEX) {
+                return Some(br#"rom ( name "Jogo (USA) (Rev 2).gba" crc CBF43926 )"#.to_vec());
+            }
+            if url.starts_with(MIRROR) {
+                return None;
+            }
+            (url == cover_url("Nintendo - Game Boy Advance", "Jogo (USA) (Rev 2)")).then(png_1x1)
+        });
+        let mut manager = CoverManager::with_fetcher(dir.clone(), fetch);
+        manager.request(&rom);
+        for _ in 0..100 {
+            if !manager.poll().is_empty() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(cached_path(&dir, &rom).is_some());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+    #[test]
+    fn catalogo_compartilhado_e_retentativa() {
+        let catalogs = Catalogs::default();
+        let fetch: Fetcher = Arc::new(|_| None);
+        let dir = "Nintendo - Game Boy";
+        assert!(catalogs.get(dir, "gb", &fetch).is_empty());
+        catalogs.0.lock().unwrap().get_mut("gb").unwrap().0 -= RETRY_AFTER;
+        let online: Fetcher =
+            Arc::new(|_| Some(br#"rom ( name "Teste (Japan).gb" crc 12345678 )"#.to_vec()));
+        assert_eq!(catalogs.get(dir, "gb", &online).len(), 1);
+        assert_eq!(catalogs.get(dir, "gb", &fetch).len(), 1);
     }
 
     #[test]

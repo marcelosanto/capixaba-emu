@@ -6,24 +6,12 @@ import java.net.URL;
 
 import javax.net.ssl.HttpsURLConnection;
 
-/**
- * HTTPS das capas no Android (espelho oficial libretro-thumbnails
- * no GitHub), chamado via JNI pela thread de download do Rust
- * (src/frontend/covers.rs). Android não tem curl/wget, então quem
- * faz TLS aqui é o HttpsURLConnection do sistema — validação de
- * certificado e hostname padrão da plataforma, sem crate nova.
- *
- * Mesmas regras do caminho curl/wget do PC: só a URL do espelho
- * oficial (montada no Rust, só com o título limpo do jogo),
- * prazo total de 6 s, teto de 4 MiB, sem seguir redirect (o raw
- * do GitHub responde direto; redirect sairia do espelho).
- * Qualquer falha devolve null e o Rust segue pro marcador
- * .sem-capa, igual offline.
- */
+/** HTTPS das capas e do catálogo No-Intro, chamado por JNI fora da UI. */
 public final class CoverHttps {
     private static final String PREFIX =
             "https://raw.githubusercontent.com/libretro-thumbnails/";
-    private static final int MAX_BYTES = 4 * 1024 * 1024;
+    private static final String INDEX =
+            "https://raw.githubusercontent.com/libretro/libretro-database/master/metadat/no-intro/";
     private static final long TIMEOUT_MS = 6000;
 
     private CoverHttps() {
@@ -31,9 +19,12 @@ public final class CoverHttps {
 
     /** Corpo da resposta 200, ou null em qualquer falha. */
     public static byte[] fetch(String url) {
-        if (url == null || !url.startsWith(PREFIX)) {
+        if (url == null) return null;
+        boolean catalog = url.startsWith(INDEX);
+        if (!catalog && !url.startsWith(PREFIX) && !url.startsWith("https://thumbnails.libretro.com/")) {
             return null;
         }
+        int limit = (catalog ? 8 : 4) * 1024 * 1024;
         long deadline = System.currentTimeMillis() + TIMEOUT_MS;
         HttpsURLConnection conn = null;
         try {
@@ -42,11 +33,11 @@ public final class CoverHttps {
             conn.setReadTimeout((int) TIMEOUT_MS);
             conn.setInstanceFollowRedirects(false);
             conn.setRequestProperty("User-Agent", "CapixabaEmu");
-            conn.setRequestProperty("Accept", "image/png");
+            conn.setRequestProperty("Accept", catalog ? "*/*" : "image/png");
             if (conn.getResponseCode() != 200) {
                 return null;
             }
-            if (conn.getContentLength() > MAX_BYTES) {
+            if (conn.getContentLength() > limit) {
                 return null;
             }
             try (InputStream in = conn.getInputStream();
@@ -54,7 +45,7 @@ public final class CoverHttps {
                 byte[] buf = new byte[8192];
                 int n;
                 while ((n = in.read(buf)) != -1) {
-                    if (out.size() + n > MAX_BYTES) {
+                    if (out.size() + n > limit) {
                         return null;
                     }
                     out.write(buf, 0, n);

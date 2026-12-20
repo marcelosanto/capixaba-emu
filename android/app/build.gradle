@@ -22,8 +22,8 @@ android {
         targetSdk 34
         // versionCode: patch*10+letra (0.19.7b -> 19072; 0.19.8 ->
         // 19080; 0.20.0 -> 20000). Atualizar junto no bump.
-        versionCode 19072
-        versionName "0.19.7b"
+        versionCode 19080
+        versionName "0.19.8"
         ndk {
             abiFilters "arm64-v8a"
         }

@@ -200,6 +200,8 @@ pub(super) fn run_browser(
         .map(|d| d.join("capas"))
         .unwrap_or_else(|| PathBuf::from("capas"));
     let mut cover_manager = covers::CoverManager::new(cache_dir);
+    let mut selection = None;
+    let mut selected_at = Instant::now();
     loop {
         let mut chosen: Option<PathBuf> = None;
         let mut quit = false;
@@ -380,14 +382,22 @@ pub(super) fn run_browser(
             }
             return Ok(Some(path));
         }
-        if cover_settings.baixar_capas {
-            if let Some(entry) = browser.selected_entry() {
-                if !entry.is_dir && browser::cover_path(&entry.path).is_none() {
-                    cover_manager.request(&entry.path.clone());
-                }
+        // Evita ler e descompactar cada ROM durante uma rolagem rápida.
+        let selected = browser.selected_entry()
+            .filter(|entry| cover_settings.baixar_capas && !entry.is_dir)
+            .map(|entry| entry.path.as_path());
+        if selected != selection.as_deref() {
+            selection = selected.map(Path::to_path_buf);
+            selected_at = Instant::now();
+        } else if selected_at.elapsed() >= Duration::from_millis(350) {
+            if let Some(path) = selected.filter(|path| browser::cover_path(path).is_none()) {
+                cover_manager.request(path);
             }
         }
         for (rom, ok) in cover_manager.poll() {
+            if selection.as_ref() != Some(&rom) {
+                continue;
+            }
             cover_cache = None; // redesenha com/sem capa
             let nome = rom
                 .file_name()

@@ -1,5 +1,10 @@
 # Novidades do Capixaba Emu
 
+## 0.19.8 — 2026-12-20
+
+- Desktop e Android identificam capas de GB, GBC e GBA pelo CRC32 da ROM e pelo título no catálogo No-Intro, inclusive em ZIP e 7z.
+- A busca usa HTTPS e permite tentar novamente após uma falha de conexão sem esperar sete dias.
+
 ## 0.19.7b — 2026-12-19
 
 - Correção dev Android: os controles touch voltam a aparecer — o acelerômetro do aparelho era confundido com um controle conectado e escondia a tela de botões.
