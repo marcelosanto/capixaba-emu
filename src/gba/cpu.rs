@@ -1665,52 +1665,48 @@ pub(super) fn rle_decompress(bus: &mut Bus, src: u32) -> Vec<u8> {
 pub(super) fn huffman_decompress(bus: &mut Bus, src: u32) -> Vec<u8> {
     let header = bus.read32(src);
     let size = (header >> 8) as usize;
-    let data_bits = header & 0xF;
-    if data_bits != 4 && data_bits != 8 {
-        return vec![0; size];
+    let bits = header & 0xf;
+    if !matches!(bits, 4 | 8) || size == 0 {
+        return Vec::new();
     }
-    let tree_size = bus.read8(src + 4) as usize;
-    let tree_start = src + 5;
-    let mut pos = tree_start + (tree_size as u32 + 1) * 2;
+    // O tamanho inclui o byte de tamanho. A raiz fica no índice 1
+    // e os pares de filhos são relativos ao início da tabela.
+    let tree = src.wrapping_add(4);
+    let len = (u32::from(bus.read8(tree)) + 1) * 2;
+    let mut pos = tree.wrapping_add(len);
+    let mut word = 0u32;
+    let mut left = 0;
     let mut out = Vec::with_capacity(size);
-    let mut node_offset = 0usize; // offset em bytes a partir de tree_start
-    let mut bit_buffer = 0u32;
-    let mut bits_left = 0u32;
-    while out.len() < size {
-        if bits_left == 0 {
-            bit_buffer = bus.read32(pos);
-            pos += 4;
-            bits_left = 32;
-        }
-        let bit = (bit_buffer >> 31) & 1;
-        bit_buffer <<= 1;
-        bits_left -= 1;
-        let node = bus.read8(tree_start + node_offset as u32);
-        let child_is_leaf = if bit == 0 {
-            node & 0x80 != 0
-        } else {
-            node & 0x40 != 0
-        };
-        let next = (node_offset & !1) + ((node & 0x3F) as usize + 1) * 2 + bit as usize;
-        if child_is_leaf {
-            let value = bus.read8(tree_start + next as u32);
-            if data_bits == 8 {
-                out.push(value);
-            } else {
-                // dois nibbles por byte: primeiro o baixo
-                if out.len() % 2 == 0 {
-                    out.push(value & 0xF);
-                } else {
-                    let last = out.len() - 1;
-                    out[last] |= (value & 0xF) << 4;
+    for _ in 0..size {
+        let mut byte = 0;
+        for shift in (0..8).step_by(bits as usize) {
+            let mut offset = 1u32;
+            loop {
+                if left == 0 {
+                    word = bus.read32(pos);
+                    pos = pos.wrapping_add(4);
+                    left = 32;
+                }
+                let bit = word >> 31;
+                word <<= 1;
+                left -= 1;
+                let node = bus.read8(tree.wrapping_add(offset));
+                // Cada passo avança pelo menos um byte. Rejeitar um filho
+                // fora da tabela impede leitura sem limite e saída parcial.
+                offset = (offset & !1) + (u32::from(node & 0x3f) + 1) * 2 + bit;
+                if offset >= len {
+                    return Vec::new();
+                }
+                if node & (0x80 >> bit) != 0 {
+                    let symbol = bus.read8(tree.wrapping_add(offset));
+                    // Em 4 bits o primeiro símbolo ocupa a metade baixa.
+                    byte |= (symbol & (0xff >> (8 - bits))) << shift;
+                    break;
                 }
             }
-            node_offset = 0;
-        } else {
-            node_offset = next;
         }
+        out.push(byte);
     }
-    out.truncate(size);
     out
 }
 

@@ -1,5 +1,9 @@
 # Novidades do Capixaba Emu
 
+## 0.19.8b — 2026-12-20
+
+- Corrigido o travamento na abertura de GTA Advance e em The Knight of Lodis ao descompactar dados do jogo.
+
 ## 0.19.8a — 2026-12-20
 
 - Corrigido o travamento das batalhas em Final Fantasy VI Advance que impedia os inimigos de aparecer e os personagens de atacar.

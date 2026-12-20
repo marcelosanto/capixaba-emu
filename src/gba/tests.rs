@@ -1511,3 +1511,38 @@ fn halt_respects_hblank_and_preserves_dma_and_irq() {
     g.cpu.step_until(&mut g.bus, 128);
     assert!(!g.bus.halted);
 }
+
+fn run_huffman(header: u32, tree: &[u8], words: &[u32]) -> Vec<u8> {
+    let mut rom = rom_with(&[header]);
+    rom[4..4 + tree.len()].copy_from_slice(tree);
+    for (i, w) in words.iter().enumerate() {
+        let start = 4 + tree.len() + 4 * i;
+        rom[start..start + 4].copy_from_slice(&w.to_le_bytes());
+    }
+    let mut g = Gba::new(rom);
+    g.bus.iwram[..24].fill(0xcc);
+    g.cpu.regs[..2].copy_from_slice(&[0x0800_0000, 0x0300_0000]);
+    g.cpu.handle_swi(&mut g.bus, 0x13, 0x0800_1000);
+    g.bus.iwram[..24].to_vec()
+}
+
+#[test]
+fn huffman_four_bit_low_first_across_word_boundary() {
+    let data = run_huffman(0x1424, &[1, 0xc0, 1, 2], &[0x6666_6666, 0x9900_0000]);
+    assert_eq!(&data[..16], &[0x21, 0x12].repeat(8));
+    assert_eq!(&data[16..], &[0x12, 0x21, 0x12, 0x21, 0xcc, 0xcc, 0xcc, 0xcc]);
+}
+
+#[test]
+fn huffman_eight_bit_nested_tree() {
+    // 0, 10, 11, 0
+    let data = run_huffman(0x428, &[3, 0x80, 7, 0xc0, 8, 9, 0, 0], &[0x5800_0000]);
+    assert_eq!(&data[..5], &[7, 8, 9, 7, 0xcc]);
+}
+
+#[test]
+fn huffman_invalid_child_discards_partial_output() {
+    // Primeiro símbolo válido, depois um nó sem filhos dentro da tabela.
+    let data = run_huffman(0x428, &[1, 0x80, 7, 0], &[0x4000_0000]);
+    assert_eq!(data, [0xcc; 24]);
+}
