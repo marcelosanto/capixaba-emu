@@ -1,0 +1,34 @@
+--- a/src/disasm.rs
++++ b/src/disasm.rs
+@@ -3,7 +3,7 @@
+ //! marca SWI não implementada / undefined pra destaque na tela.
+ 
+ pub fn swi_implementada(num: u32) -> bool {
+-    num <= 0x19 || num == 0x27
++    num <= 0x19 || matches!(num, 0x1F | 0x27)
+ }
+ 
+ /// (texto, alerta) — alerta = SWI faltando ou instrução undefined.
+@@ -418,6 +418,11 @@
+ 
+ #[cfg(test)]
+ mod tests {
++    #[test]
++    fn midi_key_is_supported() {
++        assert!(super::swi_implementada(0x1F));
++        assert!(!super::swi_implementada(0x1A));
++    }
+     use super::*;
+ 
+     #[test]
+--- a/src/gui.rs
++++ b/src/gui.rs
+@@ -160,7 +160,7 @@
+                 format: 0x8010, // AUDIO_S16SYS
+                 channels: 2,
+                 silence: 0,
+-                samples: 512,
++                samples: 1024,
+                 padding: 0,
+                 size: 0,
+                 callback: Some(audio_callback),
