@@ -1,5 +1,21 @@
 # Novidades do Capixaba Emu
 
+## 0.19.9 — 2026-12-20
+
+- O ROM Tester compilado pelo projeto usa blocos de áudio maiores para reduzir as interrupções durante o diagnóstico.
+- O GBA agora calcula a frequência das notas pela chamada de BIOS MidiKey2Freq, usada em Metroid Fusion e Zero Mission.
+- Corrigida a leitura de pacotes 7z com cabeçalho comprimido. É possível listar e extrair jogos individuais pelo terminal.
+- Ampliados os testes automáticos de gravação e recuperação de saves.
+
+## 0.19.8d — 2026-12-20
+
+- O diagnóstico de GBA usa menos memória temporária ao identificar as instruções e chamadas de BIOS mais frequentes.
+- O ROM Tester pode consultar os registradores entre atualizações do histograma sem recalcular a lista de instruções.
+
+## 0.19.8c — 2026-12-20
+
+- Corrigido o toque nos controles em modo retrato após girar a tela no Android.
+
 ## 0.19.8b — 2026-12-20
 
 - Corrigido o travamento na abertura de GTA Advance e em The Knight of Lodis ao descompactar dados do jogo.

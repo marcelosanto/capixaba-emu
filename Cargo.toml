@@ -1,6 +1,6 @@
 [package]
 name = "capixaba-emu"
-version = "0.19.8-b"
+version = "0.19.9"
 edition = "2021"
 description = "Emulador GB/GBC/GBA em Rust, standalone, pensado pro R36S (Arch-R) — sem RetroArch"
 license = "MIT"
@@ -18,6 +18,9 @@ frontend = []
 dev-tools = []
 # Variante B para medir o layout no Cortex-A35 sem mudar a release.
 bus-agrupado = []
+# Histograma de PC p/ diagnóstico (ferramenta de compatibilidade).
+# Gancho no laço da CPU: nunca em release/A/B de desempenho.
+pc-hist = ["dev-tools"]
 
 [profile.release]
 opt-level = 3

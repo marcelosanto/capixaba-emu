@@ -153,8 +153,92 @@ impl TouchAdjust {
     }
 }
 
+/// Arranjo dos controles no retrato (task 93): duas mãos é o
+/// padrão; uma mão compacta D-pad/A/B/L/R num lado só,
+/// espelhável pra esquerda ou direita.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum PortraitHand {
+    #[default]
+    Duas,
+    Direita,
+    Esquerda,
+}
+
+impl PortraitHand {
+    pub fn cycle(self, dir: i32) -> Self {
+        let all = [Self::Duas, Self::Direita, Self::Esquerda];
+        let i = all.iter().position(|&h| h == self).unwrap_or(0) as i32;
+        all[(i + dir).rem_euclid(all.len() as i32) as usize]
+    }
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Duas => "Duas mãos",
+            Self::Direita => "Uma mão (direita)",
+            Self::Esquerda => "Uma mão (esquerda)",
+        }
+    }
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Duas => "duas",
+            Self::Direita => "direita",
+            Self::Esquerda => "esquerda",
+        }
+    }
+    pub fn parse(s: &str) -> Option<Self> {
+        match s {
+            "duas" => Some(Self::Duas),
+            "direita" => Some(Self::Direita),
+            "esquerda" => Some(Self::Esquerda),
+            _ => None,
+        }
+    }
+}
+
+/// Área livre do retrato entre jogo e controles (task 93).
+/// Desligada por padrão: performance primeiro, nenhum desenho
+/// extra; moldura/capa moram na camada touch cacheada e só
+/// redesenham quando o layout muda, nunca por quadro.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum PortraitArt {
+    #[default]
+    Desligada,
+    Moldura,
+    Capa,
+}
+
+impl PortraitArt {
+    pub fn cycle(self, dir: i32) -> Self {
+        let all = [Self::Desligada, Self::Moldura, Self::Capa];
+        let i = all.iter().position(|&a| a == self).unwrap_or(0) as i32;
+        all[(i + dir).rem_euclid(all.len() as i32) as usize]
+    }
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Desligada => "Desligada",
+            Self::Moldura => "Moldura",
+            Self::Capa => "Capa do jogo",
+        }
+    }
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Desligada => "desligada",
+            Self::Moldura => "moldura",
+            Self::Capa => "capa",
+        }
+    }
+    pub fn parse(s: &str) -> Option<Self> {
+        match s {
+            "desligada" => Some(Self::Desligada),
+            "moldura" => Some(Self::Moldura),
+            "capa" => Some(Self::Capa),
+            _ => None,
+        }
+    }
+}
+
 /// Perfil touch de um sistema (GB/GBC/GBA): tema, opacidade,
-/// tamanho geral e posição/tamanho por botão e orientação.
+/// tamanho geral, posição/tamanho por botão e orientação e as
+/// opções do modo retrato (task 93).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct TouchProfile {
     pub theme: TouchTheme,
@@ -162,6 +246,11 @@ pub struct TouchProfile {
     pub size: u8,
     pub landscape: [TouchAdjust; 11],
     pub portrait: [TouchAdjust; 11],
+    pub portrait_hand: PortraitHand,
+    /// Tamanho do jogo no retrato em % sobre a escala escolhida
+    /// (70..=140, teto na largura do canvas).
+    pub portrait_game_pct: u8,
+    pub portrait_art: PortraitArt,
 }
 
 impl Default for TouchProfile {
@@ -172,6 +261,9 @@ impl Default for TouchProfile {
             size: 100,
             landscape: [TouchAdjust::default(); 11],
             portrait: [TouchAdjust::default(); 11],
+            portrait_hand: PortraitHand::Duas,
+            portrait_game_pct: 100,
+            portrait_art: PortraitArt::Desligada,
         }
     }
 }
@@ -200,6 +292,9 @@ impl TouchProfile {
         mix(self.theme as u64);
         mix(u64::from(self.opacity));
         mix(u64::from(self.size));
+        mix(self.portrait_hand as u64);
+        mix(u64::from(self.portrait_game_pct));
+        mix(self.portrait_art as u64);
         for a in self.landscape.iter().chain(self.portrait.iter()) {
             mix(a.dx as i64 as u64);
             mix(a.dy as i64 as u64);
@@ -217,6 +312,59 @@ pub struct Zone {
     pub w: i32,
     pub h: i32,
     pub label: &'static str,
+}
+
+/// Retângulo lógico (área livre do retrato, região suja da
+/// camada touch pra reenvio parcial da textura).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Rect {
+    pub x: i32,
+    pub y: i32,
+    pub w: i32,
+    pub h: i32,
+}
+
+impl Rect {
+    #[allow(dead_code)]
+    pub fn bottom(self) -> i32 {
+        self.y + self.h
+    }
+    pub fn union(self, other: Self) -> Self {
+        let x = self.x.min(other.x);
+        let y = self.y.min(other.y);
+        Self {
+            x,
+            y,
+            w: (self.x + self.w).max(other.x + other.w) - x,
+            h: (self.y + self.h).max(other.y + other.h) - y,
+        }
+    }
+    pub fn intersects(self, other: Self) -> bool {
+        self.x < other.x + other.w
+            && other.x < self.x + self.w
+            && self.y < other.y + other.h
+            && other.y < self.y + self.h
+    }
+    /// Expande e limita ao canvas (folga pra borda/brilho do
+    /// desenho não ficar cortada no redesenho parcial).
+    pub fn expanded_clamped(self, pad: i32, canvas_w: i32, canvas_h: i32) -> Self {
+        let x = (self.x - pad).clamp(0, canvas_w.max(0));
+        let y = (self.y - pad).clamp(0, canvas_h.max(0));
+        Self {
+            x,
+            y,
+            w: (self.x + self.w + pad).clamp(x, canvas_w.max(x)) - x,
+            h: (self.y + self.h + pad).clamp(y, canvas_h.max(y)) - y,
+        }
+    }
+}
+
+/// Layout retrato completo: zonas + área livre opcional.
+pub struct PortraitLayout {
+    pub zones: Vec<Zone>,
+    pub art: Option<Rect>,
+    #[allow(dead_code)]
+    pub controls_top: i32,
 }
 
 const fn zone(button: TouchButton, x: i32, y: i32, w: i32, h: i32, label: &'static str) -> Zone {
@@ -282,14 +430,22 @@ pub fn normalized_to_logical(nx: f32, ny: f32, window_w: i32, window_h: i32) -> 
 /// do jogo/menu em 640x480 e usa o excedente de aspecto como
 /// painel de controles (laterais em paisagem, embaixo em
 /// retrato). 4:3 ou menor devolve 640x480 (R36S/PC intactos).
+///
+/// O teto precisa preservar o aspecto da janela: com o teto
+/// antigo de 1080, um celular em retrato (720x1520 pede
+/// 640x1351) caía em 640x1080, o SDL letterboxava com barras
+/// em cima/embaixo e o toque desencontrava dos botões
+/// desenhados — em paisagem o teto não era atingido, por isso
+/// só o retrato quebrava. 1600 cobre telas 21:9 nos dois
+/// sentidos sem letterbox residual.
 pub fn logical_size(window_w: i32, window_h: i32) -> (i32, i32) {
     let ww = window_w.max(1) as f32;
     let wh = window_h.max(1) as f32;
     let aspect = ww / wh;
     if aspect >= 640.0 / 480.0 {
-        (((480.0 * aspect).round() as i32).clamp(640, 1080), 480)
+        (((480.0 * aspect).round() as i32).clamp(640, 1600), 480)
     } else {
-        (640, ((640.0 / aspect).round() as i32).clamp(480, 1080))
+        (640, ((640.0 / aspect).round() as i32).clamp(480, 1600))
     }
 }
 
@@ -333,26 +489,8 @@ pub fn layout(logical_w: i32, logical_h: i32, size_pct: u8) -> Vec<Zone> {
         ];
     }
     if logical_h >= 620 {
-        // Retrato: jogo/menu no topo (480), controles embaixo.
-        let top = 480;
-        let ch = logical_h - top;
-        let arm = sz(62);
-        let dcx = 122;
-        let dcy = top + ch * 52 / 100;
-        let ab = sz(80);
-        return vec![
-            zone(TouchButton::L, 12, top + 14, 136, 54, "L"),
-            zone(TouchButton::R, logical_w - 148, top + 14, 136, 54, "R"),
-            zone(TouchButton::Menu, 268, 10, 104, 42, "MENU"),
-            centered(TouchButton::Up, dcx, dcy - arm, arm, arm, "^"),
-            centered(TouchButton::Down, dcx, dcy + arm, arm, arm, "v"),
-            centered(TouchButton::Left, dcx - arm, dcy, arm, arm, "<"),
-            centered(TouchButton::Right, dcx + arm, dcy, arm, arm, ">"),
-            centered(TouchButton::A, logical_w - 84, dcy - 44, ab, ab, "A"),
-            centered(TouchButton::B, logical_w - 176, dcy + 40, ab, ab, "B"),
-            centered(TouchButton::Select, 248, logical_h - 44, 124, 50, "SELECT"),
-            centered(TouchButton::Start, 392, logical_h - 44, 124, 50, "START"),
-        ];
+        // Retrato sem perfil: jogo/menu no topo (480), duas mãos.
+        return portrait_zones(logical_w, logical_h, size_pct, PortraitHand::Duas, 480);
     }
     // 4:3 (R36S/PC --touch): layout clássico sobre o jogo,
     // escalado em torno do centro de cada botão.
@@ -368,12 +506,85 @@ pub fn layout(logical_w: i32, logical_h: i32, size_pct: u8) -> Vec<Zone> {
         .collect()
 }
 
-/// Layout do perfil: base da orientação + deslocamento/escala
-/// por botão, sempre dentro do canvas. A hitbox continua
-/// desacoplada do desenho (ver `hit_zones`).
-pub fn layout_profile(logical_w: i32, logical_h: i32, profile: &TouchProfile) -> Vec<Zone> {
-    let adjusts = profile.adjusts(Orientation::of(logical_w, logical_h));
-    layout(logical_w, logical_h, profile.size)
+/// Zonas do retrato a partir de `top` (fim do jogo/área livre).
+/// Duas mãos: D-pad esquerda, A/B direita. Uma mão: cluster
+/// compacto inteiro num lado, espelhado por simetria exata —
+/// o outro lado fica livre pra segurar o aparelho.
+pub fn portrait_zones(
+    logical_w: i32,
+    logical_h: i32,
+    size_pct: u8,
+    hand: PortraitHand,
+    top: i32,
+) -> Vec<Zone> {
+    let scale = (size_pct.clamp(80, 130) as f32) / 100.0;
+    let sz = |base: i32| ((base as f32 * scale).round() as i32).max(24);
+    // Tela alta (canvas sem letterbox passa de 1080): controles
+    // ancorados embaixo, onde o polegar alcança — o excedente
+    // vira respiro/área livre entre jogo e L/R, não botões
+    // espalhados pela altura inteira.
+    let top = top
+        .clamp(0, (logical_h - 240).max(0))
+        .max((logical_h - 820).max(0));
+    let ch = (logical_h - top).max(240);
+    let menu = zone(TouchButton::Menu, (logical_w - 104) / 2, 10, 104, 42, "MENU");
+    match hand {
+        PortraitHand::Duas => {
+            let arm = sz(62).min((ch / 4).max(36));
+            let dcx = 122;
+            let dcy = top + ch * 52 / 100;
+            let ab = sz(80).min((ch / 3).max(48));
+            vec![
+                zone(TouchButton::L, 12, top + 14, 136, 54, "L"),
+                zone(TouchButton::R, logical_w - 148, top + 14, 136, 54, "R"),
+                menu,
+                centered(TouchButton::Up, dcx, dcy - arm, arm, arm, "^"),
+                centered(TouchButton::Down, dcx, dcy + arm, arm, arm, "v"),
+                centered(TouchButton::Left, dcx - arm, dcy, arm, arm, "<"),
+                centered(TouchButton::Right, dcx + arm, dcy, arm, arm, ">"),
+                centered(TouchButton::A, logical_w - 84, dcy - 44, ab, ab, "A"),
+                centered(TouchButton::B, logical_w - 176, dcy + 40, ab, ab, "B"),
+                centered(TouchButton::Select, 248, logical_h - 44, 124, 50, "SELECT"),
+                centered(TouchButton::Start, 392, logical_h - 44, 124, 50, "START"),
+            ]
+        }
+        PortraitHand::Direita | PortraitHand::Esquerda => {
+            // Cluster desenhado à direita; esquerda é o espelho.
+            let arm = sz(54).min((ch / 5).max(36));
+            let ab = sz(72).min((ch / 4).max(48));
+            let dcy = top + ch * 50 / 100;
+            let mut zones = vec![
+                zone(TouchButton::L, 340, top + 12, 132, 50, "L"),
+                zone(TouchButton::R, 492, top + 12, 132, 50, "R"),
+                menu,
+                centered(TouchButton::Up, 428, dcy - arm, arm, arm, "^"),
+                centered(TouchButton::Down, 428, dcy + arm, arm, arm, "v"),
+                centered(TouchButton::Left, 428 - arm, dcy, arm, arm, "<"),
+                centered(TouchButton::Right, 428 + arm, dcy, arm, arm, ">"),
+                centered(TouchButton::A, 572, dcy - 58, ab, ab, "A"),
+                centered(TouchButton::B, 558, dcy + 58, ab, ab, "B"),
+                centered(TouchButton::Select, 402, logical_h - 40, 116, 48, "SELECT"),
+                centered(TouchButton::Start, 534, logical_h - 40, 116, 48, "START"),
+            ];
+            if hand == PortraitHand::Esquerda {
+                for z in &mut zones {
+                    if z.button != TouchButton::Menu {
+                        z.x = logical_w - z.x - z.w;
+                    }
+                }
+            }
+            zones
+        }
+    }
+}
+
+fn apply_adjusts(
+    zones: Vec<Zone>,
+    logical_w: i32,
+    logical_h: i32,
+    adjusts: &[TouchAdjust; 11],
+) -> Vec<Zone> {
+    zones
         .into_iter()
         .map(|z| {
             let a = adjusts[z.button.index()].clamped();
@@ -391,6 +602,65 @@ pub fn layout_profile(logical_w: i32, logical_h: i32, profile: &TouchProfile) ->
             )
         })
         .collect()
+}
+
+/// Layout retrato do perfil dado o fim do jogo: reserva a área
+/// livre (moldura/capa) só se couber sem apertar os controles
+/// — performance e alcance mandam, arte é opcional.
+pub fn portrait_layout(
+    logical_w: i32,
+    logical_h: i32,
+    profile: &TouchProfile,
+    game_bottom: i32,
+) -> PortraitLayout {
+    let free_top = (game_bottom + 10).clamp(0, logical_h);
+    let available = logical_h - free_top;
+    // Controles precisam de ~330px lógicos pra polegar; arte
+    // só entra com folga real (telas altas 20:9).
+    let art_h = if profile.portrait_art != PortraitArt::Desligada && available > 330 + 96 {
+        (available - 330 - 20).min(170)
+    } else {
+        0
+    };
+    let controls_top = free_top + art_h + if art_h > 0 { 10 } else { 0 };
+    let zones = apply_adjusts(
+        portrait_zones(logical_w, logical_h, profile.size, profile.portrait_hand, controls_top),
+        logical_w,
+        logical_h,
+        &profile.portrait,
+    );
+    PortraitLayout {
+        zones,
+        art: (art_h >= 72).then_some(Rect {
+            x: 24,
+            y: free_top,
+            w: (logical_w - 48).max(0),
+            h: art_h,
+        }),
+        controls_top,
+    }
+}
+
+/// Layout do perfil: base da orientação + deslocamento/escala
+/// por botão, sempre dentro do canvas. A hitbox continua
+/// desacoplada do desenho (ver `hit_zones`).
+pub fn layout_profile(logical_w: i32, logical_h: i32, profile: &TouchProfile) -> Vec<Zone> {
+    layout_profile_game_bottom(logical_w, logical_h, profile, 470)
+}
+
+/// Como `layout_profile`, mas o retrato sabe onde o jogo acaba
+/// (proporção ajustável) pra encostar controles/área livre.
+pub fn layout_profile_game_bottom(
+    logical_w: i32,
+    logical_h: i32,
+    profile: &TouchProfile,
+    game_bottom: i32,
+) -> Vec<Zone> {
+    if Orientation::of(logical_w, logical_h) == Orientation::Retrato && logical_h >= 620 {
+        return portrait_layout(logical_w, logical_h, profile, game_bottom).zones;
+    }
+    let adjusts = profile.adjusts(Orientation::of(logical_w, logical_h));
+    apply_adjusts(layout(logical_w, logical_h, profile.size), logical_w, logical_h, adjusts)
 }
 
 /// Botão sob o ponto, com tolerância: acerto exato primeiro;
@@ -474,10 +744,16 @@ pub fn hit(x: i32, y: i32) -> Option<TouchButton> {
 }
 
 /// Máscara estável dos botões pressionados (chave do overlay).
+#[allow(dead_code)]
 pub fn mask(buttons: &[TouchButton]) -> u16 {
+    mask_iter(buttons.iter().copied())
+}
+
+/// Máscara sem coletar Vec (loop de apresentação, task 93).
+pub fn mask_iter(buttons: impl Iterator<Item = TouchButton>) -> u16 {
     let mut m = 0u16;
     for b in buttons {
-        m |= 1 << (*b as u16);
+        m |= 1 << (b as u16);
     }
     m
 }
@@ -581,6 +857,41 @@ mod tests {
         }
         assert_eq!(logical_size(640, 480), (640, 480));
         assert_eq!(logical_size(1920, 1080), (853, 480));
+    }
+
+    #[test]
+    fn retrato_celular_alto_sem_letterbox_e_toque_acerta_botao() {
+        // Regressão: teto de 1080 cortava o canvas em retrato
+        // (720x1520 pede 640x1351), sobrava letterbox e o toque
+        // desencontrava do desenho. Sem letterbox, o centro
+        // normalizado de cada botão volta pro próprio botão.
+        for (ww, wh) in [(720, 1520), (1080, 2400)] {
+            let (lw, lh) = logical_size(ww, wh);
+            assert_eq!(lw, 640);
+            assert!(lh > 1080, "canvas cortado em {lw}x{lh}");
+            let aspect_err =
+                ((lw as f32 / lh as f32) - (ww as f32 / wh as f32)).abs();
+            assert!(aspect_err < 0.01, "aspecto lógico {lw}x{lh} != janela {ww}x{wh}");
+            let profile = TouchProfile::default();
+            let zones = layout_profile_game_bottom(lw, lh, &profile, 434);
+            for z in &zones {
+                assert!(z.x >= 0 && z.y >= 0 && z.x + z.w <= lw && z.y + z.h <= lh,
+                    "{:?} fora do canvas {lw}x{lh}", z.button);
+                if z.button != TouchButton::Menu {
+                    assert!(z.y >= 434, "{:?} sobre o jogo", z.button);
+                }
+                let (x, y) = normalized_to_logical_in(
+                    (z.x + z.w / 2) as f32 / lw as f32,
+                    (z.y + z.h / 2) as f32 / lh as f32,
+                    ww, wh, lw, lh,
+                );
+                assert_eq!(hit_zones(&zones, x, y), Some(z.button),
+                    "toque no centro de {:?} errou em {ww}x{wh}", z.button);
+            }
+            // Controles ancorados embaixo (polegar), não no meio.
+            let select = zones.iter().find(|z| z.button == TouchButton::Select).unwrap();
+            assert!(select.y + select.h >= lh - 80, "SELECT longe da base");
+        }
     }
 
     #[test]

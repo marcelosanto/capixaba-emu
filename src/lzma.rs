@@ -429,9 +429,9 @@ impl Decoder {
     }
 
     /// Decodifica símbolos até `out` atingir `end` bytes.
-    fn decode(&mut self, rd: &mut RangeDecoder, out: &mut Vec<u8>, end: usize) -> Result<(), String> {
+    fn decode(&mut self, rd: &mut RangeDecoder, out: &mut Vec<u8>, end: usize, prefix: usize) -> Result<(), String> {
         let pos_mask = (1usize << self.props.pb) - 1;
-        while out.len() < end {
+        while out.len() < prefix {
             let pos_state = (out.len() - self.dict_reset_pos) & pos_mask;
             let is_match = rd.bit(
                 &mut self.probs.is_match[self.state * POS_STATES + pos_state],
@@ -444,6 +444,9 @@ impl Decoder {
                 self.new_match(rd, out, end, pos_state)?;
             }
         }
+        // O último match pode atravessar a fronteira entre duas ROMs.
+        // O limite de validade é o fim do chunk, não o do arquivo interno.
+        out.truncate(prefix);
         Ok(())
     }
 }
@@ -451,11 +454,22 @@ impl Decoder {
 /// Decodifica um fluxo LZMA1 cru acrescentando a `out` até ele ter
 /// `expected_total` bytes. `out` deve começar vazio (ou só com o que
 /// não faz parte do fluxo: o dicionário começa na posição atual).
+#[cfg(test)]
 pub(crate) fn decode_lzma1(
     input: &[u8],
     props: LzmaProps,
     out: &mut Vec<u8>,
     expected_total: usize,
+) -> Result<(), String> {
+    decode_lzma1_prefix(input, props, out, expected_total, expected_total as u64)
+}
+
+pub(crate) fn decode_lzma1_prefix(
+    input: &[u8],
+    props: LzmaProps,
+    out: &mut Vec<u8>,
+    expected_total: usize,
+    declared: u64,
 ) -> Result<(), String> {
     if expected_total < out.len() {
         return Err("tamanho esperado LZMA menor que a saída atual".into());
@@ -465,16 +479,27 @@ pub(crate) fn decode_lzma1(
     }
     let mut decoder = Decoder::new(props, out.len());
     let mut rd = RangeDecoder::new(input)?;
-    decoder.decode(&mut rd, out, expected_total)
+    decoder.decode(&mut rd, out, usize::try_from(declared).unwrap_or(usize::MAX), expected_total)
 }
 
 /// Decodifica um fluxo LZMA2 (chunks não comprimidos e LZMA com
 /// resets de estado/propriedades/dicionário) até `expected_total`.
+#[cfg(test)]
 pub(crate) fn decode_lzma2(
     input: &[u8],
     dict_size: u64,
     out: &mut Vec<u8>,
     expected_total: usize,
+) -> Result<(), String> {
+    decode_lzma2_prefix(input, dict_size, out, expected_total, expected_total as u64)
+}
+
+pub(crate) fn decode_lzma2_prefix(
+    input: &[u8],
+    dict_size: u64,
+    out: &mut Vec<u8>,
+    expected_total: usize,
+    declared: u64,
 ) -> Result<(), String> {
     if expected_total < out.len() {
         return Err("tamanho esperado LZMA2 menor que a saída atual".into());
@@ -506,7 +531,7 @@ pub(crate) fn decode_lzma2(
                 }
                 let size_bytes = take(input, &mut pos, 2)?;
                 let size = usize::from(u16::from_be_bytes([size_bytes[0], size_bytes[1]])) + 1;
-                if size > expected_total - out.len() {
+                if out.len() as u64 + size as u64 > declared {
                     return Err("chunk LZMA2 passa do tamanho esperado".into());
                 }
                 let bytes = take(input, &mut pos, size)?;
@@ -517,7 +542,7 @@ pub(crate) fn decode_lzma2(
                         dec.dict_reset_pos = dict_reset_pos;
                     }
                 }
-                out.extend_from_slice(bytes);
+                out.extend_from_slice(&bytes[..size.min(expected_total - out.len())]);
             }
             0x80..=0xFF => {
                 let reset = (control >> 5) & 0x03;
@@ -538,7 +563,7 @@ pub(crate) fn decode_lzma2(
                 if need_dict_reset && reset != 3 {
                     return Err("primeiro chunk LZMA2 sem reset de dicionário".into());
                 }
-                if chunk_unpack > expected_total - out.len() {
+                if out.len() as u64 + chunk_unpack as u64 > declared {
                     return Err("chunk LZMA2 passa do tamanho esperado".into());
                 }
                 let chunk_input = take(input, &mut pos, chunk_pack)?;
@@ -577,7 +602,7 @@ pub(crate) fn decode_lzma2(
                 dec.dict_reset_pos = dict_reset_pos;
                 let chunk_end = out.len() + chunk_unpack;
                 let mut rd = RangeDecoder::new(chunk_input)?;
-                dec.decode(&mut rd, out, chunk_end)?;
+                dec.decode(&mut rd, out, chunk_end, chunk_end.min(expected_total))?;
             }
             _ => return Err(format!("byte de controle LZMA2 inválido ({control:#04x})")),
         }
@@ -686,6 +711,10 @@ mod tests {
             .collect();
         let comp = unhex("fffff007895d00000052500a84f99bb28021a969d627e03e065a5f048d53d404ba39570509c15524de9db871593160a19ff96f4973f2c8ea8cba1a8b29692180fe338366af466dec9e898a0b83f03c0e898e3fed5fe79e90d91cff32f4b2e03951b2d21415b4c571badb06e3799a9fbb38c1b000ac930baa0619031208155b9bc848f0322efe2da087c8f0a4e0d251eb8d675692b24d84c5f18631df6a625bc2792dd9f73c73ba747407d83ca9562224a166f85a845f3067d2f64b492e7f20ebdbf8100e947877c73f6befb4cd95e26ff6446e06cf0b821acbdb7af0578d98ff90c03ee6c1124175edfe5b6671c6803de9d5dd7ec2e748c36b3f9a5a6e908ffcbdc4628624d82720a3006436ffefc2cdc1248d44f9b5e3d798e7f857bbdd7e611603e333abd4cb79f7ff62b31f0ce6e3f862c2d560fdb24358616a1153d52b573a74863060a78b33dcc4a0474ac2790434ede6e55e74163b975286d019e299df3b058fe06d5cb6dfe43ec9c5dc3d5ce498224338d4d328fa7d2d4643a6b40ffca00b7405708f10bbba9a2258441e30ba8359cd0cca0072212f4ca74deedf7d76121d29ee03c86bcaf4de5284f0e9e21676971039a64909718ca5fc99efef0dbd55538cfe38ed348e4da16b8171c2c18a16b6d4f44dea64a8bb444817d98124a04c04c461737b1f150f015005bd84319400237cde804bafe39a37f43d3cc617593158f4c9590287a3cbcb5c022c871b5e434067742c6bbef382a3abf1de6a18bebe0c5f1295af79e4aa3efb1ef4904c31f51db9ebfd70d0b024ed21254d5b78f571ac4cbd6697ecbca7384022b9cd8be5aa20767ef2958983186a0efa8662b5613e816a3155257897c17ab3d324e0c192ddee6111faf5a69aed73adc5f7181b03d9a25833eade80a31f2e1c59a8c1d3667bceff56ae3428447124f853fdfd790571484acdde5e7d84e91ebbe1e9f03e29c60d46274c074d2764f2831335570903a155ea83dd01cddc1473cb4a60f71384b569c2d723065839e19866ded7a9c6a966d8a29252d30db583f69b82d26cc56c06764020aab0dbde9c7cdb7b84a2440ea0969b6f0dda3c50fd54577b7440d079f6ececb65c9f2cf90d647e6cc25413f9d9898f9e91a4493a5a2bf05bf9400eb7b8dc8f6d64fb645d4de3846c0a1f59e3d9d612ca4813d3acc1ae937128ad9e4eaeb08d74775c978758a38433e11148243fdcceaa7dfcb2f48849736beb8f62ec7af12c52267e66333c9dc3b1b2d0ceb14542e388f04429a6de55234d202a10f3a1ba6df2493461cb12ab288360217b6b8939882839f233500b7111c0bd09f4d2399207ff8672e0445122964d912ea87562913aa9b57d3d226b3b59ee241bd018badec9137d9b05819ed2e174a5d348a28339afa7b586122a80e70ae9970dbfcc5f0d5b2653d6f6e9a54f13ed7218f33208cdd1d19c290775a5386786a774b194e4c4de46c3efcef6c8022840b00984372456cc2736387c9a3e1f9e912909075c32a384ad64b08463e169b3f6256daca73aed3d4dcf81c0c5b7aef52a6a05aefbc6ac6711306f96b4899a7ef9b9e8c7c38e8c317da5b7f24e8e1bd4bbb6e1eab5d3db7ef35a48e244ff7f69c2270e87d19c419605a1f15555a1d06bd1e26da7fe04b906e5d5838d9b34cdb2774550ac7686a187fb94b77200fbbd48b65f5f84bdfcf6b4aafc5ff454437dc6f34e1ce1469eb670c33161bd9ec03fda0b3126f59da36f22f4f36f1eb4148f65f670aafbe120f7a7865e5d0824a9a677a2d50923b53d846d1a409021caaaa37840cd03201405b6f960585c3d21e7716fb23e794f14bb3c8d6fccb7af4f52150ecf46642bfe96cf9be8559c2d05ef35ce74038b8f502f63bde0963dc3bbd74497acf6c7eb15b2db4f3a82641e0ce67a9eeed4192fa57a1529d3841fc0c5cb702ba1399932a0808c6c7d76c2f02c52f9421582384b86945cbe98261ff356280d5b57ecfe9be79ef978db8bdd5495224b56771506f36a49185bf45f1d9c0119e3af2cb7666fefd675d154d670217b84e0164062e71ede63e92f7f909e45de9f653bc6889a979f2d93a621dbf51d70cb824d7c534301b138d2e0d8b4ea16c83b80c4ad9abf6cdfb391d24c2e79d60582eaae0ec00590ae3e15bc64710558305b542b03f97894681dcbfae486eff9ca25c2a503ecaf6d1de9cb60abb910c2f4e813e1b31593090e5ece1ed43eb6319095ede2a64fdbc2133cb8c28cd179bdf2470e9e70360e4cbc88d779b87c1cf0a27c81e04e9bfd1d3ef1d1d9003e5521bef95a81b580108a0bbca7b7cf24cf7f2541269e5b31add1c030a23391b38af07d19fb087a998095c1884f22df3465c42553f8f591363105a5b0ee6fc1704d470cd19111aaad601dbaceb127185c5986e9665258bee976ac59e4e55b0508f9c7daadfcfb522b74cd1e5b2042f9dd533df82964093b80cb2a6cdfb53bf0c4bd2e5faa0f3e4b664290130eff1093f8717859f80bcdff9528460fa9fc7cdefb9a302e56c08f85f38381c065c42553f8f591363105a5b0ee6fc1704d470cd19111aaad601dbaceb127185c5986e9665258bee976ac59e4e55b0508f9c7daadfcfb522b74cd1e5b2042f9dd533df82964093b80cb2a6cdfb53bf0c4bd2e5faa0f3e4b664290130eff1093f8717859f80bcdff9528460fa9fc7cdefb9a302e56c08f85f38381c065c42553f8f591363105a5b0ee6fc1704d45536fb487ac4e004b00ec7353a7fdbeae7c311a9fb78d316e709ea7235fec28cb85d195988a7e2a91f22775f719c006984d98fdd8afd5900fc42553f8f591363105a5b0ee6fc1704d470cd19111aaad5ebeb2590000");
         let mut out = Vec::new();
+        // Arquivo interno terminando no meio de um match do bloco sólido.
+        decode_lzma2_prefix(&comp, 1 << 20, &mut out, 12345, esperado.len() as u64).unwrap();
+        assert_eq!(out, &esperado[..12345]);
+        out.clear();
         decode_lzma2(&comp, 1 << 20, &mut out, esperado.len()).unwrap();
         assert_eq!(out, esperado);
     }
@@ -720,6 +749,10 @@ mod tests {
         fluxo.extend_from_slice(b"12345");
         fluxo.push(0x00);
         let mut out = Vec::new();
+        decode_lzma2_prefix(&fluxo, 4096, &mut out, 3, 5).unwrap();
+        assert_eq!(out, b"123");
+        out.clear();
+        assert!(decode_lzma2(&fluxo, 4096, &mut out, 3).is_err());
         decode_lzma2(&fluxo, 4096, &mut out, 5).unwrap();
         assert_eq!(out, b"12345");
 

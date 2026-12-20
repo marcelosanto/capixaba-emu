@@ -26,17 +26,17 @@ const RETRY_AFTER: Duration = Duration::from_secs(60);
 
 fn unpack_name(file: &str) -> &str {
     if let Some((base, ext)) = file.rsplit_once('.') {
-        if ext.eq_ignore_ascii_case("zip") || ext.eq_ignore_ascii_case("7z") {
-            if matches!(
+        if (ext.eq_ignore_ascii_case("zip") || ext.eq_ignore_ascii_case("7z"))
+            && matches!(
                 base.rsplit('.')
                     .next()
                     .unwrap_or("")
                     .to_ascii_lowercase()
                     .as_str(),
                 "gba" | "gbc" | "gb"
-            ) {
-                return base;
-            }
+            )
+        {
+            return base;
         }
     }
     file

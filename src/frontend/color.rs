@@ -121,3 +121,107 @@ pub fn filter_pixels(
     }
     px
 }
+
+use super::config::UpscaleMode;
+
+fn blend_px(a: u32, b: u32, b_pct: u32) -> u32 {
+    let a_pct = 100 - b_pct;
+    let ch = |shift: u32| {
+        ((((a >> shift) & 0xFF) * a_pct + ((b >> shift) & 0xFF) * b_pct) / 100) << shift
+    };
+    ch(16) | ch(8) | ch(0)
+}
+
+/// Ghosting/persistência LCD (task 63): mistura `pct`% do
+/// quadro já apresentado no atual, no tamanho nativo e com
+/// buffer reutilizado — sem alocação depois do primeiro quadro.
+/// Primeiro quadro/troca de tamanho só semeia o anterior.
+pub fn apply_ghosting(cur: &mut [u32], prev: &mut Vec<u32>, pct: u8) {
+    let pct = u32::from(pct.min(80));
+    if pct == 0 {
+        prev.clear();
+        return;
+    }
+    if prev.len() != cur.len() {
+        prev.clear();
+        prev.extend_from_slice(cur);
+        return;
+    }
+    for (c, p) in cur.iter_mut().zip(prev.iter_mut()) {
+        *c = blend_px(*c, *p, pct);
+        *p = *c;
+    }
+}
+
+fn dist2(a: u32, b: u32) -> u32 {
+    let d = |shift: u32| {
+        let v = ((a >> shift) & 0xFF) as i32 - ((b >> shift) & 0xFF) as i32;
+        (v * v) as u32
+    };
+    d(16) + d(8) + d(0)
+}
+
+/// xBR/hqx 2x simplificados e rápidos (task 78): vizinhança
+/// sólida (maioria das cenas) é cópia direta 2x2; só borda
+/// interpola. Saída reutilizada, sem alocação por quadro.
+/// Não é o algoritmo completo de referência — é a versão
+/// enxuta pro orçamento do R36S/Android, desligada por padrão.
+pub fn upscale2x(src: &[u32], w: usize, h: usize, mode: UpscaleMode, dst: &mut Vec<u32>) {
+    dst.clear();
+    dst.resize(w * 2 * h * 2, 0);
+    if w == 0 || h == 0 || src.len() < w * h {
+        return;
+    }
+    let at = |x: i32, y: i32| {
+        src[y.clamp(0, h as i32 - 1) as usize * w + x.clamp(0, w as i32 - 1) as usize]
+    };
+    for y in 0..h as i32 {
+        for x in 0..w as i32 {
+            let c = at(x, y);
+            let (n, s, e, west) = (at(x, y - 1), at(x, y + 1), at(x + 1, y), at(x - 1, y));
+            let (ne, nw, se, sw) = (at(x + 1, y - 1), at(x - 1, y - 1), at(x + 1, y + 1), at(x - 1, y + 1));
+            let base = (y as usize * 2) * (w * 2) + x as usize * 2;
+            let mut out = [c, c, c, c]; // TL TR BL BR
+            if !(n == c && s == c && e == c && west == c) {
+                match mode {
+                    UpscaleMode::Desligado => {}
+                    UpscaleMode::Xbr2 => {
+                        // Canto puxa pra diagonal mais parecida com
+                        // o centro quando ela forma a aresta.
+                        let corner = |diag: u32, a: u32, b: u32| {
+                            if diag != c && (diag == a || diag == b) {
+                                blend_px(c, diag, 35)
+                            } else {
+                                c
+                            }
+                        };
+                        out[0] = corner(nw, n, west);
+                        out[1] = corner(ne, n, e);
+                        out[2] = corner(sw, s, west);
+                        out[3] = corner(se, s, e);
+                    }
+                    UpscaleMode::Hqx2 => {
+                        // hq2x enxuto: canto mistura com os dois
+                        // vizinhos ortogonais que diferem do centro.
+                        let corner = |a: u32, b: u32| {
+                            let mut v = c;
+                            let mut n_mix = 0;
+                            if dist2(a, c) > 900 { v = blend_px(v, a, 25); n_mix += 1; }
+                            if dist2(b, c) > 900 { v = blend_px(v, b, 25); n_mix += 1; }
+                            let _ = n_mix;
+                            v
+                        };
+                        out[0] = corner(n, west);
+                        out[1] = corner(n, e);
+                        out[2] = corner(s, west);
+                        out[3] = corner(s, e);
+                    }
+                }
+            }
+            dst[base] = out[0];
+            dst[base + 1] = out[1];
+            dst[base + w * 2] = out[2];
+            dst[base + w * 2 + 1] = out[3];
+        }
+    }
+}

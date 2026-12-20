@@ -962,6 +962,11 @@ enum Header7z {
 
 fn parse_header_body(header: &[u8]) -> SzResult<Header7z> {
     let mut reader = Reader::new(header);
+    // EncodedHeader (0x17) é uma alternativa ao Header (0x01).
+    if reader.peek()? == 0x17 {
+        reader.byte()?;
+        return Ok(Header7z::Encoded(parse_streams_info(&mut reader)?));
+    }
     if reader.byte()? != 0x01 {
         return Err(SzError::invalid("cabeçalho 7z inválido"));
     }
@@ -1118,7 +1123,7 @@ fn decode_folder(
                 let mut out = Vec::new();
                 out.try_reserve_exact(stage_needed)
                     .map_err(|_| SzError::invalid("sem memória pra descompactar o .7z"))?;
-                crate::lzma::decode_lzma1(&input, props, &mut out, stage_needed)
+                crate::lzma::decode_lzma1_prefix(&input, props, &mut out, stage_needed, coder_unpack)
                     .map_err(SzError::invalid)?;
                 out
             }
@@ -1131,7 +1136,7 @@ fn decode_folder(
                 let mut out = Vec::new();
                 out.try_reserve_exact(stage_needed)
                     .map_err(|_| SzError::invalid("sem memória pra descompactar o .7z"))?;
-                crate::lzma::decode_lzma2(&input, dict_size, &mut out, stage_needed)
+                crate::lzma::decode_lzma2_prefix(&input, dict_size, &mut out, stage_needed, coder_unpack)
                     .map_err(SzError::invalid)?;
                 out
             }
@@ -1155,7 +1160,7 @@ struct File7z {
 }
 
 /// Extrai a primeira ROM do .7z só com código próprio.
-fn extract_7z_pure(data: &[u8]) -> SzResult<(String, Vec<u8>)> {
+fn index_7z(data: &[u8]) -> SzResult<(StreamsInfo7z, Vec<File7z>)> {
     if data.len() < 32 {
         return Err(SzError::invalid("arquivo .7z truncado (assinatura)"));
     }
@@ -1182,7 +1187,7 @@ fn extract_7z_pure(data: &[u8]) -> SzResult<(String, Vec<u8>)> {
     let header_size = usize::try_from(next_size)
         .map_err(|_| SzError::invalid("cabeçalho 7z grande demais"))?;
     let header = data
-        .get(header_start..header_start + header_size)
+        .get(header_start..).and_then(|rest| rest.get(..header_size))
         .ok_or_else(|| SzError::invalid("arquivo .7z truncado (cabeçalho)"))?;
     if crc32(header) != next_crc {
         return Err(SzError::invalid("arquivo .7z corrompido (CRC do cabeçalho)"));
@@ -1263,9 +1268,32 @@ fn extract_7z_pure(data: &[u8]) -> SzResult<(String, Vec<u8>)> {
         ));
     }
 
-    let target = files
-        .iter()
-        .find(|file| file.size > 0 && is_rom_name(&file.name))
+    files.retain(|file| file.size > 0 && is_rom_name(&file.name));
+    Ok((streams, files))
+}
+
+fn sz_message(error: SzError) -> String {
+    match error { SzError::Invalid(msg) | SzError::Unsupported(msg) => msg }
+}
+
+/// ROMs na ordem do arquivo, sem descompactar os blocos de jogos.
+pub fn list_7z(data: &[u8]) -> Result<Vec<String>, String> {
+    let (_, files) = index_7z(data).map_err(sz_message)?;
+    Ok(files.into_iter().map(|f| f.name).collect())
+}
+
+/// Índice baseado em zero. O nome interno nunca é usado como caminho de saída.
+pub fn read_7z_entry(data: &[u8], index: usize) -> Result<(String, Vec<u8>), String> {
+    extract_7z_at(data, index).map_err(sz_message)
+}
+
+fn extract_7z_pure(data: &[u8]) -> SzResult<(String, Vec<u8>)> {
+    extract_7z_at(data, 0)
+}
+
+fn extract_7z_at(data: &[u8], index: usize) -> SzResult<(String, Vec<u8>)> {
+    let (streams, files) = index_7z(data)?;
+    let target = files.get(index)
         .ok_or_else(|| SzError::invalid("nenhuma ROM .gb/.gbc/.gba dentro do .7z"))?;
     if target.size > MAX_ROM_BYTES as u64 {
         return Err(SzError::invalid(format!(
@@ -1664,6 +1692,24 @@ mod tests {
     }
 
     #[test]
+    fn sete_z_multiple_roms_keep_order_and_check_each_crc() {
+        let packed = b"abcd12345";
+        let streams = streams_info_teste(
+            0, packed.len(), &[(&[0], None)], 9, None,
+            Some((&[4, 5], &[crc32(b"abcd"), crc32(b"12345")])), None,
+        );
+        let files = files_info_teste(&[("a.gba", true), ("p/b.gbc", true)]);
+        let mut data = montar_7z_teste(packed, &streams, &files);
+        assert_eq!(list_7z(&data).unwrap(), ["a.gba", "p/b.gbc"]);
+        assert_eq!(extract_7z_pure(&data).unwrap().1, b"abcd");
+        assert_eq!(read_7z_entry(&data, 1).unwrap().1, b"12345");
+        assert!(read_7z_entry(&data, 2).is_err());
+        data[36] ^= 1;
+        assert!(read_7z_entry(&data, 1).is_err());
+        assert!(read_7z_entry(&data, 0).is_ok());
+    }
+
+    #[test]
     fn sete_z_copy_solido_com_vazios() {
         // Bloco sólido Copy: leia-me + ROM, com diretório e ROM
         // vazia antes (a vazia é pulada, vale a de verdade).
@@ -1773,7 +1819,7 @@ mod tests {
             None,
             None,
         );
-        let mut next_header = vec![0x01, 0x17];
+        let mut next_header = vec![0x17];
         next_header.extend_from_slice(&encoded_streams);
         let mut archive = assinatura_teste(comp.len() + plain_header.len(), &next_header);
         archive.extend_from_slice(&comp);

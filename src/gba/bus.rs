@@ -452,6 +452,20 @@ pub struct Bus {
     /// mesclado por índice de OAM, preservando orçamento/empate.
     pub(super) obj_lines: Vec<Vec<u16>>,
     pub(super) obj_mosaic_idx: Vec<u16>,
+    /// Contadores de diagnóstico (feature `pc-hist`, rom-tester):
+    /// pedidos de IRQ por bit, execuções/unidades de DMA, overflows
+    /// de timer e leituras de KEYINPUT. Release sem a feature não
+    /// tem nem os campos.
+    #[cfg(feature = "pc-hist")]
+    pub(super) debug_irq_requests: [u64; 14],
+    #[cfg(feature = "pc-hist")]
+    pub(super) debug_dma_runs: [u64; 4],
+    #[cfg(feature = "pc-hist")]
+    pub(super) debug_dma_units: [u64; 4],
+    #[cfg(feature = "pc-hist")]
+    pub(super) debug_timer_overflows: [u64; 4],
+    #[cfg(feature = "pc-hist")]
+    pub(super) debug_keyinput_reads: u64,
 }
 
 /// Página de leitura: kind 0=lento/geral, 1=direto (ptr+máscara),
@@ -599,6 +613,16 @@ impl Bus {
             obj_lines: (0..160).map(|_| Vec::new()).collect(),
             obj_mosaic_idx: Vec::new(),
             read_pages: [READ_PAGE_SLOW; 16],
+            #[cfg(feature = "pc-hist")]
+            debug_irq_requests: [0; 14],
+            #[cfg(feature = "pc-hist")]
+            debug_dma_runs: [0; 4],
+            #[cfg(feature = "pc-hist")]
+            debug_dma_units: [0; 4],
+            #[cfg(feature = "pc-hist")]
+            debug_timer_overflows: [0; 4],
+            #[cfg(feature = "pc-hist")]
+            debug_keyinput_reads: 0,
         };
         bus.refresh_read_pages();
         bus.rtc = Rtc::new(&bus.rom);
@@ -686,6 +710,12 @@ impl Bus {
     }
 
     pub(super) fn request_irq(&mut self, mask: u16) {
+        #[cfg(feature = "pc-hist")]
+        for bit in 0..14 {
+            if mask & (1 << bit) != 0 {
+                self.debug_irq_requests[bit] += 1;
+            }
+        }
         let f = self.io16(0x202) | mask;
         self.set_io16(0x202, f);
         let cur = u16::from_le_bytes([self.iwram[0x7FF8], self.iwram[0x7FF9]]) | mask;
@@ -1234,6 +1264,10 @@ impl Bus {
 
     pub(super) fn read_io8(&mut self, off: usize) -> u8 {
         if (0x100..0x110).contains(&off) { self.sync_timers(); }
+        #[cfg(feature = "pc-hist")]
+        if off == 0x130 {
+            self.debug_keyinput_reads += 1;
+        }
         match off {
             0x130 => self.key_state as u8,
             0x131 => (self.key_state >> 8) as u8,

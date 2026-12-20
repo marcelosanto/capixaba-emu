@@ -14,6 +14,8 @@ mod cpu;
 mod dma;
 mod ppu;
 mod state;
+#[cfg(feature = "pc-hist")]
+mod pc_hist;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
@@ -92,6 +94,8 @@ pub struct Gba {
     title: String,
     input: Input,
     pub(super) skip_render: bool,
+    #[cfg(feature = "pc-hist")]
+    pc_hist: Option<Box<pc_hist::PcHist>>,
 }
 
 impl Gba {
@@ -122,6 +126,8 @@ impl Gba {
             title,
             input: Input::default(),
             skip_render: false,
+            #[cfg(feature = "pc-hist")]
+            pc_hist: None,
         }
     }
 
@@ -249,6 +255,146 @@ impl Gba {
     }
 }
 
+/// Fotografia do estado pra ferramenta gráfica de compatibilidade
+/// (feature `pc-hist`): registradores, últimas instruções executadas
+/// (pc, opcode, thumb), histograma e SWIs — sem custo no release.
+#[cfg(feature = "pc-hist")]
+pub struct DebugSnapshot {
+    pub regs: [u32; 16],
+    pub cpsr: u32,
+    pub thumb: bool,
+    pub halted: bool,
+    pub trace: Vec<(u32, u32, bool)>,
+    pub top_pcs: Vec<(u32, bool, u64)>,
+    pub swis: Vec<((u32, u32), u64)>,
+    pub steps: u64,
+    pub halted_steps: u64,
+    /// Janela móvel dos últimos 120 quadros fechados.
+    pub recent_top_pcs: Vec<(u32, bool, u64)>,
+    pub recent_swis: Vec<((u32, u32), u64)>,
+    pub recent_steps: u64,
+    pub recent_halted_steps: u64,
+    pub recent_frames: usize,
+    pub undef_count: u64,
+    pub last_undef_pc: u32,
+    pub last_undef_op: u32,
+    pub swi_count: u64,
+    pub last_swi_num: u32,
+    pub last_swi_pc: u32,
+    pub dispcnt: u16,
+    pub dispstat: u16,
+    pub vcount: u16,
+    pub ie: u16,
+    pub if_: u16,
+    pub ime: u16,
+    pub keyinput: u16,
+    /// (src, dst, count, control, internal_src, internal_dst, internal_count)
+    pub dma: [(u32, u32, u16, u16, u32, u32, u32); 4],
+    /// (reload, counter, control)
+    pub timers: [(u16, u16, u16); 4],
+    pub irq_requests: [u64; 14],
+    pub dma_runs: [u64; 4],
+    pub dma_units: [u64; 4],
+    pub timer_overflows: [u64; 4],
+    pub keyinput_reads: u64,
+}
+
+#[cfg(feature = "pc-hist")]
+impl Gba {
+    pub fn pc_hist_start(&mut self) { self.pc_hist = Some(Box::default()); }
+    /// Fecha o quadro na janela móvel de 120 quadros do pc-hist.
+    pub fn pc_hist_frame_end(&mut self) {
+        if let Some(h) = self.pc_hist.as_mut() { h.frame_end(); }
+    }
+    pub fn debug_snapshot(&self) -> DebugSnapshot {
+        self.debug_snapshot_inner(true)
+    }
+    /// Snapshot leve pra GUI a cada quadro: registradores, trace e
+    /// contadores, SEM ordenar histogramas (top/SWI vêm vazios).
+    /// Ordenar dezenas de milhares de PCs 3x/quadro era a
+    /// regressão de desempenho da GUI após o update do tester.
+    pub fn debug_snapshot_light(&self) -> DebugSnapshot {
+        self.debug_snapshot_inner(false)
+    }
+    fn debug_snapshot_inner(&self, hist: bool) -> DebugSnapshot {
+        let (top_pcs, swis, steps, halted_steps, recent_top_pcs, recent_swis,
+             recent_steps, recent_halted_steps, recent_frames) = match &self.pc_hist {
+            Some(h) if hist => (
+                h.top_pcs(16), h.swi_list(16), h.steps(), h.halted_steps(),
+                h.recent_top_pcs(16), h.recent_swi_list(16),
+                h.recent_steps(), h.recent_halted_steps(), h.recent_frames(),
+            ),
+            Some(h) => (
+                Vec::new(), Vec::new(), h.steps(), h.halted_steps(),
+                Vec::new(), Vec::new(),
+                h.recent_steps(), h.recent_halted_steps(), h.recent_frames(),
+            ),
+            None => (Vec::new(), Vec::new(), 0, 0, Vec::new(), Vec::new(), 0, 0, 0),
+        };
+        DebugSnapshot {
+            regs: self.cpu.regs, cpsr: self.cpu.cpsr, thumb: self.cpu.thumb(),
+            halted: self.bus.halted, trace: self.cpu.trace.iter().copied().collect(),
+            top_pcs, swis, steps, halted_steps,
+            recent_top_pcs, recent_swis, recent_steps, recent_halted_steps, recent_frames,
+            undef_count: self.cpu.undef_count, last_undef_pc: self.cpu.last_undef_pc,
+            last_undef_op: self.cpu.last_undef_op, swi_count: self.cpu.swi_count,
+            last_swi_num: self.cpu.last_swi_num, last_swi_pc: self.cpu.last_swi_pc,
+            dispcnt: self.bus.io16(0x000),
+            dispstat: self.bus.io16(0x004), vcount: self.bus.io16(0x006),
+            ie: self.bus.io16(0x200), if_: self.bus.io16(0x202), ime: self.bus.io16(0x208),
+            keyinput: self.bus.key_state,
+            dma: std::array::from_fn(|ch| {
+                let d = &self.bus.dma[ch];
+                (d.src, d.dst, d.count, d.control, d.internal_src, d.internal_dst, d.internal_count)
+            }),
+            timers: std::array::from_fn(|t| {
+                let t = &self.bus.timers[t];
+                (t.reload, t.counter, t.control)
+            }),
+            irq_requests: self.bus.debug_irq_requests,
+            dma_runs: self.bus.debug_dma_runs,
+            dma_units: self.bus.debug_dma_units,
+            timer_overflows: self.bus.debug_timer_overflows,
+            keyinput_reads: self.bus.debug_keyinput_reads,
+        }
+    }
+    /// Relatório do histograma sem consumir (a GUI gera no meio da sessão).
+    pub fn pc_hist_report_ref(&mut self, frames: usize) -> String {
+        let Some(hist) = self.pc_hist.take() else { return "histograma de PC não foi ligado".into(); };
+        let out = self.pc_hist_report_inner(frames, &hist);
+        self.pc_hist = Some(hist);
+        out
+    }
+    /// Relatório só dos últimos 120 quadros fechados.
+    pub fn pc_hist_recent_report_ref(&mut self) -> String {
+        let Some(hist) = self.pc_hist.take() else { return "histograma de PC não foi ligado".into(); };
+        let extra = self.pc_hist_extra();
+        let bus = &mut self.bus;
+        let mut peek = |pc: u32, thumb: bool| if thumb { bus.read16(pc) as u32 } else { bus.read32(pc) };
+        let out = hist.recent_report(&mut peek, &extra);
+        self.pc_hist = Some(hist);
+        out
+    }
+    pub fn pc_hist_report(&mut self, frames: usize) -> String {
+        let Some(hist) = self.pc_hist.take() else { return "histograma de PC não foi ligado".into(); };
+        self.pc_hist_report_inner(frames, &hist)
+    }
+    fn pc_hist_extra(&self) -> Vec<String> {
+        let r = &self.cpu.regs;
+        let mut extra = vec![format!("modo {:02X} thumb={} I={} F={} halted={}", self.cpu.mode(), self.cpu.thumb() as u8, self.cpu.flag(7) as u8, self.cpu.flag(6) as u8, self.bus.halted as u8)];
+        for i in (0..16).step_by(4) { extra.push(format!("R{:<2}={:08X} R{:<2}={:08X} R{:<2}={:08X} R{:<2}={:08X}", i,r[i],i+1,r[i+1],i+2,r[i+2],i+3,r[i+3])); }
+        extra.push(format!("DISPCNT={:04X} DISPSTAT={:04X} VCOUNT={:04X} IE={:04X} IF={:04X} IME={:04X}", self.bus.io16(0),self.bus.io16(4),self.bus.io16(6),self.bus.io16(0x200),self.bus.io16(0x202),self.bus.io16(0x208)));
+        extra.push(format!("SWIs total={} última=0x{:02X} de {:08X} | undef={} último_undef={:08X} op={:08X}", self.cpu.swi_count,self.cpu.last_swi_num,self.cpu.last_swi_pc,self.cpu.undef_count,self.cpu.last_undef_pc,self.cpu.last_undef_op));
+        extra
+    }
+    fn pc_hist_report_inner(&mut self, frames: usize, hist: &pc_hist::PcHist) -> String {
+        let extra = self.pc_hist_extra();
+        let bus=&mut self.bus;
+        let mut peek=|pc:u32,thumb:bool| if thumb {bus.read16(pc) as u32} else {bus.read32(pc)};
+        hist.report(frames,&mut peek,&extra)
+    }
+}
+
 impl System for Gba {
     fn profile(&mut self) -> Option<&mut crate::CoreProfile> { Some(&mut self.bus.profile) }
 
@@ -350,7 +496,19 @@ impl System for Gba {
             budget = budget.max(1);
             let mut step = 0u32;
             while step < budget {
+                #[cfg(feature = "pc-hist")]
+                let swi_antes = self.cpu.swi_count;
+                #[cfg(feature = "pc-hist")]
+                if let Some(h) = self.pc_hist.as_mut() {
+                    h.hit(self.cpu.regs[15], self.cpu.thumb(), self.bus.halted);
+                }
                 step += self.cpu.step_until(&mut self.bus, budget - step).max(1);
+                #[cfg(feature = "pc-hist")]
+                if self.cpu.swi_count != swi_antes {
+                    if let Some(h) = self.pc_hist.as_mut() {
+                        h.swi(self.cpu.last_swi_num, self.cpu.last_swi_pc);
+                    }
+                }
             }
             cycles += step;
             line_cycles += step;

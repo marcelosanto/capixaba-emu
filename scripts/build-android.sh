@@ -145,7 +145,11 @@ build_apk_manual() {
         zip -q unsigned.apk classes.dex && \
         zip -q -0 unsigned.apk "lib/$abi/libSDL2.so" "lib/$abi/libmain.so")
     "$bt/zipalign" -f 4 "$work/unsigned.apk" "$work/aligned.apk"
-    ks="$work/debug.keystore"
+    # Keystore debug PERSISTENTE (mesmo caminho do Gradle):
+    # gerar uma chave nova a cada build impedia atualizar o APK
+    # instalado (assinatura diferente = desinstalar antes).
+    ks=${CAPIXABA_DEBUG_KEYSTORE:-$HOME/.android/debug.keystore}
+    mkdir -p "$(dirname "$ks")"
     [ -f "$ks" ] || "$JAVA_HOME/bin/keytool" -genkeypair -keystore "$ks" \
         -storepass android -keypass android -alias androiddebugkey \
         -keyalg RSA -keysize 2048 -validity 10000 \

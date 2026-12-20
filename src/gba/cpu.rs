@@ -16,6 +16,31 @@ pub(super) const MODE_ABT: u32 = 0x17;
 pub(super) const MODE_UND: u32 = 0x1B;
 pub(super) const MODE_SYS: u32 = 0x1F;
 
+/// Anel fixo das últimas instruções (trace da ferramenta):
+/// push O(1) sem VecDeque por instrução executada.
+#[derive(Clone)]
+pub struct TraceRing {
+    buf: [(u32, u32, bool); 256],
+    head: usize,
+    len: usize,
+}
+impl Default for TraceRing {
+    fn default() -> Self { Self { buf: [(0, 0, false); 256], head: 0, len: 0 } }
+}
+impl TraceRing {
+    #[inline]
+    pub fn push(&mut self, item: (u32, u32, bool)) {
+        self.buf[self.head] = item;
+        self.head = (self.head + 1) & 255;
+        if self.len < 256 { self.len += 1; }
+    }
+    pub fn len(&self) -> usize { self.len }
+    pub fn iter(&self) -> impl Iterator<Item = &(u32, u32, bool)> {
+        let start = (self.head + 256 - self.len) & 255;
+        (0..self.len).map(move |i| &self.buf[(start + i) & 255])
+    }
+}
+
 pub struct Cpu {
     pub(super) regs: [u32; 16],
     pub(super) cpsr: u32,
@@ -23,8 +48,8 @@ pub struct Cpu {
     pub undef_count: u64,
     pub last_undef_pc: u32,
     pub last_undef_op: u32,
-    pub trace: VecDeque<(u32, u32)>,
-    pub undef_trace: Vec<(u32, u32)>,
+    pub trace: TraceRing,
+    pub undef_trace: Vec<(u32, u32, bool)>,
     pub undef_regs: [u32; 16],
     pub prev_pc: u32,
     pub prev_op: u32,
@@ -57,7 +82,7 @@ impl Cpu {
             undef_count: 0,
             last_undef_pc: 0,
             last_undef_op: 0,
-            trace: VecDeque::new(),
+            trace: TraceRing::default(),
             undef_trace: Vec::new(),
             undef_regs: [0; 16],
             prev_pc: 0,
@@ -276,10 +301,7 @@ impl Cpu {
         }
         self.prev_pc = pc_now;
         self.prev_op = op_now;
-        self.trace.push_back((pc_now, op_now));
-        if self.trace.len() > 256 {
-            self.trace.pop_front();
-        }
+        self.trace.push((pc_now, op_now, self.thumb()));
     }
 
     // shift com carry: retorna (valor, carry)
@@ -1572,6 +1594,12 @@ impl Cpu {
                 // SoundBias
                 let v = if self.regs[0] != 0 { 0x200 } else { 0x000 };
                 bus.set_io16(0x088, v);
+            }
+            0x1F => {
+                // MidiKey2Freq: WaveData.freq, nota MIDI e fração de semitom.
+                let base = bus.read32(self.regs[0].wrapping_add(4));
+                let pitch = self.regs[1] as f64 + self.regs[2] as f64 / 256.0;
+                self.regs[0] = (base as f64 * ((pitch - 180.0) / 12.0).exp2()) as u32;
             }
             0x27 => {
                 // CustomHalt

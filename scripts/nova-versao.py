@@ -8,6 +8,7 @@ import re
 root = Path(__file__).resolve().parent.parent
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("notas", nargs="+", help="novidade em português para o usuário")
+parser.add_argument("--patch", action="store_true", help="abre o próximo patch sem letra")
 args = parser.parse_args()
 if any(not n.strip() or "\n" in n for n in args.notas):
     parser.error("cada nota precisa ocupar uma linha não vazia")
@@ -21,14 +22,17 @@ major, minor, patch = map(int, match.groups()[:3])
 current = match[0].split('"')[-2]
 # Lotes de correção avançam a letra. Reservamos um dígito no Android.
 letter = match[4]
-if letter == "i":
+if not args.patch and letter == "i":
     parser.error("limite de letras do versionCode atingido, abra o próximo patch")
 suffix = chr(ord(letter) + 1) if letter else "a"
 version = f"{major}.{minor}.{patch}-{suffix}"
+if args.patch:
+    patch += 1
+    version = f"{major}.{minor}.{patch}"
 display = version.replace("-", "")
 gradle = root / "android/app/build.gradle"
 android = gradle.read_text(encoding="utf8")
-code = major * 100000 + minor * 1000 + patch * 10 + ord(suffix) - ord("a") + 1
+code = major * 100000 + minor * 1000 + patch * 10 + (0 if args.patch else ord(suffix) - ord("a") + 1)
 updated = re.sub(r'(?m)^( +versionCode )\d+$', lambda m: m[1] + str(code), android)
 old_name = current.replace("-", "")
 if updated == android or f'versionName "{old_name}"' not in android:

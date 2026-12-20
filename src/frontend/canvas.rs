@@ -28,6 +28,15 @@ impl Canvas {
         let v = if self.alpha_mode && color != 0 { color | 0xFF00_0000 } else { color };
         self.px.iter_mut().for_each(|p| *p = v);
     }
+    /// Limpa só um retângulo (redesenho parcial da camada touch).
+    pub(super) fn clear_rect(&mut self, x: i32, y: i32, w: i32, h: i32) {
+        for yy in y.max(0)..(y + h).min(self.h as i32) {
+            let row = yy as usize * self.w;
+            for xx in x.max(0)..(x + w).min(self.w as i32) {
+                self.px[row + xx as usize] = 0;
+            }
+        }
+    }
     pub(super) fn blend_rect(&mut self, x: i32, y: i32, w: i32, h: i32, color: u32, alpha: u32) {
         // alpha 0..=255 do color sobre o fundo
         let (r, g, b) = ((color >> 16) & 0xFF, (color >> 8) & 0xFF, color & 0xFF);

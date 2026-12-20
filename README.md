@@ -46,7 +46,7 @@ do emulador; no R36S quem escolhe o jogo é o EmulationStation.
 - **Cheats** com nomes legíveis no menu, a partir do banco incluído
   ou de arquivo manual por jogo.
 - **Vídeo**: escala inteira, preencher, original ou esticar;
-  suavização; filtro LCD e scanlines; correção de cor, saturação,
+  suavização; filtro LCD, scanlines e ghosting; xBR/hqx 2x opcional; correção de cor, saturação,
   brilho, contraste e gamma; paletas do GB.
 - **Áudio**: volume, mono/estéreo e latência ajustáveis.
 - **Velocidade**: câmera lenta, segurar R2 para acelerar e
@@ -54,7 +54,7 @@ do emulador; no R36S quem escolhe o jogo é o EmulationStation.
 - **Rewind**: segurar R3 volta no tempo.
 - **Modo hardcore**: bloqueia carregar savestate, cheats, rewind e
   câmera lenta.
-- **Android**: controles touch com temas, imagens próprias e
+- **Android**: paisagem e retrato (uma/duas mãos), controles touch com temas, imagens próprias e
   posições editáveis, além de suporte a gamepad.
 
 ## Instalação
@@ -100,6 +100,33 @@ portáveis entre plataformas.
 - No navegador de ROMs, A/Enter abre, B/Esc volta e X favorita.
 - Os ajustes podem ser salvos só para o jogo atual ou para todos,
   na aba Sistema.
+
+### Pacotes 7z com mais de uma ROM
+
+Ao abrir o pacote diretamente, o emulador usa a primeira ROM compatível.
+Para jogar outra versão com saves independentes, liste as entradas e extraia
+a escolhida com um nome próprio. Os números começam em 1.
+
+```sh
+./capixaba-emu roms-7z "pacote.7z"
+./capixaba-emu roms-7z "pacote.7z" 2 "versao-2.gba"
+./capixaba-emu play "versao-2.gba"
+```
+
+O destino deve ter a extensão da entrada. A extração recusa arquivos existentes.
+
+### Verificação de saves e ROM Tester
+
+`cargo test --release save_roundtrip` verifica SRAM, EEPROM e Flash de
+64 e 128 KiB com arquivos temporários. O teste simula reinício, gravação
+assíncrona, truncamento e perda do arquivo principal. A suíte completa
+também verifica alterações externas e estados antigos.
+
+Com o projeto `capixaba-rom-tester` na pasta vizinha, rode
+`sh scripts/build-rom-tester.sh`. O script trabalha em uma cópia,
+aplica os ajustes do diagnóstico e do áudio e testa o binário gerado em
+`target/rom-tester/release/capixaba-rom-tester`. O diretório original
+do testador fica intacto.
 
 ## Cheats
 

@@ -4,8 +4,13 @@ use super::*;
 impl App {
     /// Retângulo de destino do jogo (task 58); quem escala é a GPU.
     pub(super) fn dst_rect(&self) -> SdlRect {
+        let (lw, lh, _) = self.touch_layout_key;
+        self.dst_rect_in(lw, lh)
+    }
+
+    pub(super) fn dst_rect_in(&self, logical_w: i32, logical_h: i32) -> SdlRect {
         let (gw, gh) = (self.sys.width(), self.sys.height());
-        let (dw, dh) = match self.settings.scale {
+        let (mut dw, mut dh) = match self.settings.scale {
             ScaleMode::Inteira => {
                 let n = ((SCREEN_W / gw).min(SCREEN_H / gh)).max(1);
                 (gw * n, gh * n)
@@ -17,6 +22,26 @@ impl App {
             ScaleMode::Original => (gw, gh),
             ScaleMode::Esticar => (SCREEN_W, SCREEN_H),
         };
+        // Retrato dedicado (93): jogo no topo, proporção
+        // ajustável sobre a escala, teto na largura do canvas.
+        if logical_h > logical_w && logical_h >= 620 {
+            let pct = usize::from(self.settings.touch_profile(self.kind).portrait_game_pct);
+            dw = (dw * pct / 100).clamp(160, logical_w.max(160) as usize);
+            dh = dw * gh / gw;
+            // Nunca aperta os controles abaixo de ~300px.
+            let max_h = (logical_h - 310).max(200) as usize;
+            if dh > max_h {
+                dh = max_h;
+                dw = dh * gw / gh;
+            }
+            let y = (8 + self.settings.pos_y).clamp(0, (logical_h - dh as i32).max(0));
+            return SdlRect {
+                x: ((logical_w - dw as i32) / 2) as c_int,
+                y: y as c_int,
+                w: dw as c_int,
+                h: dh as c_int,
+            };
+        }
         let y = ((SCREEN_H as i32 - dh as i32) / 2 + self.settings.pos_y)
             .clamp(0, (SCREEN_H as i32 - dh as i32).max(0));
         SdlRect {
@@ -37,23 +62,41 @@ impl App {
         }
     }
 
-    /// Framebuffer nativo pronto pra textura. Sem paleta cinza nem
-    /// correção de cor, empresta o do core (custo zero); com ajuste,
-    /// converte num scratch reutilizado via LUT (tasks 61–62).
-    pub(super) fn native_fb(&mut self) -> &[u32] {
-        if !self.settings.palette_gray && self.lut.is_none() {
-            return self.sys.framebuffer();
+    /// Framebuffer pronto pra textura + dimensões. Sem nenhum
+    /// filtro, empresta o do core (custo zero). Com cor/ghosting
+    /// converte no scratch nativo reutilizado; xBR/hqx gera a
+    /// saída 2x em outro scratch reutilizado. Sem alocação por
+    /// quadro depois que os buffers atingem o tamanho.
+    pub(super) fn processed_fb(&mut self) -> (&[u32], usize, usize) {
+        let (gw, gh) = (self.sys.width(), self.sys.height());
+        let ghost = self.settings.ghosting;
+        let upscale = self.settings.upscale;
+        if ghost == 0 && upscale == UpscaleMode::Desligado
+            && !self.settings.palette_gray && self.lut.is_none()
+        {
+            self.ghost_prev.clear();
+            return (self.sys.framebuffer(), gw, gh);
         }
-        let fb = self.sys.framebuffer();
-        self.fb_scratch.clear();
-        match (&self.lut, self.settings.palette_gray) {
-            (Some(lut), true) => self
-                .fb_scratch
-                .extend(fb.iter().map(|&px| lut.map(Self::gray_pixel(px)))),
-            (Some(lut), false) => self.fb_scratch.extend(fb.iter().map(|&px| lut.map(px))),
-            (None, _) => self.fb_scratch.extend(fb.iter().map(|&px| Self::gray_pixel(px))),
+        {
+            let fb = self.sys.framebuffer();
+            self.fb_scratch.clear();
+            match (&self.lut, self.settings.palette_gray) {
+                (Some(lut), true) => self.fb_scratch.extend(fb.iter().map(|&px| lut.map(Self::gray_pixel(px)))),
+                (Some(lut), false) => self.fb_scratch.extend(fb.iter().map(|&px| lut.map(px))),
+                (None, true) => self.fb_scratch.extend(fb.iter().map(|&px| Self::gray_pixel(px))),
+                (None, false) => self.fb_scratch.extend_from_slice(fb),
+            }
         }
-        &self.fb_scratch
+        apply_ghosting(&mut self.fb_scratch, &mut self.ghost_prev, ghost);
+        if upscale == UpscaleMode::Desligado {
+            (&self.fb_scratch, gw, gh)
+        } else {
+            // Split borrow: fonte é fb_scratch, destino outro Vec.
+            let src = std::mem::take(&mut self.fb_scratch);
+            upscale2x(&src, gw, gh, upscale, &mut self.upscale_scratch);
+            self.fb_scratch = src;
+            (&self.upscale_scratch, gw * 2, gh * 2)
+        }
     }
 
     /// Canvas lógico maior que 640x480 (painéis de controle).
@@ -78,18 +121,18 @@ impl App {
             menu_open: self.menu_open,
             tab: self.tab,
             selected: self.selected,
-            settings: self.settings.clone(),
+            settings_sig: self.settings.signature(),
             scope: self.scope,
             cheat_index: self.cheat_index,
             cheat_list_open: self.cheat_list_open,
             cheat_scroll: self.cheat_scroll,
-            cheats_on: self.cheats.iter().map(|c| c.on).collect(),
+            cheats_sig: self.cheats.iter().fold(0u64, |h, c| h.wrapping_mul(31) ^ u64::from(c.on)),
             confirm_restore: self.confirm_restore,
             hardcore: self.hardcore,
             confirm_hardcore: self.confirm_hardcore,
             hide_switch_game: self.hide_switch_game,
             pad_connected: self.pad_connected,
-            pad_name: self.pad_name.clone(),
+            pad_name_sig: self.pad_name.bytes().fold(0u64, |h, b| h.wrapping_mul(31) ^ u64::from(b)),
             pad_capture: self.pad_capture.map(|(a, _)| a),
             pad_remap_target: self.pad_remap_target,
             touch_allowed: self.touch_allowed,
@@ -99,7 +142,7 @@ impl App {
             rewinding: self.rewind_held(),
             boost: self.boost_active().then(|| self.effective_speed()),
             fps_bits: self.fps_value.to_bits(),
-            message: self.message.clone(),
+            message_sig: self.message.bytes().fold(0u64, |h, b| h.wrapping_mul(31) ^ u64::from(b)),
             message_visible: self.message_frames > 0,
         };
         if self.overlay_key.as_ref() == Some(&key) {
@@ -255,6 +298,12 @@ impl App {
     /// usuário por botão (fallback por botão), pressionado
     /// acende. Roda só no redesenho da camada cacheada.
     pub(super) fn draw_touch(&self, canvas: &mut Canvas) {
+        self.draw_touch_region(canvas, None);
+    }
+
+    /// Desenha só a região suja (None = tudo): botão que acende
+    /// não redesenha a camada inteira (performance, task 93).
+    pub(super) fn draw_touch_region(&self, canvas: &mut Canvas, region: Option<touch::Rect>) {
         // Screenshot (canvas 640x480) usa o layout clássico do
         // perfil; a camada ao vivo usa as zonas do canvas dinâmico.
         let classic;
@@ -270,7 +319,50 @@ impl App {
         };
         let profile = self.settings.touch_profile(self.kind);
         let base_alpha = (profile.opacity as u32 * 255 / 100).max(30);
+        // Área livre do retrato (93): moldura/capa na camada
+        // cacheada — só redesenha com o layout, custo zero/quadro.
+        if canvas.w == self.touch_layout_key.0 as usize
+            && canvas.h == self.touch_layout_key.1 as usize
+            && self.touch_layout_key.1 >= 620
+            && profile.portrait_art != PortraitArt::Desligada
+        {
+            let dst = self.dst_rect();
+            let layout = touch::portrait_layout(
+                canvas.w as i32, canvas.h as i32, profile, dst.y + dst.h,
+            );
+            if let Some(art) = layout.art {
+                if region.is_none_or(|r| r.intersects(art)) {
+                    canvas.rounded(art.x, art.y, art.w, art.h, 14,
+                        Some((0x14202A, 235)), Some(0x2EC4B6));
+                    if profile.portrait_art == PortraitArt::Capa {
+                        if let Some(img) = &self.portrait_cover {
+                            let scale = ((art.w - 16) as f32 / img.w as f32)
+                                .min((art.h - 16) as f32 / img.h as f32);
+                            let w = ((img.w as f32 * scale) as i32).max(1);
+                            let h = ((img.h as f32 * scale) as i32).max(1);
+                            canvas.draw_image(img, art.x + (art.w - w) / 2,
+                                art.y + (art.h - h) / 2, w, h, 255);
+                        } else {
+                            canvas.text_centered_h(art.y + art.h / 2 - 10, 18,
+                                0x9AD1C8, &self.game_title);
+                        }
+                    } else {
+                        canvas.text_centered_h(art.y + art.h / 2 - 16, 22,
+                            0xFFFFFF, &self.game_title);
+                        canvas.text_centered_h(art.y + art.h / 2 + 14, 15,
+                            0x7FA8A0, "CAPIXABA EMU");
+                    }
+                }
+            }
+        }
         for z in zones {
+            if let Some(r) = region {
+                let zr = touch::Rect { x: z.x, y: z.y, w: z.w, h: z.h }
+                    .expanded_clamped(6, canvas.w as i32, canvas.h as i32);
+                if !r.intersects(zr) {
+                    continue;
+                }
+            }
             let pressed = self.touch_fingers.iter().any(|(_, b)| *b == z.button)
                 || (self.touch_edit && self.touch_edit_drag.is_some()
                     && self.touch_edit_selected == z.button);
@@ -420,7 +512,7 @@ impl App {
                 && self.menu_logical_row(TAB_CONTROLES, self.selected[TAB_CONTROLES]) == 12 {
                 "Skin por sistema; PNGs na pasta skins (ver LEIA-ME)"
             } else if self.tab == TAB_CONTROLES
-                && self.menu_logical_row(TAB_CONTROLES, self.selected[TAB_CONTROLES]) == 15 {
+                && self.menu_logical_row(TAB_CONTROLES, self.selected[TAB_CONTROLES]) == 18 {
                 "A abre: arraste os botões; MENU/B sai e grava"
             } else if self.tab == TAB_JOGO && jogo_row == 8 {
                 if self.hardcore {

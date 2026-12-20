@@ -1546,3 +1546,20 @@ fn huffman_invalid_child_discards_partial_output() {
     let data = run_huffman(0x428, &[1, 0x80, 7, 0], &[0x4000_0000]);
     assert_eq!(data, [0xcc; 24]);
 }
+
+#[test]
+fn midi_key_to_freq_reads_wave_frequency_and_applies_fine_pitch() {
+    let mut g = Gba::new(rom_with(&[0, 1 << 20]));
+    for (key, fine, expected) in [
+        (180, 0, 1 << 20),
+        (168, 0, 1 << 19),
+        (60, 0, 1024),
+        (60, 128, 1054),
+        (72, 0, 2048),
+    ] {
+        g.cpu.regs[..3].copy_from_slice(&[0x0800_0000, key, fine]);
+        g.cpu.handle_swi(&mut g.bus, 0x1f, 0x0800_1000);
+        assert_eq!(g.cpu.regs[0], expected);
+        assert_eq!(&g.cpu.regs[1..3], &[key, fine]);
+    }
+}

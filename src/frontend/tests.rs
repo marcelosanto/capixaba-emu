@@ -117,7 +117,7 @@ fn cheats_are_opt_in_and_per_game() {
     assert_eq!(app.cheats[0].name, "teste");
     app.menu_open = true;
     app.tab = TAB_JOGO;
-    app.selected[TAB_JOGO] = 8; // Cheats
+    app.selected[TAB_JOGO] = 9; // Cheats
     // A abre a lista (0.19.3), não alterna direto.
     app.menu_confirm(&Canvas::new());
     assert!(app.cheat_list_open);
@@ -130,7 +130,7 @@ fn cheats_are_opt_in_and_per_game() {
     assert!(app.cheat_list_open);
     app.handle_action(Action::Back, &Canvas::new());
     assert!(!app.cheat_list_open && app.menu_open);
-    assert_eq!(app.menu_row(TAB_JOGO, 8).1, "1/2 ligados");
+    assert_eq!(app.menu_row(TAB_JOGO, 9).1, "1/2 ligados");
     // Task 70: ligado persiste por jogo e houve backup pré-cheat.
     assert!(f.app(Kind::Gba).cheats[1].on);
     assert!(f.0.with_extension("sav.antes-cheat").exists());
@@ -364,6 +364,85 @@ fn frameskip_preserva_estado_e_audio() {
         }
         assert_eq!(a.sys.save_state(), b.sys.save_state(), "{kind:?}");
         assert_eq!(a.sys.take_audio(), b.sys.take_audio(), "{kind:?}");
+    }
+}
+
+#[test]
+fn frameskip_velocidade_renderiza_so_o_ultimo_passo() {
+    // Ligado (padrão): 2× renderiza 1 a cada 2 e 4× 1 a cada 4,
+    // sempre o último passo — mesmo se o frameskip manual
+    // pularia esse último.
+    assert!(Settings::default().speed_frameskip);
+    for steps in [2, 4] {
+        for manual_skip_last in [false, true] {
+            let skips: Vec<bool> = (0..steps)
+                .map(|i| skip_render_for_step(i, steps, true, manual_skip_last))
+                .collect();
+            assert_eq!(skips.iter().filter(|&&s| !s).count(), 1, "{steps}×");
+            assert_eq!(skips.iter().filter(|&&s| s).count(), (steps - 1) as usize);
+            assert!(!skips[(steps - 1) as usize], "último apresentado {steps}×");
+        }
+        // Desligado: intermediários desenham; manual decide o último.
+        let skips: Vec<bool> = (0..steps)
+            .map(|i| skip_render_for_step(i, steps, false, false))
+            .collect();
+        assert!(skips.iter().all(|&s| !s), "desligado renderiza tudo {steps}×");
+        let skips: Vec<bool> = (0..steps)
+            .map(|i| skip_render_for_step(i, steps, false, true))
+            .collect();
+        assert!(skips[..(steps - 1) as usize].iter().all(|&s| !s));
+        assert!(skips[(steps - 1) as usize]);
+    }
+    // 1×/0,5× não mudam: manual continua mandando no passo único.
+    assert!(!skip_render_for_step(0, 1, true, false));
+    assert!(skip_render_for_step(0, 1, true, true));
+
+    // Menu Jogo › Frameskip 2x/4x alterna e persiste; config
+    // antigo sem a chave nasce ligado.
+    let f = Fixture::new();
+    let mut app = f.app(Kind::Gba);
+    app.hide_switch_game = false;
+    app.menu_open = true;
+    app.tab = TAB_JOGO;
+    app.selected[TAB_JOGO] = 8;
+    assert_eq!(app.menu_row(TAB_JOGO, 8), ("Frameskip 2x/4x".into(), "Ligado".into()));
+    app.menu_adjust(1);
+    assert!(!app.settings.speed_frameskip);
+    assert_eq!(app.menu_row(TAB_JOGO, 8).1, "Desligado");
+    assert!(!f.app(Kind::Gba).settings.speed_frameskip);
+    let mut s = Settings::default();
+    s.apply_text("frameskip_velocidade=nao\n");
+    assert!(!s.speed_frameskip);
+    let mut back = Settings::default();
+    back.apply_text(&s.to_text());
+    assert_eq!(back, s);
+}
+
+#[test]
+fn frameskip_velocidade_preserva_estado_audio_e_quadro_final() {
+    // Pular os intermediários não muda estado/áudio e o
+    // framebuffer final é o do último passo, igual a renderizar
+    // todos.
+    for kind in [Kind::Gb, Kind::Gba] {
+        for steps in [2, 4] {
+            let f = Fixture::new();
+            let mut a = f.app(kind);
+            let mut b = f.app(kind);
+            let (mut audio_a, mut audio_b) = (Vec::new(), Vec::new());
+            for _ in 0..30 {
+                for step_i in 0..steps {
+                    a.sys.run_frame();
+                    audio_a.extend(a.sys.take_audio());
+                    b.sys.run_frame_skip_render(skip_render_for_step(
+                        step_i, steps, true, true,
+                    ));
+                    audio_b.extend(b.sys.take_audio());
+                }
+            }
+            assert_eq!(a.sys.save_state(), b.sys.save_state(), "{kind:?} {steps}×");
+            assert_eq!(audio_a, audio_b, "{kind:?} {steps}×");
+            assert_eq!(a.sys.framebuffer(), b.sys.framebuffer(), "{kind:?} {steps}×");
+        }
     }
 }
 
@@ -947,8 +1026,8 @@ fn hardcore_bloqueia_load_cheat_rewind_e_camera_lenta() {
         assert!(app.settings.speed >= 1);
     }
     // Menu mostra as travas.
-    assert_eq!(app.menu_row(TAB_JOGO, 11).1, "Ligado");
-    assert!(app.menu_row(TAB_JOGO, 8).1.contains("Bloqueado"));
+    assert_eq!(app.menu_row(TAB_JOGO, 12).1, "Ligado");
+    assert!(app.menu_row(TAB_JOGO, 9).1.contains("Bloqueado"));
     assert!(app.menu_row(TAB_CONTROLES, 10).1.contains("Bloqueado"));
 }
 
@@ -963,13 +1042,13 @@ fn hardcore_so_muda_com_reset_confirmado_e_persiste_por_jogo() {
     app.menu_open = true;
     // Primeira confirmação só pede; segunda entra e reinicia.
     app.tab = TAB_JOGO;
-    app.selected[TAB_JOGO] = 11; // Modo hardcore
+    app.selected[TAB_JOGO] = 12; // Modo hardcore
     app.menu_confirm(&Canvas::new());
     assert!(!app.hardcore && app.confirm_hardcore);
     // Navegar cancela a confirmação pendente.
     app.handle_action(Action::Down, &Canvas::new());
     assert!(!app.confirm_hardcore && !app.hardcore);
-    app.selected[TAB_JOGO] = 11;
+    app.selected[TAB_JOGO] = 12;
     app.menu_confirm(&Canvas::new());
     app.menu_confirm(&Canvas::new());
     assert!(app.hardcore && app.settings.hardcore);
@@ -989,7 +1068,7 @@ fn hardcore_so_muda_com_reset_confirmado_e_persiste_por_jogo() {
     // Sair também exige confirmação + reset.
     app.menu_open = true;
     app.tab = TAB_JOGO;
-    app.selected[TAB_JOGO] = 11;
+    app.selected[TAB_JOGO] = 12;
     app.menu_confirm(&Canvas::new());
     assert!(app.hardcore);
     app.menu_confirm(&Canvas::new());
@@ -1502,7 +1581,7 @@ fn skin_editar_arrastar_grava_e_menu_tema() {
     assert_eq!(app.settings.touch_profile(Kind::Gba).theme, TouchTheme::Classico);
     assert_eq!(app.menu_row(TAB_CONTROLES, 12).1, "Clássico");
     // Editar posições: arrasta o A 40px pra esquerda, solta grava.
-    app.selected[TAB_CONTROLES] = 15;
+    app.selected[TAB_CONTROLES] = 18;
     app.menu_confirm(&Canvas::new());
     assert!(app.touch_edit && !app.menu_open);
     let a = *app.touch_zones.iter().find(|z| z.button == TouchButton::A).unwrap();
@@ -1541,11 +1620,11 @@ fn skin_camada_cacheada_sem_redesenho_por_quadro() {
     app.touch_visible = true;
     app.set_touch_layout(1067, 480);
     let mut canvas = Canvas::sized(1067, 480);
-    assert!(app.draw_touch_layer(&mut canvas));
-    assert!(!app.draw_touch_layer(&mut canvas)); // cache: custo zero
+    assert!(app.draw_touch_layer(&mut canvas).is_some());
+    assert!(app.draw_touch_layer(&mut canvas).is_none()); // cache: custo zero
     app.settings.touch_profile_mut(Kind::Gba).theme = TouchTheme::Escuro;
     app.set_touch_layout(1067, 480);
-    assert!(app.draw_touch_layer(&mut canvas));
+    assert!(app.draw_touch_layer(&mut canvas).is_some());
 }
 
 /// Screenshot manual do layout touch (paisagem/retrato) pra
@@ -1609,19 +1688,19 @@ fn trocar_de_jogo_some_no_r36s_e_fica_nas_outras_plataformas() {
     assert!(!hide_switch_game(None, None, "linux", "aarch64"));
     assert!(!hide_switch_game(Some(""), Some("wayland"), "linux", "aarch64"));
 
-    // Menu: no R36S a aba Jogo tem 12 linhas, sem "Trocar de
+    // Menu: no R36S a aba Jogo tem 13 linhas, sem "Trocar de
     // jogo", e as linhas abaixo sobem sem quebrar ação/ajuste.
     let f = Fixture::new();
     let mut app = f.app(Kind::Gba);
     app.hide_switch_game = true;
-    assert_eq!(app.menu_rows(TAB_JOGO), 12);
+    assert_eq!(app.menu_rows(TAB_JOGO), 13);
     let labels: Vec<String> = (0..app.menu_rows(TAB_JOGO))
         .map(|r| app.menu_row(TAB_JOGO, r).0)
         .collect();
     assert!(!labels.iter().any(|l| l == "Trocar de jogo"), "{labels:?}");
     assert_eq!(labels[1], "Salvar estado");
-    assert_eq!(labels[7], "Cheats");
-    assert_eq!(labels[11], "Restaurar backup");
+    assert_eq!(labels[8], "Cheats");
+    assert_eq!(labels[12], "Restaurar backup");
     // Confirmar na linha visível 1 salva estado (não abre navegador).
     app.menu_open = true;
     app.tab = TAB_JOGO;
@@ -1634,18 +1713,18 @@ fn trocar_de_jogo_some_no_r36s_e_fica_nas_outras_plataformas() {
     app.selected[TAB_JOGO] = 3;
     app.menu_adjust(1);
     assert_eq!(app.settings.slot, slot % 4 + 1);
-    // Navegação dá a volta em 12 linhas, sem cair na oculta.
-    app.selected[TAB_JOGO] = 11;
+    // Navegação dá a volta em 13 linhas, sem cair na oculta.
+    app.selected[TAB_JOGO] = 12;
     app.handle_action(Action::Down, &Canvas::new());
     assert_eq!(app.selected[TAB_JOGO], 0);
     app.handle_action(Action::Up, &Canvas::new());
-    assert_eq!(app.selected[TAB_JOGO], 11);
+    assert_eq!(app.selected[TAB_JOGO], 12);
 
-    // Fora do R36S continua tudo como era: 13 linhas com a opção.
+    // Fora do R36S são 14 linhas, com a opção.
     app.hide_switch_game = false;
-    assert_eq!(app.menu_rows(TAB_JOGO), 13);
+    assert_eq!(app.menu_rows(TAB_JOGO), 14);
     assert_eq!(app.menu_row(TAB_JOGO, 1).0, "Trocar de jogo");
-    assert_eq!(app.menu_row(TAB_JOGO, 8).0, "Cheats");
+    assert_eq!(app.menu_row(TAB_JOGO, 9).0, "Cheats");
 }
 
 #[test]
@@ -1784,7 +1863,7 @@ fn touch_so_no_android_ou_com_flag_e_menu_sem_linhas_touch() {
     let rom = vec![0u8; 0x8000];
     let app = App::new(rom.into(), Kind::Gba, f.0.clone(), &opts).unwrap();
     assert!(app.touch_allowed && app.touch_visible);
-    assert_eq!(app.menu_rows(TAB_CONTROLES), 18);
+    assert_eq!(app.menu_rows(TAB_CONTROLES), 21);
     assert_eq!(app.menu_row(TAB_CONTROLES, 12).0, "Skin touch");
 }
 
@@ -1980,4 +2059,186 @@ fn escopo_global_vira_padrao_e_filtros_salvam_no_reinicio() {
     let app4 = f.app(Kind::Gba);
     assert_eq!(app4.scope, Scope::PorJogo);
     assert_eq!(app4.settings.lcd_grid, 10); // gravado no por-jogo
+}
+
+
+#[test]
+fn retrato_uma_mao_espelha_e_area_livre_so_com_folga() {
+    use touch::{PortraitArt, PortraitHand};
+    let mut profile = touch::TouchProfile {
+        portrait_hand: PortraitHand::Direita,
+        ..Default::default()
+    };
+    let right = touch::portrait_layout(640, 1080, &profile, 435);
+    profile.portrait_hand = PortraitHand::Esquerda;
+    let left = touch::portrait_layout(640, 1080, &profile, 435);
+    for (r, l) in right.zones.iter().zip(&left.zones) {
+        assert_eq!(r.button, l.button);
+        if r.button != TouchButton::Menu {
+            assert_eq!(l.x, 640 - r.x - r.w, "{:?} não espelhou", r.button);
+            // Cluster inteiro num lado só.
+            assert!(r.x >= 320 && l.x + l.w <= 320, "{:?}", r.button);
+        }
+        assert!(r.y >= 435 || r.button == TouchButton::Menu);
+        assert_eq!(touch::hit_zones(&right.zones, r.x + r.w / 2, r.y + r.h / 2), Some(r.button));
+    }
+    // Arte desligada: sem área livre, controles logo abaixo.
+    assert!(right.art.is_none());
+    // Tela alta + capa: área livre entre jogo e controles.
+    profile.portrait_hand = PortraitHand::Duas;
+    profile.portrait_art = PortraitArt::Capa;
+    let tall = touch::portrait_layout(640, 1080, &profile, 435);
+    let art = tall.art.expect("área livre em tela alta");
+    assert!(art.y >= 435 && art.bottom() <= tall.controls_top);
+    assert!(tall.zones.iter().filter(|z| z.button != TouchButton::Menu)
+        .all(|z| z.y >= tall.controls_top));
+    // Tela curta: arte não aperta os controles.
+    let short = touch::portrait_layout(640, 700, &profile, 435);
+    assert!(short.art.is_none());
+}
+
+#[test]
+fn retrato_e_filtros_persistem_na_config() {
+    let mut s = Settings::default();
+    s.apply_text(
+        "ghosting_lcd=40\nfiltro_escala=xbr\n\
+         touch_retrato_mao_gba=esquerda\ntouch_retrato_jogo_gba=120\n\
+         touch_retrato_arte_gba=capa\n",
+    );
+    assert_eq!(s.ghosting, 40);
+    assert_eq!(s.upscale, UpscaleMode::Xbr2);
+    let p = s.touch_profile(Kind::Gba);
+    assert_eq!(p.portrait_hand, touch::PortraitHand::Esquerda);
+    assert_eq!(p.portrait_game_pct, 120);
+    assert_eq!(p.portrait_art, touch::PortraitArt::Capa);
+    let mut again = Settings::default();
+    again.apply_text(&s.to_text());
+    assert_eq!(again.ghosting, 40);
+    assert_eq!(again.upscale, UpscaleMode::Xbr2);
+    assert_eq!(again.touch_profiles, s.touch_profiles);
+    // Fora da faixa limita, não quebra.
+    let mut clamped = Settings::default();
+    clamped.apply_text("ghosting_lcd=999\ntouch_retrato_jogo_gb=999\n");
+    assert_eq!(clamped.ghosting, 80);
+    assert_eq!(clamped.touch_profile(Kind::Gb).portrait_game_pct, 140);
+}
+
+#[test]
+fn ghosting_mistura_anterior_sem_alocar_de_novo() {
+    let mut prev = Vec::new();
+    let mut cur = vec![0x000000, 0xFFFFFF];
+    apply_ghosting(&mut cur, &mut prev, 50);
+    assert_eq!(cur, vec![0x000000, 0xFFFFFF]); // semeia
+    let cap = prev.capacity();
+    let mut cur = vec![0xFFFFFF, 0x000000];
+    apply_ghosting(&mut cur, &mut prev, 50);
+    assert_eq!(cur, vec![0x7F7F7F, 0x7F7F7F]);
+    assert_eq!(prev.capacity(), cap);
+    // Desligado limpa o anterior.
+    apply_ghosting(&mut cur, &mut prev, 0);
+    assert!(prev.is_empty());
+}
+
+#[test]
+fn xbr_e_hqx_2x_solido_intacto_e_borda_interpola() {
+    for mode in [UpscaleMode::Xbr2, UpscaleMode::Hqx2] {
+        let solid = vec![0x336699; 16];
+        let mut out = Vec::new();
+        upscale2x(&solid, 4, 4, mode, &mut out);
+        assert_eq!(out.len(), 64);
+        assert!(out.iter().all(|&p| p == 0x336699), "{mode:?}");
+        let cap = out.capacity();
+        // Diagonal preto/branco: surgem tons intermediários.
+        let mut diag = vec![0x000000; 16];
+        for y in 0..4 {
+            for x in 0..4 {
+                if x > y { diag[y * 4 + x] = 0xFFFFFF; }
+            }
+        }
+        upscale2x(&diag, 4, 4, mode, &mut out);
+        assert_eq!(out.capacity(), cap, "sem alocação nova");
+        assert!(out.iter().any(|&p| p != 0 && p != 0xFFFFFF), "{mode:?} sem interpolação");
+    }
+}
+
+#[test]
+fn retrato_jogo_no_topo_proporcao_e_rotacao_sem_reiniciar() {
+    let f = Fixture::new();
+    let opts = PlayOptions { touch: true, ..f.opts() };
+    let rom = vec![0u8; 0x8000];
+    let mut app = App::new(rom.into(), Kind::Gba, f.0.clone(), &opts).unwrap();
+    app.set_touch_layout(640, 1080);
+    let dst = app.dst_rect();
+    assert!(dst.y <= 20 && dst.w >= 480, "jogo no topo: {dst:?}");
+    assert!(app.touch_zones.iter()
+        .filter(|z| z.button != TouchButton::Menu)
+        .all(|z| z.y >= dst.y + dst.h));
+    // Proporção menor = jogo menor, controles sobem.
+    app.settings.touch_profile_mut(Kind::Gba).portrait_game_pct = 70;
+    app.set_touch_layout(640, 1080);
+    assert!(app.dst_rect().w < dst.w);
+    // Rotação: dedo solta, sessão/estado continuam.
+    app.touch_fingers.push((1, TouchButton::A));
+    app.refresh_touch();
+    assert!(app.touch.a);
+    let frames = app.frames;
+    app.set_touch_layout(1067, 480);
+    assert!(app.touch_fingers.is_empty() && !app.touch.a);
+    assert_eq!(app.frames, frames);
+    app.set_touch_layout(640, 1080);
+    assert!(!app.touch_zones.is_empty());
+}
+
+#[test]
+fn camada_touch_redesenha_so_regiao_do_botao() {
+    let f = Fixture::new();
+    let opts = PlayOptions { touch: true, ..f.opts() };
+    let rom = vec![0u8; 0x8000];
+    let mut app = App::new(rom.into(), Kind::Gba, f.0.clone(), &opts).unwrap();
+    app.set_touch_layout(640, 1080);
+    let mut canvas = Canvas::sized(640, 1080);
+    let full = app.draw_touch_layer(&mut canvas).expect("primeiro desenho");
+    assert_eq!((full.w, full.h), (640, 1080));
+    assert!(app.draw_touch_layer(&mut canvas).is_none());
+    app.touch_fingers.push((1, TouchButton::A));
+    let dirty = app.draw_touch_layer(&mut canvas).expect("botão acendeu");
+    assert!(dirty.w < 200 && dirty.h < 200, "região suja grande demais: {dirty:?}");
+}
+
+#[test]
+fn save_roundtrip_recovery_after_restart_for_all_chips() {
+    for tag in ["SRAM_V113", "EEPROM_V122", "FLASH512_V131", "FLASH1M_V103"] {
+        let f = Fixture::new();
+        let open = || {
+            let mut rom = vec![0; 0x8000];
+            rom[0x100..0x100 + tag.len()].copy_from_slice(tag.as_bytes());
+            App::new(rom.into(), Kind::Gba, f.0.clone(), &f.opts()).unwrap()
+        };
+        let path = f.0.with_extension("sav");
+        let mut first = open();
+        let n = first.sys.save_ram().len();
+        assert!(n > 0, "{tag}");
+        let original: Vec<u8> = (0..n).map(|i| i as u8).collect();
+        let newer: Vec<u8> = original.iter().map(|b| !b).collect();
+        first.sys.load_save_ram(&original);
+        assert!(first.save_battery());
+        drop(first);
+        let mut second = open();
+        assert!(second.sys.save_ram() == original, "{tag}");
+        second.sys.load_save_ram(&newer);
+        second.save_battery_periodic();
+        assert!(second.save_battery());
+        drop(second);
+        assert!(open().sys.save_ram() == newer, "{tag}");
+        let bak = path.with_extension("sav.bak");
+        assert!(fs::read(&bak).unwrap() == original, "{tag}");
+        fs::write(&path, &newer[..13]).unwrap();
+        assert!(open().sys.save_ram() == original, "{tag}");
+        assert_eq!(fs::read(path.with_extension("sav.invalid")).unwrap(), newer[..13]);
+        assert!(fs::read(&path).unwrap() == original);
+        assert!(fs::read(&bak).unwrap() == original);
+        fs::remove_file(&path).unwrap();
+        assert!(open().sys.save_ram() == original);
+        assert!(fs::read(path).unwrap() == original);
+    }
 }

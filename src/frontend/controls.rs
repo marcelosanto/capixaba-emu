@@ -247,25 +247,35 @@ impl App {
 
     /// Recalcula as zonas se o canvas lógico ou o perfil do
     /// sistema mudaram (rotação, tema, ajuste no menu/edição).
+    /// Rotação não reinicia sessão nem perde save/input físico:
+    /// só solta os dedos touch (zonas mudaram de lugar).
     pub(super) fn set_touch_layout(&mut self, logical_w: i32, logical_h: i32) {
         let profile = *self.settings.touch_profile(self.kind);
         let key = (logical_w, logical_h, profile.signature());
         if key != self.touch_layout_key {
+            let rotated = Orientation::of(logical_w, logical_h)
+                != Orientation::of(self.touch_layout_key.0, self.touch_layout_key.1);
             self.touch_layout_key = key;
-            self.touch_zones = touch::layout_profile(logical_w, logical_h, &profile);
+            let dst = self.dst_rect_in(logical_w, logical_h);
+            self.touch_zones = touch::layout_profile_game_bottom(
+                logical_w, logical_h, &profile, dst.y + dst.h,
+            );
+            if rotated && !self.touch_fingers.is_empty() {
+                self.touch_fingers.clear();
+                self.refresh_touch();
+            }
             self.touch_drawn_key = None;
         }
     }
 
-    /// Desenha a camada touch se algo mudou; devolve true se a
-    /// textura precisa ser reenviada.
-    pub(super) fn draw_touch_layer(&mut self, canvas: &mut Canvas) -> bool {
+    /// Desenha a camada touch se algo mudou; devolve a região
+    /// suja pra reenvio parcial da textura (None = cache limpo,
+    /// custo zero). Só o botão que acendeu/apagou redesenha.
+    pub(super) fn draw_touch_layer(&mut self, canvas: &mut Canvas) -> Option<touch::Rect> {
         let (lw, lh, _) = self.touch_layout_key;
         canvas.resize(lw as usize, lh as usize);
         let key = TouchDrawnKey {
-            pressed_mask: touch::mask(
-                &self.touch_fingers.iter().map(|(_, b)| *b).collect::<Vec<_>>(),
-            ),
+            pressed_mask: touch::mask_iter(self.touch_fingers.iter().map(|(_, b)| *b)),
             logical_w: lw,
             logical_h: lh,
             profile_signature: self.settings.touch_profile(self.kind).signature(),
@@ -274,16 +284,44 @@ impl App {
             editing: self.touch_edit,
             edit_selected: self.touch_edit_selected.index(),
         };
-        if self.touch_drawn_key == Some(key) {
-            return false;
+        let prev = self.touch_drawn_key;
+        if prev == Some(key) {
+            return None;
         }
         self.touch_drawn_key = Some(key);
         canvas.alpha_mode = true;
+        // Parcial: só a máscara de pressionados mudou.
+        if let Some(prev) = prev {
+            let only_pressed = prev.logical_w == key.logical_w
+                && prev.logical_h == key.logical_h
+                && prev.profile_signature == key.profile_signature
+                && prev.visible == key.visible
+                && prev.skin_generation == key.skin_generation
+                && prev.editing == key.editing
+                && prev.edit_selected == key.edit_selected;
+            if only_pressed && self.touch_visible {
+                let changed = prev.pressed_mask ^ key.pressed_mask;
+                let mut dirty: Option<touch::Rect> = None;
+                for z in &self.touch_zones {
+                    if changed & (1 << (z.button as u16)) != 0 {
+                        let r = touch::Rect { x: z.x, y: z.y, w: z.w, h: z.h }
+                            .expanded_clamped(8, lw, lh);
+                        dirty = Some(dirty.map_or(r, |d| d.union(r)));
+                    }
+                }
+                if let Some(r) = dirty {
+                    canvas.clear_rect(r.x, r.y, r.w, r.h);
+                    self.draw_touch_region(canvas, Some(r));
+                    return Some(r);
+                }
+                return None;
+            }
+        }
         canvas.fill(0);
         if self.touch_visible {
             self.draw_touch(canvas);
         }
-        true
+        Some(touch::Rect { x: 0, y: 0, w: lw, h: lh })
     }
 
     /// Evento touch em coordenada lógica. No menu, os botões

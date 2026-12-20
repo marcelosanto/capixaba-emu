@@ -53,10 +53,10 @@ pub(crate) fn init_android_cover_https() {
 }
 use session::{audio_ready_alvo, truncate_to_width};
 #[cfg(test)]
-use session::{audio_ready, auto_skip, frame_deadline};
-use touch::{Orientation, TouchButton, TouchTheme};
-use color::{filter_pixels, ColorLut};
-use config::{pad_button_label, PadAction, ScaleMode, Scope, Settings, Smoothing};
+use session::{audio_ready, auto_skip, frame_deadline, skip_render_for_step};
+use touch::{Orientation, PortraitArt, PortraitHand, TouchButton, TouchTheme};
+use color::{apply_ghosting, filter_pixels, upscale2x, ColorLut};
+use config::{pad_button_label, PadAction, ScaleMode, Scope, Settings, Smoothing, UpscaleMode};
 use cheats::CheatEntry;
 use browser::{Browser, Library, Mode as BrowserMode};
 use storage::{Battery, write_atomic};
@@ -188,18 +188,18 @@ struct OverlayKey {
     menu_open: bool,
     tab: usize,
     selected: [usize; 5],
-    settings: Settings,
+    settings_sig: u64,
     scope: Scope,
     cheat_index: usize,
     cheat_list_open: bool,
     cheat_scroll: usize,
-    cheats_on: Vec<bool>,
+    cheats_sig: u64,
     confirm_restore: bool,
     hardcore: bool,
     confirm_hardcore: bool,
     hide_switch_game: bool,
     pad_connected: bool,
-    pad_name: String,
+    pad_name_sig: u64,
     pad_capture: Option<PadAction>,
     pad_remap_target: usize,
     touch_allowed: bool,
@@ -209,7 +209,7 @@ struct OverlayKey {
     rewinding: bool,
     boost: Option<u32>,
     fps_bits: u64,
-    message: String,
+    message_sig: u64,
     message_visible: bool,
 }
 
@@ -220,7 +220,7 @@ pub const TAB_JOGO: usize = 3;
 pub const TAB_SISTEMA: usize = 4;
 const TABS: [&str; 5] = ["VÍDEO", "ÁUDIO", "CONTROLES", "JOGO", "SISTEMA"];
 /// Linhas por aba (ver menu_row).
-const TAB_ROWS: [usize; 5] = [11, 4, 18, 13, 5];
+const TAB_ROWS: [usize; 5] = [13, 4, 21, 14, 5];
 // Vídeo: Escala, Posição vertical, Suavização, Filtro LCD, Scanlines,
 // Correção de cor, Saturação, Brilho, Contraste, Gamma, Paleta GB
 // Áudio: Som, Volume, Canais, Latência alvo
@@ -230,7 +230,8 @@ const TAB_ROWS: [usize; 5] = [11, 4, 18, 13, 5];
 // Jogo: Continuar, Trocar de jogo (task 68; oculta no
 // R36S/Arch-R — quem lança é o EmulationStation), Salvar estado,
 // Carregar estado, Slot, Carregar estado ao iniciar, Velocidade,
-// Frameskip, Cheats, Tirar foto, Reiniciar jogo, Modo hardcore
+// Frameskip, Frameskip 2x/4x, Cheats, Tirar foto, Reiniciar
+// jogo, Modo hardcore
 // (task 84), Restaurar backup
 // Sistema: Salvar ajustes em, Mostrar FPS, Baixar capas,
 // Restaurar padrões, Sair
@@ -355,6 +356,13 @@ struct App {
     frames: u64,
     /// Framebuffer convertido (paleta cinza/LUT) em tamanho nativo.
     fb_scratch: Vec<u32>,
+    /// Ghosting LCD (63): quadro anterior, reutilizado.
+    ghost_prev: Vec<u32>,
+    /// Saída xBR/hqx 2x (78), reutilizada.
+    upscale_scratch: Vec<u32>,
+    /// Capa local/cache pra área livre do retrato (93),
+    /// decodificada uma vez na abertura — nunca por quadro.
+    portrait_cover: Option<skin::Image>,
     /// Assinatura do overlay desenhado por último (evita redesenhar/
     /// reenviar 640x480 quando nada mudou).
     overlay_key: Option<OverlayKey>,
@@ -443,6 +451,16 @@ impl App {
         for entry in &mut cheats {
             entry.on = enabled.iter().any(|n| n == &entry.name);
         }
+        let portrait_cover = {
+            let cache = global_cfg.parent().map(|d| d.join("capas"));
+            browser::cover_path(&rom_path)
+                .or_else(|| cache.as_deref().and_then(|c| covers::cached_path(c, &rom_path)))
+                .and_then(|p| browser::decode_cover(&p))
+                .map(|(w, h, px)| skin::Image {
+                    w, h,
+                    px: px.into_iter().map(|v| v | 0xFF00_0000).collect(),
+                })
+        };
         let mut app = Self {
             battery: Some(battery),
             save_rx: None,
@@ -512,6 +530,9 @@ impl App {
             open_browser: false,
             hide_switch_game: hide_switch_game_env(),
             fb_scratch: Vec::new(),
+            ghost_prev: Vec::new(),
+            upscale_scratch: Vec::new(),
+            portrait_cover,
             overlay_key: None,
             fps_value: 0.0,
             fps_count: 0,
@@ -520,7 +541,7 @@ impl App {
         };
         if opts.start_cheat_list {
             app.tab = TAB_JOGO;
-            app.selected[TAB_JOGO] = 8 - usize::from(app.hide_switch_game);
+            app.selected[TAB_JOGO] = 9 - usize::from(app.hide_switch_game);
             app.open_cheat_list();
         }
         // Continuar de onde parou: estado mais recente ao abrir
@@ -1053,6 +1074,7 @@ impl App {
     }
 
     fn restart_with(&mut self, battery: &[u8]) {
+        self.ghost_prev.clear();
         self.resync = true;
         self.sys = make_system_arc(self.rom.clone(), self.kind);
         self.sys.load_save_ram(battery);
@@ -1072,12 +1094,12 @@ impl App {
     }
 
     /// Linhas visíveis da aba: Jogo perde "Trocar de jogo" no
-    /// R36S; Controles perde as 5 linhas touch fora do
-    /// Android/--touch (skin/opacidade/tamanho/editar/restaurar).
+    /// R36S; Controles perde as 8 linhas touch/retrato fora do
+    /// Android/--touch.
     fn menu_rows(&self, tab: usize) -> usize {
         TAB_ROWS[tab]
             - usize::from(tab == TAB_JOGO && self.hide_switch_game)
-            - if tab == TAB_CONTROLES && !self.touch_allowed { 5 } else { 0 }
+            - if tab == TAB_CONTROLES && !self.touch_allowed { 8 } else { 0 }
     }
 
     /// Linha visível -> linha lógica (índices de menu_row/adjust/
@@ -1087,7 +1109,7 @@ impl App {
         if tab == TAB_JOGO && self.hide_switch_game && visible >= 1 {
             visible + 1
         } else if tab == TAB_CONTROLES && !self.touch_allowed && visible >= 12 {
-            visible + 5
+            visible + 8
         } else {
             visible
         }
@@ -1126,8 +1148,10 @@ impl App {
             (TAB_VIDEO, 7) => ("Brilho".into(), format!("{}%", s.brightness)),
             (TAB_VIDEO, 8) => ("Contraste".into(), format!("{}%", s.contrast)),
             (TAB_VIDEO, 9) => ("Gamma".into(), format!("{}.{}", s.gamma_x10 / 10, s.gamma_x10 % 10)),
-            (TAB_VIDEO, _) => ("Paleta GB".into(),
+            (TAB_VIDEO, 10) => ("Paleta GB".into(),
                 if s.palette_gray { "Cinza".into() } else { "Verde".into() }),
+            (TAB_VIDEO, 11) => ("Ghosting LCD".into(), pct(s.ghosting)),
+            (TAB_VIDEO, _) => ("Filtro de escala".into(), s.upscale.label().into()),
             (TAB_AUDIO, 0) => ("Som".into(),
                 if s.sound_on { "Ligado".into() } else { "Desligado".into() }),
             (TAB_AUDIO, 1) => ("Volume".into(), format!("{}%", s.volume)),
@@ -1182,8 +1206,14 @@ impl App {
                 format!("{}%", s.touch_profile(self.kind).opacity)),
             (TAB_CONTROLES, 14) => ("Botões touch: tamanho".into(),
                 format!("{}%", s.touch_profile(self.kind).size)),
-            (TAB_CONTROLES, 15) => ("Editar posições touch".into(), String::new()),
-            (TAB_CONTROLES, 16) => ("Restaurar layout touch".into(), String::new()),
+            (TAB_CONTROLES, 15) => ("Retrato: mão".into(),
+                s.touch_profile(self.kind).portrait_hand.label().into()),
+            (TAB_CONTROLES, 16) => ("Retrato: tamanho do jogo".into(),
+                format!("{}%", s.touch_profile(self.kind).portrait_game_pct)),
+            (TAB_CONTROLES, 17) => ("Retrato: área livre".into(),
+                s.touch_profile(self.kind).portrait_art.label().into()),
+            (TAB_CONTROLES, 18) => ("Editar posições touch".into(), String::new()),
+            (TAB_CONTROLES, 19) => ("Restaurar layout touch".into(), String::new()),
             (TAB_CONTROLES, _) => ("Select+R2 fixa velocidade".into(), String::new()),
             (TAB_JOGO, 0) => ("Continuar".into(), String::new()),
             (TAB_JOGO, 1) => ("Trocar de jogo".into(), String::new()),
@@ -1202,7 +1232,10 @@ impl App {
                 n => format!("{n}×"),
             }),
             (TAB_JOGO, 7) => ("Frameskip".into(), s.frameskip.label().into()),
-            (TAB_JOGO, 8) => ("Cheats".into(), if self.hardcore {
+            (TAB_JOGO, 8) => ("Frameskip 2x/4x".into(),
+                if s.speed_frameskip { "Ligado".into() }
+                else { "Desligado".into() }),
+            (TAB_JOGO, 9) => ("Cheats".into(), if self.hardcore {
                 "Bloqueado (hardcore)".into()
             } else if self.cheats.is_empty() {
                 "Sem códigos".into()
@@ -1213,9 +1246,9 @@ impl App {
                     self.cheats.len()
                 )
             }),
-            (TAB_JOGO, 9) => ("Tirar foto".into(), String::new()),
-            (TAB_JOGO, 10) => ("Reiniciar jogo".into(), String::new()),
-            (TAB_JOGO, 11) => ("Modo hardcore".into(),
+            (TAB_JOGO, 10) => ("Tirar foto".into(), String::new()),
+            (TAB_JOGO, 11) => ("Reiniciar jogo".into(), String::new()),
+            (TAB_JOGO, 12) => ("Modo hardcore".into(),
                 if self.hardcore { "Ligado".into() } else { "Desligado".into() }),
             (TAB_JOGO, _) => ("Restaurar backup".into(), String::new()),
             (TAB_SISTEMA, 0) => ("Salvar ajustes em".into(), match self.scope {
@@ -1321,7 +1354,9 @@ impl App {
             (TAB_VIDEO, 7) => step_pct(&mut s.brightness, dir, 50, 150, 5),
             (TAB_VIDEO, 8) => step_pct(&mut s.contrast, dir, 50, 150, 5),
             (TAB_VIDEO, 9) => step_pct(&mut s.gamma_x10, dir, 6, 16, 1),
-            (TAB_VIDEO, _) => s.palette_gray = !s.palette_gray,
+            (TAB_VIDEO, 10) => s.palette_gray = !s.palette_gray,
+            (TAB_VIDEO, 11) => step_pct(&mut s.ghosting, dir, 0, 80, 10),
+            (TAB_VIDEO, _) => s.upscale = s.upscale.cycle(dir),
             (TAB_AUDIO, 0) => s.sound_on = !s.sound_on,
             (TAB_AUDIO, 1) => step_pct(&mut s.volume, dir, 0, 100, 5),
             (TAB_AUDIO, 2) => s.mono = !s.mono,
@@ -1380,9 +1415,21 @@ impl App {
             (TAB_CONTROLES, 14) => {
                 step_pct(&mut s.touch_profile_mut(kind).size, dir, 80, 130, 10)
             }
+            (TAB_CONTROLES, 15) => {
+                let profile = s.touch_profile_mut(kind);
+                profile.portrait_hand = profile.portrait_hand.cycle(dir);
+            }
+            (TAB_CONTROLES, 16) => {
+                step_pct(&mut s.touch_profile_mut(kind).portrait_game_pct, dir, 70, 140, 10)
+            }
+            (TAB_CONTROLES, 17) => {
+                let profile = s.touch_profile_mut(kind);
+                profile.portrait_art = profile.portrait_art.cycle(dir);
+            }
             (TAB_JOGO, 7) => s.frameskip = s.frameskip.cycle(dir),
+            (TAB_JOGO, 8) => s.speed_frameskip = !s.speed_frameskip,
             // Cheats: A abre a lista (0.19.3); ‹ › não ajusta.
-            (TAB_JOGO, 8) => changed = false,
+            (TAB_JOGO, 9) => changed = false,
             (TAB_SISTEMA, 0) => {
                 // Mudar o escopo grava na hora: Global vira o
                 // padrão persistente (e leva os ajustes atuais
@@ -1430,14 +1477,14 @@ impl App {
             }
             (TAB_JOGO, 2) => self.save_state(),
             (TAB_JOGO, 3) => self.load_state(),
-            (TAB_JOGO, 8) => self.open_cheat_list(),
-            (TAB_JOGO, 9) => {
+            (TAB_JOGO, 9) => self.open_cheat_list(),
+            (TAB_JOGO, 10) => {
                 let _ = canvas;
                 self.screenshot()
             }
-            (TAB_JOGO, 10) => self.reset(),
-            (TAB_JOGO, 11) => self.toggle_hardcore(),
-            (TAB_JOGO, 12) => self.restore_backup(),
+            (TAB_JOGO, 11) => self.reset(),
+            (TAB_JOGO, 12) => self.toggle_hardcore(),
+            (TAB_JOGO, 13) => self.restore_backup(),
             (TAB_SISTEMA, 3) => {
                 let hardcore = self.settings.hardcore;
                 let scope = self.settings.scope;
@@ -1472,12 +1519,15 @@ impl App {
                 self.persist_settings();
                 self.say("Mapeamento restaurado");
             }
-            (TAB_CONTROLES, 15) => self.enter_touch_edit(),
-            (TAB_CONTROLES, 16) => {
+            (TAB_CONTROLES, 18) => self.enter_touch_edit(),
+            (TAB_CONTROLES, 19) => {
                 let kind = self.kind;
                 let profile = self.settings.touch_profile_mut(kind);
                 profile.landscape = [touch::TouchAdjust::default(); 11];
                 profile.portrait = [touch::TouchAdjust::default(); 11];
+                profile.portrait_hand = PortraitHand::Duas;
+                profile.portrait_game_pct = 100;
+                profile.portrait_art = PortraitArt::Desligada;
                 self.persist_settings();
                 self.say("Layout touch restaurado");
             }

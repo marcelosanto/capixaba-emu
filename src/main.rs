@@ -39,8 +39,41 @@ fn load(path: &str) -> (capixaba_emu::archive::LoadedRom, Kind) {
     (loaded, kind)
 }
 
+fn archive_command(args: &[String]) -> Result<(), String> {
+    use capixaba_emu::archive;
+    use std::io::Write;
+    let ([path] | [path, _, _]) = args else {
+        return Err("uso: capixaba-emu roms-7z PACOTE [NÚMERO DESTINO.gba]".into());
+    };
+    let data = std::fs::read(path).map_err(|e| e.to_string())?;
+    if let [_, number, dest] = args {
+        let index = number.parse::<usize>().ok().and_then(|n| n.checked_sub(1))
+            .ok_or("numeração começa em 1")?;
+        let (name, bytes) = archive::read_7z_entry(&data, index)?;
+        let ext = std::path::Path::new(&name).extension().unwrap_or_default();
+        if !std::path::Path::new(dest).extension().is_some_and(|e| e.eq_ignore_ascii_case(ext)) {
+            return Err("use a mesma extensão da ROM no destino".into());
+        }
+        let mut file = std::fs::File::create_new(dest).map_err(|e| e.to_string())?;
+        file.write_all(&bytes).and_then(|_| file.sync_all()).map_err(|e| e.to_string())?;
+        println!("{} bytes, CRC32 {:08X}", bytes.len(), archive::crc32(&bytes));
+    } else {
+        for (i, name) in archive::list_7z(&data)?.iter().enumerate() {
+            println!("{}  {}", i + 1, name.escape_debug());
+        }
+    }
+    Ok(())
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().collect();
+    if args.get(1).is_some_and(|arg| arg == "roms-7z") {
+        if let Err(err) = archive_command(&args[2..]) {
+            eprintln!("{err}");
+            std::process::exit(2);
+        }
+        return;
+    }
     if args.get(1).is_some_and(|arg| arg == "bench-state") {
         #[cfg(feature = "dev-tools")]
         if let Err(e) = bench_state::run(&args[2..]) {

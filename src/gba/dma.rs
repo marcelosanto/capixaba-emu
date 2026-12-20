@@ -33,6 +33,11 @@ impl Bus {
         } else {
             self.dma[ch].internal_count
         };
+        #[cfg(feature = "pc-hist")]
+        {
+            self.debug_dma_runs[ch] += 1;
+            self.debug_dma_units[ch] += count as u64;
+        }
         let step = if word || is_fifo { 4i32 } else { 2i32 };
         let src_step = match src_adj {
             0 => step,
@@ -317,6 +322,10 @@ impl Bus {
             let off = 0x100 + t * 4;
             self.set_io16(off, self.timers[t].counter);
             if overflows > 0 {
+                #[cfg(feature = "pc-hist")]
+                {
+                    self.debug_timer_overflows[t] += overflows as u64;
+                }
                 overflowed[t] = overflows;
                 if control & 0x40 != 0 {
                     self.request_irq(0x0008 << t);

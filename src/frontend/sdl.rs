@@ -76,6 +76,7 @@ pub(super) struct AudioSpec {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
+#[derive(Debug)]
 pub(super) struct SdlRect {
     pub(super) x: c_int,
     pub(super) y: c_int,
@@ -88,6 +89,7 @@ pub(super) const SDL_INIT_VIDEO: u32 = 0x20;
 pub(super) const SDL_INIT_JOYSTICK: u32 = 0x200;
 pub(super) const SDL_INIT_GAMECONTROLLER: u32 = 0x2000;
 pub(super) const SDL_WINDOW_SHOWN: u32 = 0x4;
+pub(super) const SDL_WINDOW_RESIZABLE: u32 = 0x20;
 pub(super) const SDL_WINDOW_FULLSCREEN_DESKTOP: u32 = 0x1001;
 pub(super) const SDL_RENDERER_SOFTWARE: u32 = 0x1;
 pub(super) const SDL_RENDERER_ACCELERATED: u32 = 0x2;
@@ -324,12 +326,17 @@ pub(super) struct Sdl {
     /// (painéis laterais/inferior fora do jogo, task 89).
     pub(super) touch_texture: *mut c_void,
     pub(super) logical: (i32, i32),
+    /// Último tamanho da janela visto: rotação/resize reaplica
+    /// o logical size (viewport do SDL recalcula) mesmo quando
+    /// o tamanho lógico não muda.
+    pub(super) last_window: (i32, i32),
     /// Grade LCD/scanlines (task 60): textura ARGB do tamanho do
     /// destino, recriada só quando destino/intensidade mudam.
     pub(super) filter_texture: *mut c_void,
     pub(super) filter_size: (usize, usize),
     pub(super) smoothing: Smoothing,
     pub(super) game_w: usize,
+    pub(super) game_h: usize,
     pub(super) controller: *mut c_void,
     /// Joystick genérico aberto quando não há GameController
     /// (fechar é nosso; o do GameController é emprestado).
@@ -373,7 +380,10 @@ impl Sdl {
                 return Err(format!("SDL_Init: {}", sdl_error()));
             }
             let title = CString::new("Capixaba Emu").unwrap();
-            let flags = SDL_WINDOW_SHOWN
+            // RESIZABLE: sem ele a rotação no Android pode não
+            // redimensionar a janela SDL (canvas fica na
+            // orientação antiga e o touch desencontra).
+            let flags = SDL_WINDOW_SHOWN | SDL_WINDOW_RESIZABLE
                 | if fullscreen { SDL_WINDOW_FULLSCREEN_DESKTOP } else { 0 };
             let window = SDL_CreateWindow(
                 title.as_ptr(), 0x2FFF_0000, 0x2FFF_0000,
@@ -430,10 +440,12 @@ impl Sdl {
             let mut sdl = Self {
                 window, renderer, game_texture, overlay_texture, touch_texture,
                 logical: (SCREEN_W as i32, SCREEN_H as i32),
+                last_window: (0, 0),
                 filter_texture: std::ptr::null_mut(),
                 filter_size: (0, 0),
                 smoothing: Smoothing::Nearest,
                 game_w,
+                game_h,
                 controller: std::ptr::null_mut(),
                 joystick: std::ptr::null_mut(),
                 pad_instance: -1,
@@ -665,7 +677,7 @@ impl Sdl {
     /// Troca o tamanho da textura do jogo ao trocar de sistema
     /// pelo navegador (GB 160x144 <-> GBA 240x160).
     pub(super) fn resize_game(&mut self, game_w: usize, game_h: usize) {
-        if self.game_w == game_w {
+        if self.game_w == game_w && self.game_h == game_h {
             return;
         }
         unsafe {
@@ -682,6 +694,7 @@ impl Sdl {
             }
         }
         self.game_w = game_w;
+        self.game_h = game_h;
     }
 
     pub(super) fn window_size(&self) -> (i32, i32) {
@@ -714,19 +727,28 @@ impl Sdl {
     pub(super) fn sync_logical(&mut self) -> (i32, i32) {
         let (ww, wh) = self.window_size();
         let want = touch::logical_size(ww, wh);
-        if want != self.logical {
+        let window_changed = (ww, wh) != self.last_window;
+        self.last_window = (ww, wh);
+        if want != self.logical || window_changed {
+            let logical_changed = want != self.logical;
             self.logical = want;
             unsafe {
+                // Reaplicar mesmo sem mudar o lógico: na rotação
+                // o viewport letterbox do SDL precisa recalcular
+                // pro novo tamanho da janela, senão desenho e
+                // toque usam escalas diferentes.
                 SDL_RenderSetLogicalSize(self.renderer, want.0, want.1);
-                if !self.touch_texture.is_null() {
-                    SDL_DestroyTexture(self.touch_texture);
-                }
-                self.touch_texture = SDL_CreateTexture(
-                    self.renderer, SDL_PIXELFORMAT_ARGB8888,
-                    SDL_TEXTUREACCESS_STREAMING, want.0, want.1,
-                );
-                if !self.touch_texture.is_null() {
-                    SDL_SetTextureBlendMode(self.touch_texture, 1);
+                if logical_changed {
+                    if !self.touch_texture.is_null() {
+                        SDL_DestroyTexture(self.touch_texture);
+                    }
+                    self.touch_texture = SDL_CreateTexture(
+                        self.renderer, SDL_PIXELFORMAT_ARGB8888,
+                        SDL_TEXTUREACCESS_STREAMING, want.0, want.1,
+                    );
+                    if !self.touch_texture.is_null() {
+                        SDL_SetTextureBlendMode(self.touch_texture, 1);
+                    }
                 }
             }
         }
@@ -768,7 +790,7 @@ impl Sdl {
         overlay: Option<&[u32]>,
         show_overlay: bool,
         show_filter: bool,
-        touch: Option<&[u32]>,
+        touch: Option<(&[u32], Option<touch::Rect>)>,
         show_touch: bool,
     ) {
         let (ox, oy) = self.origin();
@@ -803,11 +825,27 @@ impl Sdl {
                 );
             }
             if show_touch && !self.touch_texture.is_null() {
-                if let Some(px) = touch {
-                    SDL_UpdateTexture(
-                        self.touch_texture, std::ptr::null(),
-                        px.as_ptr() as *const c_void, self.logical.0 * 4,
-                    );
+                if let Some((px, region)) = touch {
+                    // Reenvio parcial: só a região suja (botão que
+                    // acendeu), com pitch da camada inteira.
+                    match region {
+                        Some(r) if r.w > 0 && r.h > 0 => {
+                            let rect = SdlRect { x: r.x, y: r.y, w: r.w, h: r.h };
+                            let offset = (r.y * self.logical.0 + r.x) as usize;
+                            SDL_UpdateTexture(
+                                self.touch_texture,
+                                &rect as *const SdlRect as *const c_void,
+                                px[offset..].as_ptr() as *const c_void,
+                                self.logical.0 * 4,
+                            );
+                        }
+                        _ => {
+                            SDL_UpdateTexture(
+                                self.touch_texture, std::ptr::null(),
+                                px.as_ptr() as *const c_void, self.logical.0 * 4,
+                            );
+                        }
+                    }
                 }
                 SDL_RenderCopy(
                     self.renderer, self.touch_texture,

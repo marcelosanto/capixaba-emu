@@ -4,7 +4,9 @@
 //! (`<rom>.cfg` ao lado da ROM, que sobrescreve o global).
 //! Linha inválida é ignorada; valor fora da faixa é limitado.
 
-use super::touch::{Orientation, TouchAdjust, TouchButton, TouchProfile, TouchTheme};
+use super::touch::{
+    Orientation, PortraitArt, PortraitHand, TouchAdjust, TouchButton, TouchProfile, TouchTheme,
+};
 use super::Frameskip;
 use crate::Kind;
 use std::path::{Path, PathBuf};
@@ -101,6 +103,33 @@ impl ColorProfile {
             "gbc" => Some(Self::Gbc),
             _ => None,
         }
+    }
+}
+
+/// Filtro de escala 2x por software (task 78): roda no
+/// framebuffer nativo com saída reutilizada; desligado = GPU
+/// escala a textura nativa (custo zero de CPU).
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum UpscaleMode {
+    #[default]
+    Desligado,
+    Xbr2,
+    Hqx2,
+}
+impl UpscaleMode {
+    pub fn cycle(self, dir: i32) -> Self {
+        let all = [Self::Desligado, Self::Xbr2, Self::Hqx2];
+        let i = all.iter().position(|&m| m == self).unwrap_or(0) as i32;
+        all[(i + dir).rem_euclid(3) as usize]
+    }
+    pub fn label(self) -> &'static str {
+        match self { Self::Desligado => "Desligado", Self::Xbr2 => "xBR 2x", Self::Hqx2 => "hq2x" }
+    }
+    fn key(self) -> &'static str {
+        match self { Self::Desligado => "desligado", Self::Xbr2 => "xbr", Self::Hqx2 => "hqx" }
+    }
+    fn parse(s: &str) -> Option<Self> {
+        match s { "desligado" => Some(Self::Desligado), "xbr" => Some(Self::Xbr2), "hqx" => Some(Self::Hqx2), _ => None }
     }
 }
 
@@ -221,6 +250,11 @@ pub struct Settings {
     pub lcd_grid: u8,
     /// Intensidade das scanlines em % (0..=60).
     pub scanlines: u8,
+    /// Persistência/ghosting do LCD em % (0..=80, task 63):
+    /// mistura o quadro anterior no nativo, sem alocação.
+    pub ghosting: u8,
+    /// xBR/hqx 2x (task 78), desligado por padrão.
+    pub upscale: UpscaleMode,
     pub color_profile: ColorProfile,
     /// Saturação em % (50..=150).
     pub saturation: u8,
@@ -247,6 +281,11 @@ pub struct Settings {
     /// Modo hardcore (task 84): só vale por jogo, nunca global.
     pub hardcore: bool,
     pub frameskip: Frameskip,
+    /// Em 2×/4×, renderiza só o último quadro de cada
+    /// apresentação (1 a cada 2/4 emulados). Ligado por padrão;
+    /// desligado renderiza todos os passos e o frameskip manual
+    /// volta a decidir o último.
+    pub speed_frameskip: bool,
     pub slot: u8,
     /// Carrega o savestate mais recente ao abrir o jogo, se
     /// existir (nunca no hardcore; a bateria atual é preservada).
@@ -270,6 +309,8 @@ impl Default for Settings {
             smoothing: Smoothing::Nearest,
             lcd_grid: 0,
             scanlines: 0,
+            ghosting: 0,
+            upscale: UpscaleMode::Desligado,
             color_profile: ColorProfile::Desligada,
             saturation: 100,
             brightness: 100,
@@ -285,6 +326,7 @@ impl Default for Settings {
             rewind_interval: 30,
             hardcore: false,
             frameskip: Frameskip::Off,
+            speed_frameskip: true,
             slot: 1,
             auto_load_state: true,
             show_fps: true,
@@ -364,6 +406,16 @@ impl Settings {
                         self.scanlines = n.clamp(0, 60) as u8;
                     }
                 }
+                "ghosting_lcd" => {
+                    if let Some(n) = num(value) {
+                        self.ghosting = n.clamp(0, 80) as u8;
+                    }
+                }
+                "filtro_escala" => {
+                    if let Some(m) = UpscaleMode::parse(value) {
+                        self.upscale = m;
+                    }
+                }
                 "correcao_cor" => {
                     if let Some(p) = ColorProfile::parse(value) {
                         self.color_profile = p;
@@ -423,6 +475,9 @@ impl Settings {
                     if let Some(f) = Frameskip::parse(value) {
                         self.frameskip = f;
                     }
+                }
+                "frameskip_velocidade" => {
+                    self.speed_frameskip = value != "nao"
                 }
                 "slot" => {
                     if let Some(n) = num(value) {
@@ -501,6 +556,21 @@ impl Settings {
                     self.touch_profiles[i].size = n.clamp(80, 130) as u8;
                 }
             }
+            ["retrato", "mao", sys] => {
+                if let (Some(i), Some(hand)) = (system(sys), PortraitHand::parse(value)) {
+                    self.touch_profiles[i].portrait_hand = hand;
+                }
+            }
+            ["retrato", "jogo", sys] => {
+                if let (Some(i), Some(n)) = (system(sys), num(value)) {
+                    self.touch_profiles[i].portrait_game_pct = n.clamp(70, 140) as u8;
+                }
+            }
+            ["retrato", "arte", sys] => {
+                if let (Some(i), Some(art)) = (system(sys), PortraitArt::parse(value)) {
+                    self.touch_profiles[i].portrait_art = art;
+                }
+            }
             ["pos", sys, orient, button] => {
                 let orientation = match *orient {
                     "paisagem" => Some(Orientation::Paisagem),
@@ -534,6 +604,8 @@ impl Settings {
              suavizacao={}\n\
              filtro_lcd={}\n\
              scanlines={}\n\
+             ghosting_lcd={}\n\
+             filtro_escala={}\n\
              correcao_cor={}\n\
              saturacao={}\n\
              brilho={}\n\
@@ -549,6 +621,7 @@ impl Settings {
              rewind_intervalo={}\n\
              hardcore={}\n\
              frameskip={}\n\
+             frameskip_velocidade={}\n\
              slot={}\n\
              carregar_estado_ao_iniciar={}\n\
              mostrar_fps={}\n\
@@ -563,6 +636,8 @@ impl Settings {
             },
             self.lcd_grid,
             self.scanlines,
+            self.ghosting,
+            self.upscale.key(),
             self.color_profile.key(),
             self.saturation,
             self.brightness,
@@ -583,6 +658,7 @@ impl Settings {
                 Frameskip::Fixed(1) => "1",
                 _ => "2",
             },
+            sim_nao(self.speed_frameskip),
             self.slot,
             sim_nao(self.auto_load_state),
             sim_nao(self.show_fps),
@@ -610,10 +686,15 @@ impl Settings {
         for (i, sys) in ["gb", "gbc", "gba"].iter().enumerate() {
             let p = &self.touch_profiles[i];
             out.push_str(&format!(
-                "touch_tema_{sys}={}\ntouch_opacidade_{sys}={}\ntouch_tamanho_{sys}={}\n",
+                "touch_tema_{sys}={}\ntouch_opacidade_{sys}={}\ntouch_tamanho_{sys}={}\n\
+                 touch_retrato_mao_{sys}={}\ntouch_retrato_jogo_{sys}={}\n\
+                 touch_retrato_arte_{sys}={}\n",
                 p.theme.key(),
                 p.opacity,
-                p.size
+                p.size,
+                p.portrait_hand.key(),
+                p.portrait_game_pct,
+                p.portrait_art.key()
             ));
             for orientation in [Orientation::Paisagem, Orientation::Retrato] {
                 for button in TouchButton::ALL {
@@ -632,6 +713,36 @@ impl Settings {
             }
         }
         out
+    }
+
+    /// Assinatura barata sem alocação pro cache do overlay:
+    /// substitui clonar Settings (Vec/String) a cada quadro.
+    pub fn signature(&self) -> u64 {
+        let mut h = 0xcbf2_9ce4_8422_2325u64;
+        let mut mix = |v: u64| { h ^= v; h = h.wrapping_mul(0x0000_0100_0000_01b3); };
+        mix(self.scope as u64); mix(self.baixar_capas as u64);
+        mix(self.scale as u64); mix(self.pos_y as i64 as u64);
+        mix(self.smoothing as u64); mix(u64::from(self.lcd_grid));
+        mix(u64::from(self.scanlines)); mix(u64::from(self.ghosting));
+        mix(self.upscale as u64); mix(self.color_profile as u64);
+        mix(u64::from(self.saturation)); mix(u64::from(self.brightness));
+        mix(u64::from(self.contrast)); mix(u64::from(self.gamma_x10));
+        mix(self.palette_gray as u64); mix(self.sound_on as u64);
+        mix(u64::from(self.volume)); mix(self.mono as u64);
+        mix(u64::from(self.audio_latency_ms)); mix(u64::from(self.speed));
+        mix(self.rewind as u64); mix(u64::from(self.rewind_interval));
+        mix(self.hardcore as u64);
+        mix(match self.frameskip { Frameskip::Off => 0, Frameskip::Auto => 1, Frameskip::Fixed(n) => 2 + u64::from(n) });
+        mix(self.speed_frameskip as u64); mix(u64::from(self.slot));
+        mix(self.auto_load_state as u64); mix(self.show_fps as u64);
+        for p in &self.touch_profiles { mix(p.signature()); }
+        for (guid, profile) in &self.pad_profiles {
+            for b in guid.bytes() { mix(u64::from(b)); }
+            for n in profile.map { mix(n as i64 as u64); }
+            mix(profile.deadzone as i64 as u64);
+            mix(profile.analog_dpad as u64); mix(u64::from(profile.turbo));
+        }
+        h
     }
 
     /// True quando a LUT de cor muda algum pixel (perfil, saturação,

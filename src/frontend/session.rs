@@ -32,6 +32,30 @@ pub(super) fn auto_skip(lag: Duration, work: Duration, period: Duration, streak:
     }
 }
 
+/// Decide se um passo emulado pula a renderização da PPU.
+///
+/// Com o frameskip de velocidade ligado e mais de um passo por
+/// apresentação (2×/4×), só o último passo desenha: renderiza
+/// 1 a cada 2/4 quadros emulados e o quadro apresentado é sempre
+/// o mais recente, sem o frameskip manual pular também esse.
+/// Desligado, todos os passos intermediários desenham e o manual
+/// volta a decidir o último. Em 1×/0,5× (`steps <= 1`) nada muda.
+/// Áudio, timers, DMA, IRQ e estado rodam em todos os passos —
+/// `run_frame_skip_render` só suprime o desenho da PPU.
+pub(super) fn skip_render_for_step(
+    step_i: u32,
+    steps: u32,
+    speed_frameskip: bool,
+    manual_skip_last: bool,
+) -> bool {
+    let last = step_i + 1 >= steps;
+    if steps > 1 && speed_frameskip {
+        !last
+    } else {
+        last && manual_skip_last
+    }
+}
+
 
 // ---------- Sessão: navegador <-> jogo (task 68) ----------
 
@@ -689,7 +713,7 @@ pub(super) fn run_game(mut app: App, sdl: &mut Sdl, opts: &PlayOptions) -> Resul
         app.pad_capture_tick();
         let (lw, lh) = sdl.sync_logical();
         app.set_touch_layout(lw, lh);
-        let before = (app.menu_open, app.effective_speed(), app.settings.speed, app.settings.sound_on, app.settings.frameskip, app.settings.audio_latency_ms);
+        let before = (app.menu_open, app.effective_speed(), app.settings.speed, app.settings.sound_on, app.settings.frameskip, app.settings.speed_frameskip, app.settings.audio_latency_ms);
         // Eventos
         loop {
             let mut event = [0u8; 56];
@@ -789,7 +813,7 @@ pub(super) fn run_game(mut app: App, sdl: &mut Sdl, opts: &PlayOptions) -> Resul
         }
 
         if std::mem::take(&mut app.resync)
-            || before != (app.menu_open, app.effective_speed(), app.settings.speed, app.settings.sound_on, app.settings.frameskip, app.settings.audio_latency_ms)
+            || before != (app.menu_open, app.effective_speed(), app.settings.speed, app.settings.sound_on, app.settings.frameskip, app.settings.speed_frameskip, app.settings.audio_latency_ms)
         {
             sdl.clear_audio();
             next_frame = Instant::now();
@@ -834,28 +858,40 @@ pub(super) fn run_game(mut app: App, sdl: &mut Sdl, opts: &PlayOptions) -> Resul
             } else {
                 eff_speed
             };
-            for step_i in 0..steps {
-                // Frameskip: só o último passo do quadro pode desenhar;
-                // auto pula quando atrasado/estourado (máx. 2 seguidos).
-                let last = step_i + 1 == steps;
-                let skip = if !last {
-                    true
-                } else {
-                    match app.settings.frameskip {
-                        Frameskip::Off => false,
-                        Frameskip::Fixed(n) => {
-                            fixed_counter += 1;
-                            fixed_counter % (n as u32 + 1) != 0
-                        }
-                        Frameskip::Auto => auto_skip(
-                            work_start.unwrap().saturating_duration_since(next_frame),
-                            prev_work, frame_time, skip_streak,
-                        ),
+            // Frameskip de velocidade (ligado por padrão): em
+            // 2×/4× só o último passo desenha — 1 renderização a
+            // cada 2/4 quadros emulados, sempre o mais recente na
+            // apresentação. O manual (auto/fixo) não pula esse
+            // último nem avança seus contadores durante o boost;
+            // desligado, todos os passos desenham e o manual
+            // volta a decidir o último. Menu aberto não emula
+            // passo nenhum (ramo acima) e hardcore permite
+            // fast-forward, então a regra vale igual nele.
+            let speed_skip = steps > 1 && app.settings.speed_frameskip;
+            let manual_skip_last = if speed_skip || steps == 0 {
+                false
+            } else {
+                match app.settings.frameskip {
+                    Frameskip::Off => false,
+                    Frameskip::Fixed(n) => {
+                        fixed_counter += 1;
+                        fixed_counter % (n as u32 + 1) != 0
                     }
-                };
-                if last {
-                    if skip {
-                        perf_skipped += 1;
+                    Frameskip::Auto => auto_skip(
+                        work_start.unwrap().saturating_duration_since(next_frame),
+                        prev_work, frame_time, skip_streak,
+                    ),
+                }
+            };
+            for step_i in 0..steps {
+                let skip = skip_render_for_step(
+                    step_i, steps, app.settings.speed_frameskip, manual_skip_last,
+                );
+                if skip {
+                    perf_skipped += 1;
+                }
+                if step_i + 1 == steps {
+                    if skip && !speed_skip {
                         skip_streak += 1;
                     } else {
                         skip_streak = 0;
@@ -915,8 +951,11 @@ pub(super) fn run_game(mut app: App, sdl: &mut Sdl, opts: &PlayOptions) -> Resul
         }
         let overlay_start = logging.then(Instant::now);
         let overlay_dirty = app.draw_overlay(&mut canvas);
-        let touch_dirty = app.touch_visible && app.touch_dynamic()
-            && app.draw_touch_layer(&mut touch_canvas);
+        let touch_dirty = if app.touch_visible && app.touch_dynamic() {
+            app.draw_touch_layer(&mut touch_canvas)
+        } else {
+            None
+        };
         if let Some(t) = overlay_start { parts[9] += t.elapsed().as_secs_f64() * 1000.0; }
         let display_start = logging.then(Instant::now);
         let work_ms = work_start.map(|t| t.elapsed().as_secs_f64() * 1000.0).unwrap_or(0.0);
@@ -940,16 +979,21 @@ pub(super) fn run_game(mut app: App, sdl: &mut Sdl, opts: &PlayOptions) -> Resul
         }
         // fb emprestado do core/scratch: apresentar antes de voltar a
         // mutar o app (fps/message abaixo).
-        let fb_ptr = app.native_fb().as_ptr();
-        let fb_len = app.sys.width() * app.sys.height();
-        let fb = unsafe { std::slice::from_raw_parts(fb_ptr, fb_len) };
+        // Ghosting/xBR/hqx: dimensões podem vir 2x; textura do
+        // jogo acompanha (recria só quando o tamanho muda).
+        let (fb_ptr, fb_w, fb_h) = {
+            let (fb, w, h) = app.processed_fb();
+            (fb.as_ptr(), w, h)
+        };
+        sdl.resize_game(fb_w, fb_h);
+        let fb = unsafe { std::slice::from_raw_parts(fb_ptr, fb_w * fb_h) };
         sdl.present_frame(
             fb,
             dst,
             if overlay_dirty { Some(&canvas.px) } else { None },
             show_overlay,
             show_filter,
-            if touch_dirty { Some(&touch_canvas.px) } else { None },
+            touch_dirty.map(|r| (touch_canvas.px.as_slice(), Some(r))),
             app.touch_visible && app.touch_dynamic(),
         );
         let present_ms = display_start.map_or(0.0, |t| t.elapsed().as_secs_f64() * 1000.0);
