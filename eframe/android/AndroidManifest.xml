@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- eframe/egui em Rust (NativeActivity) + MainActivity Java
+     mínima pro SAF: seletor de pasta do Android
+     (ACTION_OPEN_DOCUMENT_TREE) e ContentResolver via JNI.
+     enableOnBackInvokedCallback: o gesto/botão voltar chega
+     no callback da MainActivity (API 33+) em vez de fechar a
+     Activity; o Rust decide (diálogo de sair etc.). -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="com.capixabaapps.eframeteste">
+
+    <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="34" />
+    <uses-feature android:glEsVersion="0x00020000" android:required="true" />
+
+    <!-- Capas baixam da internet: sem INTERNET nada baixa. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- Alternativa de pasta local em Android antigo; com SAF a
+         pasta concedida não precisa destas, mas o navegador
+         interno de pastas ainda usa em aparelho velho. -->
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE"
+        android:maxSdkVersion="32" />
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE"
+        android:maxSdkVersion="29" />
+
+    <application
+        android:label="Capixaba eframe"
+        android:enableOnBackInvokedCallback="true"
+        android:requestLegacyExternalStorage="true"
+        android:theme="@android:style/Theme.NoTitleBar.Fullscreen">
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:screenOrientation="sensor"
+            android:configChanges="orientation|keyboardHidden|screenSize|density">
+            <meta-data
+                android:name="android.app.lib_name"
+                android:value="capixaba_eframe_teste" />
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

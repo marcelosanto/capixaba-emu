@@ -1,0 +1,30 @@
+[package]
+name = "capixaba-eframe-teste"
+version = "0.9.0"
+edition = "2021"
+description = "capixaba-emu em eframe/egui: emulador GB/GBC/GBA (Android primeiro, PC depois)"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+capixaba-emu = { path = "..", default-features = false }
+eframe = { version = "0.32", default-features = false, features = ["glow", "default_fonts"] }
+jpeg-decoder = "0.3.2"
+png = "0.18.1"
+ureq = { version = "3.6.0", features = ["rustls", "socks-proxy"] }
+
+[target.'cfg(not(target_os = "android"))'.dependencies]
+eframe = { version = "0.32", default-features = false, features = ["x11"] }
+# Desktop (Linux/Windows): áudio e controle físico. Fora do
+# Android, que usa AAudio + touch (sem essas deps no APK).
+cpal = "0.18"
+gilrs = "0.11"
+
+[target.'cfg(target_os = "android")'.dependencies]
+eframe = { version = "0.32", default-features = false, features = ["android-native-activity"] }
+jni = "0.22"
+winit = { version = "0.30", default-features = false, features = ["android-native-activity"] }
+
+[profile.release]
+opt-level = 2
