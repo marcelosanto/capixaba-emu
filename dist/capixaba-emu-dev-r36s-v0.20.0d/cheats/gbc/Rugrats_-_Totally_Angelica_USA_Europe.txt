@@ -1,0 +1,2 @@
+Cookies Modifier	010088C6
+Point Total Modifier	0100D0CA

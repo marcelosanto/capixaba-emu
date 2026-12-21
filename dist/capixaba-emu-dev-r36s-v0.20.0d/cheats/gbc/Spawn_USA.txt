@@ -1,0 +1,2 @@
+Infinite Health &amp; Magic	019928D8+019929D8
+Infinite Ammunition	01052FD8

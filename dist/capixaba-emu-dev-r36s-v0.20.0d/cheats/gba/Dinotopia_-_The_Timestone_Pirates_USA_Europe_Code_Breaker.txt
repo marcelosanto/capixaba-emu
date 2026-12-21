@@ -1,0 +1,3 @@
+Infinite Health	33001A1C 0005
+Infinite Power	33000664 0005
+Infinite Oxygen	330019BF 0019

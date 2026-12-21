@@ -1,0 +1,3 @@
+P1 Infinite Health	013C74C6+013CB7C6
+P1 Infinite Lives	01046CC6+0104AFC6
+Untouchable	010291C6+0102D4C6

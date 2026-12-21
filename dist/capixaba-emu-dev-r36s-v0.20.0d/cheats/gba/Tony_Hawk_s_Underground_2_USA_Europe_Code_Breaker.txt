@@ -1,0 +1,7 @@
+Have All Skaters	82008AEC FFFF
+Have All Cheats	8200812C FFFF
+Have All Mini Games	3200844C 000F
+Infinite Time (Tennis Shooter Mini Game)	8201DB3C 0E43
+Infinite Ammo (Tennis Shooter Mini Game)	3201DB6C 0063
+Infinite Time (Stylin Mini Game)	820196C8 0E43
+Have 0 Misses (Taggin Mini Game)	320152F0 0000

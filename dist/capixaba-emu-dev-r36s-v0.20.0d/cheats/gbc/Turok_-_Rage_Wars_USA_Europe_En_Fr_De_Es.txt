@@ -1,0 +1,12 @@
+Infinite Health	01047CCE
+Infinite Lives	01097ECE
+Infinite Arrows	0120A1CE
+Infinite Ammo Gun	0120A5CE
+Infinite Ammo Rocket Launcher	0120A9CE
+Infinite Shotgun Shells	0120A7CE
+Infinite Explosive Shotgun	0120AACE
+Weapon Modifier	01037FCE
+Max Poision Arrows	0163A2CE
+Max Explosive Arrows	0163A3CE
+Max Blade Launcher Ammo	0163A4CE
+Max Explosive Gun Ammo	0163A6CE

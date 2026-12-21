@@ -1,0 +1,8 @@
+Infinite Energy	01561EC4
+99 Gems	010919C6+01091AC6
+Infinite Health	01561BC6
+Infinite Lives	010518C6
+Infinite Health	01641EC4
+P2 No Health	010038C5+01000EC7
+99 Gems	010919C6
+99 Gems	01091AC6

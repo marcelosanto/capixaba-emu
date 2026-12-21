@@ -1,0 +1,3 @@
+Freeze Time	0199B6C6
+Invincibility	01214EC6+01014DC6
+Infinite Lives	01026FC5

@@ -1,0 +1,2 @@
+Infinite Ghost Energy	01145CC4
+Infinite Health On Possessed Enemy	010A9BC4

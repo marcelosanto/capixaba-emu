@@ -1,0 +1,3 @@
+Team 1 Score Modifier	01002FCE
+Team 2 Score Modifier	010030CE
+Infinite Energy	01FF83CD

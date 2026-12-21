@@ -1,0 +1,4 @@
+Infinite Lives	010A69CC
+Infinite Energy	01096CCC
+Invincibility	01014AC0
+Infinite Lives	010969CC

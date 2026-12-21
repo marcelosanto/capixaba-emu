@@ -1,0 +1,4 @@
+Both players can move the cue ball before every shot	010132C9
+Both players are unable to move the cue ball	010032C9
+Both players always must shoot from behind the break line	010232C9
+Location Modifier (Hustle Mode)	010048C2

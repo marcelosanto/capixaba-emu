@@ -1,0 +1,2 @@
+Automatically Beat Levels	0100F6CA
+Infinite Time	0136DCC0

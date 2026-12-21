@@ -1,0 +1,2 @@
+Infinite Health P1	01209DC0
+Opponent has no energy	01009DC1

@@ -1,0 +1,14 @@
+Max Health	32000AC1 000A
+Infinite Health	32000AC0 000A
+Infinite Bones	32000AC2 0063
+Infinite Lives	32000AC3 0063
+Infinite Mini Bro Power	32000AC4 0030
+Infinite Rock CDs	32000A94 0063
+Infinite Reggae CDs	32000A96 0063
+Infinite Classic CDs	32000A96 0063
+Infinite Mini-game Gems	32000AB4 0063
+Have All Keys	32002728 0004
+One-Hit Kill On Bosses	33006B5B 0000
+All Mini Bros Unlocked	82000AD0 FFFF+82000AD2 FFFF
+Infinite & Max Health	82000AC0 0505
+Infinite Lives & Bones	82000AC2 0563

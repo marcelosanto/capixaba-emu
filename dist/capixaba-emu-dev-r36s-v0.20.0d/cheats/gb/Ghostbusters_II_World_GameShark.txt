@@ -1,0 +1,4 @@
+Infinite Time	01093AD9+01593BD9
+0 Ghosts Left	0100B1CA
+Infinite Health Ghostbuster 1	0104DED9
+Infinite Health Ghostbuster 2	0104DFD9

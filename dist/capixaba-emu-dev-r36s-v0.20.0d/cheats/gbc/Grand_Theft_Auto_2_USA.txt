@@ -1,0 +1,11 @@
+Infinite Grenades Ammo	01508AD6
+Car Takes No Damage	0112B1C5
+Infinite Health	010577D6
+Have All Weapons	01FFA0D6
+Infinite Pistol Ammo	015088D6
+Infinite S.Gun Ammo	01508CD6
+Infinite Uzi Ammo	01508ED6
+Infinite Cocktails	015090D6
+Infinite Bazooka Ammo	015092D6
+Infinite F. Thrower Ammo	015094D6
+Infinite M. Gun Ammo	015096D6

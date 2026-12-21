@@ -1,0 +1,3 @@
+Infinite Apples	016350CC
+Infinite Lives	010912CC
+Infinite Energy	01FF6CCC

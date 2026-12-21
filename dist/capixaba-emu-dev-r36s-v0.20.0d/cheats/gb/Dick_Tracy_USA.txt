@@ -1,0 +1,5 @@
+Infinite Energy	01095ACF
+Infinite Lives	0103E7CE
+Stop Timer	013607CF
+Infinite Time on Photo Puzzle	013B07CF
+Always have all 12 Photos	010C0FCF

@@ -1,0 +1,8 @@
+P1 Infinite Energy	014020DD
+P1 Character Modifier	010901DD
+P1 No Energy	010020DD
+Player 2 Invincible	014060DD
+Player 2 Modifier	010041DD
+Player 2 No Health [Instant Death]	010060DD
+Player 2 Modifier	010041DD
+Infinite Credits	019913DE

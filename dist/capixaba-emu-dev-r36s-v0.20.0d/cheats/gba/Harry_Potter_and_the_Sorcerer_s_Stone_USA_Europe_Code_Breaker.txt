@@ -1,0 +1,2 @@
+Infinite Health	3200F217 0005
+Max Stars	83003734 0006

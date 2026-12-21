@@ -1,0 +1,4 @@
+Invincibility	01100AD0
+Collect 1 Family To Finish Stage	0101D5C3
+Infinite Nitros	010592C7
+Infinite Time	011881C8

@@ -1,0 +1,7 @@
+Infinite Health	33000B75 00FF
+Infinite Time	8300052E 1918
+255 Blue Gems Collected	33000A56 00FF
+255 Yellow Gems Collected	33000A55 00FF
+255 Green Gems Collected	33000A54 00FF
+Full Special Meter	33000B7D 00FF+83000B7E FFFF
+Have All Moves Learned	83000A2A FFFF+83000A2C FFFF

@@ -1,0 +1,11 @@
+Infinite Health	010981C9
+Can't Lose Leonardo	010178C0
+Can't Lose Raphael	010179C0
+Can't Lose Michaelangelo	01017AC0
+Can't Lose Donatello	01017BC0
+Invincible	011193C9
+Can always use the Konami Code	0100A0CA
+Go to Bonus Game Selection	01038CCA
+No Logs in Stage 4	010096CA+010097CA
+Always Logs in Stage 4	010296CA
+LONGER Logs in Stage 4!	010196CA

@@ -1,0 +1,3 @@
+Have All Spirit Attacks-All Characters	83000E4A FFFF+83000E4C FFFF
+Unlock Extras Menu	33007E52 0001
+4095 Score (Genkai Test)	830010F4 0FFF

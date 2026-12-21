@@ -1,0 +1,2 @@
+Infinite Health Player 1	0180DBD4
+No Health Player 2	0100FBD4

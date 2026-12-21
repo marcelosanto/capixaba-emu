@@ -1,0 +1,4 @@
+Score Max	019983DD+019982DD+019981DD
+Infinite Health	019980DD
+Infinite Fire	01325ADD
+Infinite Guard	01285DDD

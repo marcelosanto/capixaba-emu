@@ -1,0 +1,2 @@
+Infinite Ability Points	01020FC5
+Infinite Money	0199ECC3

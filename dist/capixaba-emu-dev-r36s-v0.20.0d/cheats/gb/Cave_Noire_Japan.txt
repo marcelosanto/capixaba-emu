@@ -1,0 +1,9 @@
+Current HP Modifier	010020C1
+Max HP Modifier	010024C1
+Attack Modifier	010029C1
+Defense Modifier	01002AC1
+Luck Modifier	010023C1
+Exit Always Open Quest 1	01006BC1
+Exit Always Open Quest 2	01006EC1
+Exit Always Open Quest 3	01096CC1+01006DC1
+Exit Always Open Quest 4	01096FC1+010070C1

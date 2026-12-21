@@ -1,0 +1,14 @@
+Infinite Health	01FF89C1
+Infinite Large Medipaks	0163ACC1
+Infinite Small Medipaks	0163ADC1
+Infinite Door Keys	0163AEC1
+Infinite Panel Pieces	0163AFC1
+Infinite Dynamite	0163B0C1
+Infinite Blue &amp; Red Diamonds	01FFB2C1
+Infinite Gold Bars	0163B3C1
+Have Iris, Snake Eye, Orb &amp; Nightmare Stone	01FFB5C1
+Have 3 Staff Segments	01FFB8C1
+Infinite Rapid Bullets	01638DC1
+Infinite Heavy Bullets	01638EC1
+Infinite Oxygen	01FF8AC1
+Have Snake Key	0163B1C1

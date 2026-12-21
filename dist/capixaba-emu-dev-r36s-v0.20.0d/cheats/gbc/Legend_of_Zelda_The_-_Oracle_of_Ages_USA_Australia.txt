@@ -1,0 +1,92 @@
+B Button Modifier	010088C6
+A Button Modifier	010089C6
+First Slot Modifier	01008AC6
+Second Slot Modifier	01008BC6
+Third Slot Modifier	01008CC6
+Fourth Slot Modifier	01008DC6
+Fifth Slot Modifier	01008EC6
+Sixth Slot Modifier	01008FC6
+Seventh Slot Modifier	010090C6
+Eighth Slot Modifier	010091C6
+Ninth Slot Modifier	010092C6
+Tenth Slot Modifier	010093C6
+Eleventh Slot Modifier	010094C6
+Twelvth Slot Modifier	010095C6
+Thirteenth Slot Modifier	010096C6
+Fourteenth Slot Modifier	010097C6
+Fifteenth Slot Modifier	010098C6
+Sixteenth Slot Modifier	010099C6
+Infinite Health (3 Hearts)	010CAAC6
+Infinite Hearts (Max)	0140AAC6
+Max Hearts	0140ABC6
+Pieces of Heart	0100ACC6
+Infinite Bombs	0132B0C6
+Switch Hook Modifier	0101B6C6
+Power Glove Modifier	0101B8C6
+Infinite Ember Seeds	0132B9C6
+Infinite Scent Seeds	0132BAC6
+Infinite Pegasus Seeds	0132BBC6
+Infinite Gale Seeds	0132BCC6
+Infinite Mystery Seeds	0132BDC6
+Have All Essences of Ages	01FFBFC6
+Space & Time Modifier	01002DCC
+Monster #	010081D0
+Monster Var	010082D0
+NPC #	010041D2
+NPC Var	010042D2
+Infinite Red Potion	01FF9FC6
+Poe Clock	0102A2C6
+Graveyard Key	0104A2C6
+Crown Key	0108A2C6
+Zora's Flippers	0102A3C6
+Mermaid Suit	0104A3C6
+Fairy Powder	0102A4C6
+Chevals Rope	0104A4C6
+Members Card	0108A4C6
+Intro Goron Letter	0102A5C6
+Lave Juice	0104A5C6
+Brothers Emblem	0108A5C6
+Walk Thru Walls	010033D0
+Link Movement Glitch	010104D0
+Always Have Floor-Covering Lavapits	01FFABCC
+Prize Modifier In Contests	0100DCCF
+Number of Times Contest Is Won Modifier	0100DDCF
+Always Win Contests	010CDECF
+Have All 4 Slates For Level 8 - Ancient Tomb	0104C3C6
+Force Game Restart	0102E0C2
+Hero Cave Infinite Keys	010172C6
+Level 1 Infinite Keys	010173C6
+Level 2 Infinite Keys	010174C6
+Level 3 Infinite Keys	010175C6
+Level 4 Infinite Keys	010176C6
+Level 5 Infinite Keys	010177C6
+Level 6 Infinite Keys	010178C6
+Level 7 Infinite Keys	010179C6
+Level 8 Infinite Keys	01017AC6
+Can't Load Up Sword	010206D2
+Able To Move Like Superman	010200D0
+Link Action Modifier	010031D0
+Link Turns Into Baby Link	010201D0
+Always Swimming Mode	01FF0FD0
+Able To Float And Walk On Air	01F00FD0
+Mega Moon Jump	019014D0
+Auto Jump	010604D0
+Can't Jump	01E015D0
+Windy Mode	018140D5
+Two-Faced Link	01241ED0
+Transparent Link	01441ED0
+Ice Skate Mode	017E20D0
+000 Death Counts	01001EC6
+Max Death Counts	01FF1EC6
+Have And Enable Mermaid Suit	010CA3C6
+Can Make Unlimited Blocks Using The Cane of Somaria	010100D7
+Access The Advance Shop On A GameBoy Color	01EA14CF
+Skip New Game FMV Sequence	0130D7C6
+Use Harp of Ages Anywhere	010134CC
+Enemy Changer	011681D0
+Maple Harasses You	011E41C6
+Red/Blue Switch	0100D2CD
+Shop Keeper Will Tell You A Secret	010242D5
+Shop Keeper Always Gone	01014BD5
+Start on Last Goron Dance Round	0107DACF
+Always 0 Mistakes In Goron Dance Game	0100DBCF

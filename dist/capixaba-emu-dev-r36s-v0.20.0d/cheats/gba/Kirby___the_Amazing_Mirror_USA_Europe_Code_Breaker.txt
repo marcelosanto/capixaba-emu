@@ -1,0 +1,8 @@
+Infinite Health	32020FE0 0006
+Infinite Lives	32020FE2 0003
+Infinite Whistle	32020FBC 0003
+Have All Mirror Pieces	32038970 00FF
+Have All Spray Paint In Collection	82038974 3FFF
+Have Sound Player And All Music/Sounds In Collection	82038978 07FF
+Have All Maps In Collection	8203897C 03FF
+Have All Vitality Upgrades In Collection	32038980 0004

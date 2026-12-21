@@ -1,0 +1,4 @@
+Infinite Energy	01121CCD
+Infinite Lives	01DD25CC
+Invincibility	01021DC2
+Power Up Modifier	0100B0C5

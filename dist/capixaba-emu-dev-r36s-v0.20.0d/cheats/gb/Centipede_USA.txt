@@ -1,0 +1,3 @@
+Infinite Lives	0103A0C2
+Punkte P1	01009FC6
+Punkte P2	0100B3C6

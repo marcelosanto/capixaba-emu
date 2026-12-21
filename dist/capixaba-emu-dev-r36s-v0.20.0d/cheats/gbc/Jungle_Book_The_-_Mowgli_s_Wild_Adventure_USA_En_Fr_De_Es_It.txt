@@ -1,0 +1,3 @@
+Infinite Apples	01066AC7
+Infinite Lives	010969C7
+Diamonds Modifier	010078C7

@@ -1,0 +1,2 @@
+Infinite Lives	010242C6
+Finish Stages Faster (Buggy)	010027C6

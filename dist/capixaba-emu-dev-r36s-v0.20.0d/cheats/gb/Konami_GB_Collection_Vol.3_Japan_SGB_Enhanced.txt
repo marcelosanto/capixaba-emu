@@ -1,0 +1,7 @@
+Infinite Health	010943C0
+Infinite Lives	010241C0
+Invincibility	011018C0
+Infinite Energy	0109C2D0
+Computer Has Zero Energy	0100C5D0
+Infinite Time	010025C5
+Automatically Beat Levels	010221C5+010022C5

@@ -1,0 +1,2 @@
+Infinite Lives	010902CD
+Infinite Health	012F1FD0

@@ -1,0 +1,10 @@
+Infinite HP	32002AEA 00A0
+Max HP	32002AEB 00A0
+Infinite Rupees	82002B00 03E7
+Invincible	3300119D 0003
+Have All Scrolls	82002B44 5555
+Have Flippers, Grip Ring, And Power Bracelets	32002B43 0055
+Have All Equipment (MUST Have Minish Cap)	82002B32 5555+82002B34 5555+82002B36 5554
+Have All Dungeon 1 Equipment	32002EAD 00FF
+Infinite 9 Dungeon 1 Keys	32002E9D 0009
+Actor Sprite	33002272 0001

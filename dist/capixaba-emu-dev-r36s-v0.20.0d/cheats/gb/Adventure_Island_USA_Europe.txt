@@ -1,0 +1,8 @@
+Infinite Energy	010F23C4
+Infinite Lives	010919C4
+Infinite Firebreathing Dino	01081AC4
+Infinite Tailswinging Dino	01081BC4
+Infinite Water Dino	01081CC4
+Infinite Bird Dino	01081DC4
+Infinite Throwing Axe	01081EC4
+Invincibility	010021C4

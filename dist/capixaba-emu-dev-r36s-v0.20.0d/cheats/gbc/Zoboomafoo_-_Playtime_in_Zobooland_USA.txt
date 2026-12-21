@@ -1,0 +1,3 @@
+Infinite Lives	010931C2
+Infinite Energy	01FF33C2
+Infinite Berries	0163F8C2

@@ -1,0 +1,2 @@
+Infinite Special	01044FD1
+Infinite Lives	01044ED1

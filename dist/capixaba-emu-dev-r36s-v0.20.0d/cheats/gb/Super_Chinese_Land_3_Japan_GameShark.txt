@@ -1,0 +1,3 @@
+Max HP	01FF8BC0
+Max KP	01FF8CC0
+Fast Experience Gain	01FF88C0

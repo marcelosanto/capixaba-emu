@@ -1,0 +1,7 @@
+Infinite Energy	010D89CC
+Invincibility	010408C0
+Infinite Hearts	010986CC
+Infinite Lives	0102C5C8
+Infinite Time	016382CC
+Full-Power Whip	0102D1C8
+Moon Jump	010101C0

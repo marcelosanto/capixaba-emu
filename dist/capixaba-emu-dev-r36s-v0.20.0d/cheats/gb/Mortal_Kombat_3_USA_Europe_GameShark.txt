@@ -1,0 +1,5 @@
+Infinite Time	0109DFC0
+P1 Infinite Lives	0103DBD4
+P2 No Health	010154CD
+Player 1 Is Shao Khan	0109CED4
+Player 2 Incapacitated	010167CD

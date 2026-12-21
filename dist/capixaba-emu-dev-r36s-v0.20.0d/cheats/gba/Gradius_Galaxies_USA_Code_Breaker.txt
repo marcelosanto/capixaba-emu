@@ -1,0 +1,7 @@
+Invincible	83004D90 0001
+Infinite Lives	83004D46 0009
+Quick Score Gain	83004D3C FFFF
+Max Score	83004D3C 423F+83004D3E 000F
+Super Speed Space Ship	33004D9D 0004
+Have All Powerups	83003A26 0000+33004DA8 0007
+Always Full Shield	33005984 0009

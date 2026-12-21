@@ -1,0 +1,5 @@
+Infinite Lives	0109E7C9
+Infinite Energy	0103EAC9
+Infinite Weapon 1 [Flash For Gizmo, Claw For Stripe Which is Already Infinite]	0163EEC9
+Infinite Weapon 2[Bow And Arrow For Gizmo, Ball Launcher Ammo For Stripe]	0163EDC9
+Max Item [Sunglasses For Gizmo , Bottled Water For Stripe Does Not Show Correct Number Until You Collect 1]	0163EFC9

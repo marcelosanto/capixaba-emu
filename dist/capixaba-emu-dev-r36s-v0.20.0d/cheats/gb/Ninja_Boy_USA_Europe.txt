@@ -1,0 +1,3 @@
+Invincibility	015A15C9
+Door Is Always Open	0100D9C9
+Infinite Lives For Jacks	010408C9

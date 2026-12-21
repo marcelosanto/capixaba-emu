@@ -1,0 +1,5 @@
+Always Get Straight Pieces	010903C2
+Get 10 000 Extra Points Each Time You Get Any Points	01FFA1C0
+No Piece Display Box Forever	01FF11C2
+Infinite Time Choosing Placements	011201C2
+Altered Music	01FFA3DF+01FFB3DF

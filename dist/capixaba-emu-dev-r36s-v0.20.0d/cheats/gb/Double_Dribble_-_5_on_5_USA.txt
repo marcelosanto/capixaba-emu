@@ -1,0 +1,5 @@
+Cpu Never Scores	010072C0
+Time Modifier (Seconds)	010074C0
+Time Modifier (Minutes)	010075C0
+Score Modifier (1st Player)	010070C0
+Score Modifier (2nd Player)	010072C0

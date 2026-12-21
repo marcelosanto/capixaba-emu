@@ -1,0 +1,3 @@
+Infinite Health	011F68C0
+Infinite Ammo	013FFAC1
+Infinite Lives	010565C0

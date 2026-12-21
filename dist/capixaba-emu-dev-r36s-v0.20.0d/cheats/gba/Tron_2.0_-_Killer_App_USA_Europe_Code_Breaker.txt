@@ -1,0 +1,5 @@
+Refill Health	33000984 00C8
+99 Keys	33000983 0063
+Have Best Chip Equipped	33000967 00FF
+Enable All Mini Games	3300091A 00FF
+Infinite Energy In Firewall	32036ADA 0003+32039106 0003

@@ -1,0 +1,7 @@
+Quick Score Gain	8200B0D8 FFFF
+Max Score	8200B0D8 423F+8200B0DA 000F
+Infinite Lives	8200B0E0 0005
+Infinite Health	8200B0E2 0064
+Infinite Ammo	8200B0E4 0063
+Have All Keys	8200B0E6 FFFF
+Have All Weapons	8200B0E8 0003

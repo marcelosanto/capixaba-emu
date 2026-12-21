@@ -1,0 +1,6 @@
+Infinite Flying Time	01FF12DF
+Max Flying Time	010213DF
+All Weapons	010216DF
+Infinite Lives	010517DF
+99 Vials	016318DF
+Max Lifebar	010415DF

@@ -1,0 +1,3 @@
+Infinite Health	3203D352 0003
+Infinite Lives	3203D358 0009
+Max Cheese Curls	3203D359 0063+3203D38D 0063

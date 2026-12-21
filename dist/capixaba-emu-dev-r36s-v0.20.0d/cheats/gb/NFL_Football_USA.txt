@@ -1,0 +1,4 @@
+Team 1 Score Modifier	01000AC4
+Team 2 Score Modifier	01000BC4
+Team 1 Scores 99	01990AC4
+Team 2 Scores 99	01990BC4

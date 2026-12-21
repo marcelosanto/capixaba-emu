@@ -1,0 +1,11 @@
+Always Max Power P1	330035C5 0060
+Infinite Health P1	330035C6 0029
+Max/Infinite Z Points P1	8300356C 423F+8300356E 000F
+Infinite Time	33004F8E 0000
+Infinite Z Points In Store	830001BC 967F+830001BE 0098
+Unlock All Bios	330002A9 000F
+Unlock All Fighters	83000A5C FFFF
+Unlock All Images	330002AA 0014
+Unlock All Songs	330002AB 0009
+Unlock All Modes	330002AC 0003
+Unlock All Settings	330002AD 0007

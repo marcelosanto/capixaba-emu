@@ -1,0 +1,3 @@
+Infinite Lives	01092EC6
+Infinite Energy	01072BC6
+Infinite Bombs	0105ECC3

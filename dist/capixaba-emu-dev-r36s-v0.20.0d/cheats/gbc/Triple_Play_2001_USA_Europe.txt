@@ -1,0 +1,5 @@
+Home Team Score Modifier	010003C2
+Away Team Score Modifier	010002C2
+Infintie Strikes	010022C2
+Infintie Balls	010021C2
+Infinite Outs	010023C2

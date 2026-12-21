@@ -1,0 +1,6 @@
+Infinite Lives	010380CC
+Invincibility [Galaga]	010030CE
+Infinite Lives [Galaxian]	010356C5
+Invincibility [Galaxian]	010000C3
+Infinite Lives - Both Players	010680CC
+Infinite Lives - Both Players	010456CC

@@ -1,0 +1,3 @@
+Infinite Health	33001C76 003F
+Infinite Bonus Room Time	33001CCF 0060
+Access All Worlds	33001BD3 0013

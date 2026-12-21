@@ -1,0 +1,3 @@
+Infinite Outs	83000768 0003
+Infinite Strikes	83002C2A 0000
+Infinite Balls	83002C2C 0000

@@ -1,0 +1,5 @@
+Infinite Health	33005025 0064
+Infinite Armor	33005024 0064
+Infinite Stars	33005031 0009
+Invincible	330050A2 0002
+Rapid Fire	3300518C 0000

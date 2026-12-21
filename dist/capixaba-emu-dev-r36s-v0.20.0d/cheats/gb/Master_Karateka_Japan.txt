@@ -1,0 +1,4 @@
+Infinite Power	01B20EC2
+Infinite Skill Points	01C096C2
+Infinite Health &amp; 1 hit Kill	01C80EC2+01002EC2
+Always have Throwing Star	011D16C2

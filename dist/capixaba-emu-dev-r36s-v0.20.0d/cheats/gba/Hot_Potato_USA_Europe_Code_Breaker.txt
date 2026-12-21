@@ -1,0 +1,3 @@
+Max Score	83004EC8 E0FF+83004ECA 05F5
+Max Special Spuds	33002811 0064
+Infinite Lives	83002812 2364

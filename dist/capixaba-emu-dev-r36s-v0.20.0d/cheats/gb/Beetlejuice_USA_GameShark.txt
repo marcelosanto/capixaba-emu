@@ -1,0 +1,2 @@
+Infinite Energy	01050CC9
+Infinite Lives	0103F9CA

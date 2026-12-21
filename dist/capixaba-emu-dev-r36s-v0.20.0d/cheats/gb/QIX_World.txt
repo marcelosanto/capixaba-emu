@@ -1,0 +1,7 @@
+Infinite Lives	010742C6
+Level Modifier	01BE3BC6
+Finish Stages Faster(buggy)	010027C6
+Infinite Lives	010242C6
+Infinite Time	01A0BCC4
+Sparks are Frozen & don't harm you	0100B4C0+0100B5C0+0100B6C0+0100B7C0
+Select game over cutscene	0100C2DF

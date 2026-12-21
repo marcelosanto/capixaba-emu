@@ -1,0 +1,2 @@
+Infinite Stat Points	83004DB4 0008
+Opponnent Scores 0	83000F12 0000

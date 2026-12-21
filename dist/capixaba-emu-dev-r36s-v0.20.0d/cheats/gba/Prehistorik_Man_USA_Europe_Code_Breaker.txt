@@ -1,0 +1,5 @@
+Infinite Health	33002BDC 0003
+Infinite Lives	33002BD8 0009
+Infinite Bones	83002BE8 03E7
+Max Jewels	83002E30 03E7
+Invincible	33002BFA 0019

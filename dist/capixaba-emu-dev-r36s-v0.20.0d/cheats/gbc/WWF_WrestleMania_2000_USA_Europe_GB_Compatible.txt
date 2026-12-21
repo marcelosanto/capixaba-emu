@@ -1,0 +1,9 @@
+Infinite Health P1	0164B8C0
+No Health P1	0100B8C0
+Infinite Health P2	0184F9C0
+No Health P2	0100F9C0
+Always Fight In Cage	010294C6
+Always Fight In Ring	010194C6
+Infinite Timer	0101BCC6
+Infinite Timer Out Of Ring	0100C0C6
+Always Able To Do Special P1	0103BFC0

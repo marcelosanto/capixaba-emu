@@ -1,0 +1,5 @@
+Infinite Spatulas	33000F32 0063
+Infinite Lives	33000F33 0063
+Infinite Health	330012FA 0000
+Invincible	330012FB 00C0
+Infinite Jellyfish	330012F5 0063

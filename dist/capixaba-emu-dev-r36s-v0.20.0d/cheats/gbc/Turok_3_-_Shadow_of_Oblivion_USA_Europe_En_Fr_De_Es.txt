@@ -1,0 +1,10 @@
+Infinite Health	016310CD
+Infinite Lives	016312CD
+Infinite Arrows Ammo	01630ACD
+Infinite Blade Launcher Ammo	01630BCD
+Infinite Pistol/Uzi/Chaingun Ammo	01630CCD
+Infinite Shotgun Ammo	01630DCD
+Infinite Missile Launcher Ammo	01630ECD
+Infinite Plama Rifle/Particle Accelerator Ammo	01630FCD
+Have Pistol	010102CD
+Have Uzi	010103CD

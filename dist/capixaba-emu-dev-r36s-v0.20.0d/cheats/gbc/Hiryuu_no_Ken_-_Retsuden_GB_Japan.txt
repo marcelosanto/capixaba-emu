@@ -1,0 +1,3 @@
+Invincibility	011013C3
+Bosses Die In 1 Hit	0100ACC2
+Infinite Magic Water	0109BDC2

@@ -1,0 +1,6 @@
+Max XP	820021D8 270F
+Infinite Health	32001F20 0014
+Infinite Lives	32001F04 0063
+Invincible	32001F38 0009
+Infinite Webbing	32010420 0014
+30 Thugs Defeated	3200C5A0 001E

@@ -1,0 +1,29 @@
+Invincibility	010408C0
+Infinite Lives	0102C5C8
+Full-Power Whip	0102D1C8
+Background Light Modifier [00-FF]	010093C8+010095C8+010097C8
+Moon Jump	010101C0
+Rock Castle Boss Health Modifier [00-FF]	010007CC
+Dracula's Castle Boss Health Modifier [00-FF]	010007C4
+Infinite Time	010982CC
+Infinite Hearts	010988CC
+Infinite Energy	010D89CC
+Enable Sound Test	010B20C5
+Infinite Hearts	010986CC
+Infinite Time	016382CC
+Weapon Modifier	0100D0C8
+Visible/Invisible Modifier	010009C0
+Cutscene/Screen Modifier	010080C8
+Alternate Invincibility Modifier	010008C0
+Freeze/Unfreeze Action In Game (Not Pause)	010084C8
+Music (BGM) And FX (Digital Sound Modifier	010085C8
+Boss Health Modifier Crystal Palace (00-FF)	010090CC
+Boss Health Modifier Rock Castle (00-FF)	010007CC
+Boss Health Modifier Cloud Castle (00-FF)	010007C7
+Boss Health Modifier Dracula Castle (00-FF)	010007C4
+Dracula Health Modifier Dracula Castle (00-FF)	010007CD
+Level Modifier	01BEC0C8
+Infinite Health	010D89CC
+Infinite Hearts	019A86CC
+Infinite Lives	0199C5C8
+Infinite Time	010D82CC

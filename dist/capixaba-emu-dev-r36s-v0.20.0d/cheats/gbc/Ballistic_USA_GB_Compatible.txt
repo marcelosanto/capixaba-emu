@@ -1,0 +1,4 @@
+Load Unused Super Game Boy Palette 2 Everywhere	010214CD
+Load Unused Super Game Boy Palette 1 Everywhere	010114CD
+Load Unused Super Game Boy Palette 1	010114CD
+Load Unused Super Game Boy Palette 2	010214CD

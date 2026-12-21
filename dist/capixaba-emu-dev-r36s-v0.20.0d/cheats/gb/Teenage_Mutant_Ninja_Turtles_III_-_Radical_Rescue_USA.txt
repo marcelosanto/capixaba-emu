@@ -1,0 +1,3 @@
+Infinite Lives	0103FAC0
+Infinite Health	01064CC1
+Only Need 1 Hit To Kill Boss	0100CDC0

@@ -1,0 +1,5 @@
+Infinite Health	32009364 002C
+Infinite Lives	33005296 0009
+Transparent	32009368 0002
+Have Billy Club	33005294 0001+33006492 0010
+Have Double Strength	33006496 0010

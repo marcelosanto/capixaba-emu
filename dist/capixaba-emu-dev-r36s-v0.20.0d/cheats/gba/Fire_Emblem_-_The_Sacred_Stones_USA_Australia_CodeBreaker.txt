@@ -1,0 +1,16 @@
+Have 50K	8202BCF8 C350
+Quick Level Up	3203A4F5 0063+3203A50B 0063+3203A55A 0063+3203A575 0063
+Have 999,999 Gold	8202BCF8 423F+8202BCFA 000F
+Position 1: Faster Level Gain	3202BE55 0063
+Position 2: Faster Level Gain	3202BE9D 0063
+Position 3: Faster Level Gain	3202BEE5 0063
+Position 4: Faster Level Gain	3202BF2D 0063
+Position 5: Faster Level Gain	3202BF75 0063
+Position 6: Faster Level Gain	3202BFBD 0063
+Position 6: Faster Level Gain	3202C005 0063
+Position 7: Faster Level Gain	3202C005 0063
+Position 8: Faster Level Gain	3202C04D 0063
+Position 9: Faster Level Gain	3202C095 0063
+Position 10: Faster Level Gain	3202C0DD 0063
+Position 11: Faster Level Gain	3202C125 0063
+Position 12: Faster Level Gain	3202C16D 0063

@@ -1,0 +1,4 @@
+Infinite Lives	82006FD4 001F
+Infinite Health	82006FCC 0064
+Infinite Disguises	32006FE3 0009
+Invincible	83000318 006E

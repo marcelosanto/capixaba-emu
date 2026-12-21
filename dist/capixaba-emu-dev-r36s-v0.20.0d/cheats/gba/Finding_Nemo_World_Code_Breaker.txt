@@ -1,0 +1,2 @@
+Max Air Rings	32002F74 0009
+Max Star Rings	32002F78 0063

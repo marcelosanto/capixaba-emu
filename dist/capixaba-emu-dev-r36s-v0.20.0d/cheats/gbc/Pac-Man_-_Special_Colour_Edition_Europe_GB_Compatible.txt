@@ -1,0 +1,3 @@
+Infinite Lives	010641D6
+Infinite Power Pill Time	01FF58D6
+Infinite Rests - Puzzle Mode	010920C4

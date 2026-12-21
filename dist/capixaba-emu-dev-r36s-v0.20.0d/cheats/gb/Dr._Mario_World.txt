@@ -1,0 +1,3 @@
+Always Get Pill Modifier	010013C2
+Pill Colour Modifier	010013C2
+Postion Of Pill Falling Modifier	010013C3

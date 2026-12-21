@@ -1,0 +1,4 @@
+Infinite Lives	010323CD
+Infinite Time	010558CD
+Infinite Energy Alt	010A12CE
+Invincibility	01051FCE

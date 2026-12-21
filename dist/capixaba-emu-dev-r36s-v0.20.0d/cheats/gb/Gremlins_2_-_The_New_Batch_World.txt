@@ -1,0 +1,4 @@
+Infinite Health	0108C6C0
+Infinite Lives	0102C5C0
+Invincibility	0102CBC0
+Levitate & walk in air	0101C4C0

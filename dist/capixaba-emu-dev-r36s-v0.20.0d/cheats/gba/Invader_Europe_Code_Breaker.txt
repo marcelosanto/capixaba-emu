@@ -1,0 +1,10 @@
+Invincible	33000F40 0004
+Infinite Ships	3300107A 000A
+Infinite Bombs	3300107B 0009
+Infinite Credits	33001228 0009
+Max Speed	3300107E 0038
+Stop Timer	330013E0 0000
+Weapon 1 Upgraded	33000F91 0002
+Weapon 2 Upgraded	33000FD9 0002
+Rapid Fire Weapon 1	33000F84 0000
+Rapid Fire Weapon 2	33000FCC 0000

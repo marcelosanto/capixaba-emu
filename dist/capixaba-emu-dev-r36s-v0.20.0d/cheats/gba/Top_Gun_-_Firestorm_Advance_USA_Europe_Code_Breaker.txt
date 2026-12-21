@@ -1,0 +1,7 @@
+Infinite Health	330071F8 002A
+Infinite Lives	33000AF8 0009
+Infinite Fuel	33000500 002A
+Infinite Bombs	33005AFC 0063
+Infinite Guided Missiles	33005AF8 0063
+Infinite Rockets	33005AF4 0063
+All Weapons	33000AF0 0005

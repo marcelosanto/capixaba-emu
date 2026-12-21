@@ -1,0 +1,3 @@
+Infinite Lives	0199AEC0
+Max Gobbos	0199AFC0
+Max Crystals	0199ADC0

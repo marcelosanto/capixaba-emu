@@ -1,0 +1,5 @@
+Always Place 1st	33002865 0003
+Have All Tuned Parts	33001CF0 007F+33001CF2 0055
+Unlock Kart	33001CFC 0001
+Unlock Wireframe	33001CFD 0001
+Unlock Radio Con	33001CFE 0001

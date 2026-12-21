@@ -1,0 +1,3 @@
+Infinite Lives	01050CDE
+Infinite Time	01397AC3
+Infinite Retries	01090CDE

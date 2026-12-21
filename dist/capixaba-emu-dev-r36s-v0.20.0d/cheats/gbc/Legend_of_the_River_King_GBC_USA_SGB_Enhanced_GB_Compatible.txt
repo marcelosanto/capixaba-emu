@@ -1,0 +1,14 @@
+Infinite Health	01FF25D2
+Infinite Gold	01FF29D2
+All Fish	01FF26D2
+Funland	01FF27D2+01FF28D2
+Infinite Health	01FFCFC9
+Infinite Money	0125D4C9
+Infinite Worm	0109EBC9
+Infinite Grub	0109ECC9
+Infinite Insect	0109EDC9
+Infinite Red Larva	0109EEC9
+Infinite Larva	0109EFC9
+Infinite Dough Ball	0109F0C9
+Infinite Small Fish	0109F1C9
+Infinite Frog	0109F2C9

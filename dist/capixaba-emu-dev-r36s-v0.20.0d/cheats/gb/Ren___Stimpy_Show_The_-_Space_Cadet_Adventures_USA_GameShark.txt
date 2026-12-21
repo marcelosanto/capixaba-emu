@@ -1,0 +1,4 @@
+Zero Gravity	01F0B0D8
+Background Doesn't Scroll	01004FC1
+FAKE Infinite Health, Jumbled Background	0100EDD9
+Infinite Coin Tosses	0103C1DD

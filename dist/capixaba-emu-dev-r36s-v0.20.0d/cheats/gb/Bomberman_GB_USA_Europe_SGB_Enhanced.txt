@@ -1,0 +1,6 @@
+Infinite Time	010686C5
+Infinite Time	010433C0
+Infinite Lives	010306C1
+Explosions Modifier [00-07]	010037C1
+Place Bombs Modifier	010035C1
+Invincibility	015922C8

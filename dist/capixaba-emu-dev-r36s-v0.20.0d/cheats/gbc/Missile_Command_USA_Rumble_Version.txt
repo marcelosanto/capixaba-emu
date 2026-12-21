@@ -1,0 +1,2 @@
+Infinite Missiles Left Side	010F94C0
+Infinite Missiles Right Side	010F95C0

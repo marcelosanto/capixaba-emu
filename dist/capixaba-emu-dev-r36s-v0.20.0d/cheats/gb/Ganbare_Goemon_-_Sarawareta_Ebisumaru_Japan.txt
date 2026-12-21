@@ -1,0 +1,5 @@
+Infinite Lives	010241C0
+Infinite Energy	010943C0
+Invincibility	01026CC0
+Infinite Money	019947C0
+Have The 7 Jewels	010732C0

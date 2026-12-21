@@ -1,0 +1,8 @@
+Stop Timer	83006D44 0000
+Infinite HP	33006D30 0096
+Infinite GF	33006D32 0096
+Infinite Art Ammo	33006D34 0005
+MetalGun Power Maxed	320041DB 0005
+Have 4 Crystals	320041DC 0004
+All Badges	320041DF 001F
+All Arts	320041E0 001F

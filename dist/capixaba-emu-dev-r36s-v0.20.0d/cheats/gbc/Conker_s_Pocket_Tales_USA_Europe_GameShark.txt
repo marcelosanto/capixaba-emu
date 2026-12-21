@@ -1,0 +1,2 @@
+Infinite Lives	0109D6CE+0109D7CE
+Infinite Slingshot Ammo (Upon Pickup)	0109D9CE+0109DACE

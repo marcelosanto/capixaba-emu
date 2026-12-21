@@ -1,0 +1,3 @@
+Infinite Outs	3300013C 0000
+Infinite Strikes	3300013B 0000
+Infinite Balls	3300013A 0001

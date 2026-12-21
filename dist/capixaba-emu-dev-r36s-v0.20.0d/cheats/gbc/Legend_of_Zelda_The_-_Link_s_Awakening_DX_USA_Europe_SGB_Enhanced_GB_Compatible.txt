@@ -1,0 +1,61 @@
+Have All Pictures	01FF0CDC+010F0DDC
+B-Button Slot	010000DB
+A-Button Slot	010001DB
+Reserve Slot #1	010002DB
+Reserve Slot #2	010003DB
+Reserve Slot #3	010004DB
+Reserve Slot #4	010005DB
+Reserve Slot #5	010006DB
+Reserve Slot #6	010007DB
+Reserve Slot #7	010008DB
+Reserve Slot #8	010009DB
+Reserve Slot #9	01000ADB
+Reserve Slot #10	01000BDB
+Infinite Arrows	013045DB
+Infinite Bombs	01304DDB
+Infinite Magic Powder	01304CDB
+Bracelet Level Modifier	010043DB
+Shield Level Modifier	010044DB
+Sword Level Modifier	01004EDB
+Tunic Modifier	01000FDC
+BowWow Modifier	010056DB
+Infinite Small Keys	0101D0DB
+Map Position Modifier	010054DB
+Mad Chicken Disease	0123B0C2
+Stealing Prevention	010046DB
+Flippers	01010CDB
+Crazy Tracy's Medicine	01010DDB
+Full Moon Cello	010265DB
+Conch Horn	010266DB
+Sea Lily Bell	010267DB
+Surf Harp	010268DB
+Wind Marimba	010269DB
+Coral Triangle	01026ADB
+Organ Of Evening Calm	01026BDB
+Thunder Drum	01026CDB
+Map	0101CCDB
+Compass	0101CDDB
+Stone Beak	0101CEDB
+Magnifying Glass	010E0EDB
+All 5 Golden Leaves	010515DB
+Secret Doors All Around Koholint Island	010014D7
+Always Have Sword In Hand	01026AC1
+Infinite Health	01185ADB
+Invincible	013CC7DB
+Infinite Rupees	01FF5EDB
+Max Hearts	01705BDB
+Ocarina Has All The Songs	010749DB
+Fly	010046C1
+Jump Height Modifier (00-Low & FF-High)	010049C1
+Become Dark Link	0134C7DB
+Marin Modifier	010173DB
+Rooster Modifier	01017BDB
+See The End Of The Game	010195DB
+Always Able To Run	01204AC1
+Have Toadstool	01014BDB
+Have All Pictures (Alternate Version of Picture 1, Line 2 Code)	018F0DDC
+Music Modifier	013669D3
+Buy Item Modifier	010107C5
+Game Save Select Modifier	0100A6DB
+Spider Man Link	0170C8DB
+Walk Thru Walls Code	01100AC1

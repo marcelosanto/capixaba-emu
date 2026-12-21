@@ -1,0 +1,4 @@
+Infinite Health	33002600 0005
+Infinite Lives	33002604 0003
+Infinite Wands	33002602 0063
+Have All Items	33004555 000F

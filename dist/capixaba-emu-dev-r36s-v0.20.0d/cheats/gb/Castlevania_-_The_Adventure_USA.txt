@@ -1,0 +1,21 @@
+2x Speed	015F0BC0
+Infinite Health	010A19C5
+Infinite Time	015936C4
+Always Have Metal Whip	01021CC5
+Infinite Lives	010940C0
+Invincible	010F2CC0
+Level 2 Boss Health Modifier	010031C4
+Max Score	019933C0+019934C0+019935C0+019936C0
+Always Have Whip Power-Ups	01021CC5+01801DC5
+Crazy Moon Jump	010110C5
+Glide Walk	010016C5
+Candles Reappear	010000CB
+Timbre Modifier [00-FF]	01000DC1+01000EC1
+Fly	01010DC5
+Visible/Invisible Modifier	010000C5
+Music Tempo	01000CC1
+Tetris Mode (0-F)	010000C4
+Cutscene/Screen Modifier	010106C0
+Boss Health Modifier A	010019C6
+Boss Health Modifier B	010231C4
+Stage Select	01012BC0

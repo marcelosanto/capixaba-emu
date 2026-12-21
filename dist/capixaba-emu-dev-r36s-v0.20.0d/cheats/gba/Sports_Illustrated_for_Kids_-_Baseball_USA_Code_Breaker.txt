@@ -1,0 +1,7 @@
+Infinite Outs	83004F90 0000
+Infinite Strikes	83005034 0000
+Infinite Balls	83005054 0000
+Home Team Scores 150	83005058 0096
+Home Team Scores 0	83005058 0000
+Away Team Scores 150	83004FF4 0096
+Away Team Scores 0	83004FF4 0000

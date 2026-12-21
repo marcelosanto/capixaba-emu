@@ -1,0 +1,2 @@
+Infinite Health	010400C9
+All Paws Collected When You Pick Up One	010807C9

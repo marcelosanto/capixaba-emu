@@ -1,0 +1,2 @@
+Infinite Time	82004A44 003C
+Infinite Health	32004A68 0004

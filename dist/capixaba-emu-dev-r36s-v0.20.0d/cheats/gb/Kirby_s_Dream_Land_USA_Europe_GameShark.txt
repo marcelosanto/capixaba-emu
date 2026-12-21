@@ -1,0 +1,12 @@
+Invincibility	0146F5D3
+Infinite Lives	010589D0
+Infinite HP	010A86D0
+Max HP	010A87D0
+Destroy Most Enemies Coming Your Way	010062D1
+Cut-Up Kirby	015004C0
+Split-Up Kirby	013005C0
+No Clipping	01013FD0
+Take Off All Invisible Barriers	01FF42D0
+Play the secret "Extra Game"	01013AD0
+1 Shot All Bosses	01019BD3
+Instant Kirby Dance	01FF68D0+01C967D0

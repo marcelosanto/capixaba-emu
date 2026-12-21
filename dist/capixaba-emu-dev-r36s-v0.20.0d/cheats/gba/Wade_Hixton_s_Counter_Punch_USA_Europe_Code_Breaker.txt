@@ -1,0 +1,6 @@
+Infinite Health	330012D2 005A
+Infinite Stamina	830011BE 0230
+Infinite Time	33001190 0063
+No Power Bar P2	83001326 0000
+Full Super Bar	330012DA 003E
+Infinite Money	830011D4 FFFF

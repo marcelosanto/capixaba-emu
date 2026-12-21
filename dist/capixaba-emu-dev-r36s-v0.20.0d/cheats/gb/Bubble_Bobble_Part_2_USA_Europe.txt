@@ -1,0 +1,8 @@
+Infinite Energy	010307CE
+Infinite Lives	010906CE
+Invincibility	018171C1
+Enemy Left Modifier	01009CC4
+Have The 3 Keys	01FF5DCE
+Infinite Lives	01096AC1
+Double Rainbows	0102B7C1
+Have All Diamonds	01FF71C1

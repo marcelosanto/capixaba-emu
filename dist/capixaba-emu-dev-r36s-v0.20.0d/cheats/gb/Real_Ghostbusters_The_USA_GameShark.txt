@@ -1,0 +1,5 @@
+Infinite Health	01063EC3
+Infinite Time	010139C3
+0 Stars	01003BC3
+Invincibility	0129D2C6
+Infinite Lives	010935D6

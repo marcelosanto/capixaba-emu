@@ -1,0 +1,4 @@
+P1 Score Once To Win	33003430 0004
+P1 Always Scores 0	33003430 0000
+P2 Score Once To Win	33003431 0004
+P2 Always Scores 0	33003431 0000

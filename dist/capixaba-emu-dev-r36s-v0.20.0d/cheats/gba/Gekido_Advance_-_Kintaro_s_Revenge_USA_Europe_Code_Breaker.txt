@@ -1,0 +1,4 @@
+Invincible	330021C4 0040
+Infinite Health	330021A4 003F
+Infinite Special Meter	330021A0 00FF
+Infinite Continues	33000BE0 0009

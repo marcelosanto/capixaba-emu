@@ -1,0 +1,4 @@
+Infinite Fuel	016FE6C0
+Have All 5 Gems	010584C2
+Infinite Time	013087C2
+Infinite Air	01098AC2

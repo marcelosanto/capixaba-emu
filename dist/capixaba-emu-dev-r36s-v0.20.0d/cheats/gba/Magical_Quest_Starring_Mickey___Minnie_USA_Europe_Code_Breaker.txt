@@ -1,0 +1,6 @@
+Infinite Health	320008EA 0004
+Infinite Lives	32000985 0009
+Infinite Magic	320008F1 0020
+Infinite Water	320008F3 0020
+999 Coins	820008E4 0999
+Have All Costumes	320008FB 0001+820008FC 0101

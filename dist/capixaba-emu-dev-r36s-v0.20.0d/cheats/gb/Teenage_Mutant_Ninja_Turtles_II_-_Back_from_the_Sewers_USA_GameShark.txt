@@ -1,0 +1,3 @@
+Infinite Health	010CB3C7
+Infinite Health (Alternate)	010CB3C7
+Cannot Lose Any Turtles	01FF80C9+010CC0C7+010CC1C7+010CC2C7+010CC3C7

@@ -1,0 +1,3 @@
+Infinite Lives	010565D4
+Automatically Clear Levels	010096D5
+Infinite Lives	010965D4

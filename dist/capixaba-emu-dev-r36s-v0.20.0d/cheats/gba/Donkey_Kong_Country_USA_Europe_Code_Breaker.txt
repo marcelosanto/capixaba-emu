@@ -1,0 +1,8 @@
+Transparent	3300133C 0002
+Infinite Lives	33000FC8 0009
+1 Winky = 3	33001007 0002
+1 Rambi = 3	33001004 0002
+1 Expresso = 3	33001005 0002
+1 Enguarde = 3	33001006 0002
+Access Funky	33001187 0001
+Access All Areas	83001040 FFFF

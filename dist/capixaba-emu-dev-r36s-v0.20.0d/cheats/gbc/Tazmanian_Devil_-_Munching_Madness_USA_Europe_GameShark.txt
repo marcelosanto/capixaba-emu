@@ -1,0 +1,5 @@
+Infinite Lives	01047AD1
+Infinite Health	013213C0
+Infinite Food Meter	013281C0+013282C0
+Infinite Medallions	01057BD1
+50 Apples	013281C0

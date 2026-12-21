@@ -1,0 +1,4 @@
+Infinite Energy	012F0DC6
+Infinite Lives	01030EC6
+Invincible	01A533C6
+Infinite Time - Stage 8	0109FBC9

@@ -1,0 +1,6 @@
+Infinite HP	32003CEC 00C8
+Infinite Chakra	82003CF0 2000
+Infinite Time	82015974 012C
+Max Yellow Symbols	330011B8 0063
+Infinite Lives	33001195 0063
+Unlock Kakashi	8300135E FFFF

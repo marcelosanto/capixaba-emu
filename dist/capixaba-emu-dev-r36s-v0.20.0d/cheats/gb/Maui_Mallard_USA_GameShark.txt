@@ -1,0 +1,2 @@
+Infinite Lives	01051FDE
+Infinite Ammo	010925DE

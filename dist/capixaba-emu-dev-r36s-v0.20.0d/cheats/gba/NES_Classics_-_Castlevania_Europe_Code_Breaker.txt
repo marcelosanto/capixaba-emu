@@ -1,0 +1,3 @@
+Infinite Time	33007242 0099
+Infinite Health	33007245 0040
+Infinite Hearts	33007271 0063

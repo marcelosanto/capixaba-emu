@@ -1,0 +1,4 @@
+Invincibility After One Hit	017F45D5
+Infinite Torpedos	01054FD1
+Infinite Lives	01044ED1
+Infinite Special	01044FD1

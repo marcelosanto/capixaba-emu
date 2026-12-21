@@ -1,0 +1,10 @@
+Infinite Health	019021D5
+Infinite Lives	010965D3
+All Body Parts	01FF83D3
+Have Sub-Tank 1	01FF68D3
+Have Sub-Tank 2	01FF69D3
+Have Sub-Tank 3	01FF6AD3
+Have Sub-Tank 4	01FF6BD3
+Have Infinite Zero Energy	011C7DD3
+Have Maximum Health	012084D3
+Have All Health Containers Collected	01FF9BD3

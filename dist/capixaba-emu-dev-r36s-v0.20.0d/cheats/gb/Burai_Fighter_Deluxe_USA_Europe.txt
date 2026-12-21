@@ -1,0 +1,2 @@
+Infinite Lives	0104C9C0
+No Enemies	0100DBC0

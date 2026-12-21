@@ -1,0 +1,2 @@
+Team 1 Score Modifier	010000C1
+Team 2 Score Modifier	010008C1

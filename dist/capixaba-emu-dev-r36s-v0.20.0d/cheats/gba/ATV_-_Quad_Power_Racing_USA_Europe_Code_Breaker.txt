@@ -1,0 +1,2 @@
+Always Place 1st	820003A0 0000
+Unlock Pro/Open Modes	33000020 00FF

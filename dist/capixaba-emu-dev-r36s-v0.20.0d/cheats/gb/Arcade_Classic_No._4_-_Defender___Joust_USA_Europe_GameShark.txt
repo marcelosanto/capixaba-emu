@@ -1,0 +1,3 @@
+Infinite Lives (Defender)	0104E8D4
+Infinite Bombs (Defender)	0104EAD4
+Infinite Lives (Joust)	010351C2

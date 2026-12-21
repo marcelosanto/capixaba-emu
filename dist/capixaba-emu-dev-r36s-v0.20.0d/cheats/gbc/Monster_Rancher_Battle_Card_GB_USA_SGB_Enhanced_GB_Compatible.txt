@@ -1,0 +1,56 @@
+Infinite Gut Points	010F15C2
+Infinite Health [1st Position]	010FF6C1
+Infinite Health [2nd Position]	010FF7C1
+Infinite Health [3rd Position]	010FF8C1
+Beat 1 Character To Win	0100FBC1+0100FAC1
+Infinite Downer	01636FD0
+Infinite Downer S	016370D0
+Infinite Downer Ex	016371D0
+Infinite Mo Downer	016372D0
+Infinite Downer L	016373D0
+Infinite Aldowner	016374D0
+Infinite AldownerG	016375D0
+Infinite Upper	016376D0
+Infinite Upper S	016377D0
+Infinite Upper Ex	016378D0
+Infinite Mo Upper	016379D0
+Infinite Mo UpperL	01637AD0
+Infinite Alupper	01637BD0
+Infinite Alupper G	01637CD0
+Infinite Mischief	01637DD0
+Infinite Dummy	01637ED0+01637FD0
+Infinite Launcher	016380D0
+Infinite Hypnosis	016381D0
+Infinite Coinheads	016382D0
+Infinite Cointails	016383D0
+Infinite Item Eater	016384D0
+Infinite Mirror	016385D0
+Infinite Fit Shoes	016386D0
+Infinite Skates	016387D0
+Infinite Gumboots	016388D0
+Infinite Airkicks	016389D0
+Infinite Dragosole	01638AD0
+Infinite Ironshoes	01638BD0
+Infinite Sandal	01638CD0
+Infinite Ringshoes	01638DD0
+Infinite Flyboots	01638ED0
+Infinite Shovel	01638FD0
+Infinite MilkStuff	016390D0
+Infinite Po's Nose	016391D0
+Infinite Candarope	016392D0
+Infinite Sis Lens	016393D0
+Infinite Fat Lens	016394D0
+Infinite Pure Water	016395D0
+Infinite Deep Water	016396D0
+Infinite Rich Badge	016397D0
+Infinite Luxe Badge	016398D0
+Infinite Mirrorcle	016399D0
+Infinite WondaCoin	01639AD0
+Infinite Disc?	01639BD0
+Infinite Old-Paint	01639CD0
+Infinite Coinsack	01639DD0
+Infinite Team Box	01639ED0
+Infinite Feather	01639FD0
+Infinite Alupper	01637CD0
+Infinite Dummy	01637ED0
+Infinite Dummy	01637FD0

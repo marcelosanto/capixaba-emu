@@ -1,0 +1,18 @@
+Infinite Health &amp; Walk Through Enemies [Doesn't Work For Electric Grids]	010F50C0
+Infinite Bullets	010F52C0
+Infinite Darts	010F53C0
+Infinite Grenades	010F54C0
+Infinite Bollas	010F55C0
+Can't Use Weapons	010F56C0
+Weapon Modifier	010056C0
+Have All Raptor Eggs	010077C0+010078C0+010079C0+01007AC0+01007BC0+01007CC0+01007DC0+01007EC0+01007FC0+010080C0+010081C0+010082C0+010083C0+010084C0+010085C0+010086C0+010087C0+010088C0+010089C0+01008AC0+01008BC0
+Infinite Lives	010A41C0
+Have Access To Bunkers [Level 1]	01016BC0+01016CC0
+Have Access To Main Computer [South East Bunker]	01016DC0
+Have Access To Remote Computer Poles	01016EC0
+Points Modifier	01993DC0+01993EC0+01993FC0+019940C0
+Infinite Continues	010942C0
+All Switches On [Beach Utility Shed]	01015EC0+01015FC0+010160C0+010161C0
+Walk Through Objects	01FFECC1
+Level Modifier	010044C0
+Weapon Modifier	010056C0

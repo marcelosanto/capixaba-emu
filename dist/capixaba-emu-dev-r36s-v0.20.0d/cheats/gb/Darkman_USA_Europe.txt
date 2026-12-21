@@ -1,0 +1,4 @@
+Infinite Time	016489C0
+Infinite Health	016418C4
+Invincibility	018BB6C0
+Infinite Lives	01038AC0

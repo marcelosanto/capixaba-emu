@@ -1,0 +1,3 @@
+Infinite Skill Points	830010F4 0063
+Infinite Gold	83002154 FFFF
+Max Gold	83002154 E0FF+83002156 05F5

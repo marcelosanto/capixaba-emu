@@ -1,0 +1,2 @@
+Infinite Health	01C92BC8
+Infinite Lantern	014EE3C8

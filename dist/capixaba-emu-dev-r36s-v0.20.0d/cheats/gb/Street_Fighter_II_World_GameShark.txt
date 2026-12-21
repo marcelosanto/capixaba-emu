@@ -1,0 +1,26 @@
+P1 Invincible	0170C0C0
+P1 Always Ryu	010200C0
+P2 Always Ryu	010200C1
+P1 Always Ken	010400C0
+P2 Always Ken	010400C1
+P1 Always Chun-Li	010600C0
+P2 Always Chun-Li	010600C1
+P1 Always Guile	010800C0
+P2 Always Guile	010800C1
+P1 Always Zangief	010A00C0
+P2 Always Zangief	010A00C0
+P1 Always Blanka	010C00C0
+P2 Always Blanka	010C00C1
+P1 Always Balrog	010E00C0
+P2 Always Balrog	010E00C1
+P1 Always Sagat	011000C0
+P2 Always Sagat	011000C1
+P1 Always M. Bison	011200C0
+P2 Always M. Bison	011200C1
+P1 Invincible	0120C0C0
+P2 Invincible	0120C0C1
+Messed-Up P1	0118E6C0
+Messed-Up P2	0118E6C1
+P1 Can Walk On Air	015A3BC0
+P2 Can Walk On Air	015A3BC0
+Infinite Time	01092ADF

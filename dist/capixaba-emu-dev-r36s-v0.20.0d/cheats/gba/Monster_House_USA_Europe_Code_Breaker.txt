@@ -1,0 +1,9 @@
+Infinite Health	82003E9E 0000+32003EA0 0000
+Infinite Camera Photos	32003E0C 0063
+Infinite Slingshot	32003E0A 0063
+Infinite Cold Syrup	32003E08 0063
+Infinite Water Balloon	32003E06 0063
+Infinite Water-Guns	820037D0 0320+820037D2 04B0+820037D4 0320
+All Maps	82004736 0FFE
+Always Have 9 keys (Normal Small Keys)	32003E14 0009
+Rooms Always Have Light (Don't Use This On 3rd Floor Basement)	32003ADA 0010

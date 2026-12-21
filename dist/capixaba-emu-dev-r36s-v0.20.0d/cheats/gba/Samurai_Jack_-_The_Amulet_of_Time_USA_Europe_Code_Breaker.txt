@@ -1,0 +1,6 @@
+Infinite Health	8200C25C 03E7
+Maximum Health	8200C1EE 03E7
+Infinite Special	8200C260 03E7
+Maximum Special	8200C1F2 03E7
+Stop Timer	8200C1E4 0000
+Have All Collected	8200C24C FFFF

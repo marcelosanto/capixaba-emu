@@ -1,0 +1,2 @@
+Enemy Hp Is Zero	01007DC4
+No Enemy Ap	01007CC4

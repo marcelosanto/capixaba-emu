@@ -1,0 +1,11 @@
+Home Team Scores 255	32012916 00FF
+Home Team Scores 99	32012916 0063
+Home Team Scores 0	32012916 0000
+Away Team Scores 255	32012936 00FF
+Away Team Scores 99	32012936 0063
+Away Team Scores 0	32012936 0000
+Infinite Strikes	320227D8 0000
+Infinite Balls	320227D9 0000
+Infinite Outs	320227DA 0000
+Always Full Count	820227D8 0302
+Always Full Count & 2 Outs	820227D8 0302+320227DA 0002

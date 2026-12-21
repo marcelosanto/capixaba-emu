@@ -1,0 +1,24 @@
+Infinite Health	820325BE 0082
+Infinite Tries	820325BC 0009
+Max Dee Dee's	32032610 0063
+Have Wrench	320325E0 0003
+Have Screwdriver	320325E2 0004
+Have Pliers	320325E4 0005
+Have Soldering Tool	320325E6 0006
+Have Hammer	320325E8 0007
+Have Drill	320325EA 0008
+Have Zap-a-tron	320325EC 0009
+Have Splurgerator	320325EE 000B
+Have Green Keycard	320325F0 000C
+Have Blue Keycard	320325F2 000D
+Have Red Keycard	320325F4 000E
+Have Yellow Keycard	320325F6 000F
+Have Brown Keycard	320325F8 0010
+Have Green Key	320325FA 0012
+Have Red Key	320325FC 0013
+Have Yellow Key	320325FE 0014
+Have Red Gem	32032600 0016
+Have Green Gem	32032602 0017
+Have Blue Gem	32032604 0018
+Have Yellow Gem	32032606 0019
+Have Yellow Pill	32032608 0015

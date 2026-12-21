@@ -1,0 +1,6 @@
+Infinite Health	01FF5AC4
+Ultra Fast Speed	010035C4
+Stop Timer	01800AC4
+Player 1 Modifier	01002EC4
+Player 2 Modifier	010083C4
+Secret Street stage	010902C7

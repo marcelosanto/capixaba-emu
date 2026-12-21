@@ -1,0 +1,3 @@
+Infinite Energy	01FF28C3
+Max Cash	01FF7AC3
+Quick Level Up	01FF2EC3

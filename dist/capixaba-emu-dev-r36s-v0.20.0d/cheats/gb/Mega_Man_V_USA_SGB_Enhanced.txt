@@ -1,0 +1,31 @@
+Infinite Energy	01989EDE
+Infinite Lives	010334DF
+Infinite PCs	01C83DDF
+Infinite TA	0198A4DE
+Have RC	01429CDE
+Infinite RC	01989FDE
+Have JU	01429DDE
+Infinite JU	0198A7DE
+Have MA	01509CDE
+Infinite MA	0198A2DE
+Have ME	01459CDE
+Infinite ME	0198A0DE
+Have VE	01489CDE
+Infinite VE	01A0A1DE
+Have NE	01619CDE
+Infinite NE	0198A3DE
+Have RJ	01439DDE
+Infinite RJ	0198A6DE
+Have SA	01449DDE
+Infinite SA	0198A8DE
+Have PL	01489DDE
+Infinite PL	0198A9DE
+Have UR	01759DDE
+Infinite UR	0198AADE
+Infinite EA	0198A5DE
+Invincibility	01013AD7
+Infinite Weapon Power	01002EC2
+Have Turbo Arm At Max Power	010233DF
+Enable Debug Invincibility	010209DF
+Disable Debug Invincibility	010009DF
+Title Screen Music Modifier	01BA3BCB

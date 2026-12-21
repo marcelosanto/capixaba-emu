@@ -1,0 +1,138 @@
+Secondary Character 3	019FD5C8
+Infinite Money	01998FCC+01998ECC+01998DCC
+Blinking Character	010408C0+01F507C0+01D500C0+019D0FC0
+Item Slot 1	01007CCC
+Item Slot 2	01007ECC
+Item Slot 3	010080CC
+Item Slot 4	010082CC
+Item Slot 5	010084CC
+Item Slot 6	010086CC
+Item Slot 7	010088CC
+Item Slot 8	01008ACC
+Max Item Slot 1	01FF7DCC
+Max Item Slot 2	01FF7FCC
+Max Item Slot 3	01FF81CC
+Max Item Slot 4	01FF83CC
+Max Item Slot 5	01FF85CC
+Max Item Slot 6	01FF87CC
+Max Item Slot 7	01FF89CC
+Max Item Slot 8	01FF8BCC
+Status Modifier	010000CC
+ID Modifier	010005CC
+Infinite HP Modifier [Smaller]	010006CC
+Infinite HP Modifier [Large]	010007CC
+Max HP Modifier [Smaller]	010008CC
+Max HP Modifier [Large]	010009CC
+Heart Modifier	01000ACC
+Str. Modifier	01000BCC
+Def Modifier	01000CCC
+Agl Modifier	01000DCC
+Mana Modifier	01000ECC
+Item Slot 1	01000FCC
+Item Slot 2	010010CC
+Item Slot 3	010011CC
+Item Slot 4	010012CC
+Item Slot 5	010013CC
+Item Slot 6	010014CC
+Item Slot 7	010015CC
+Item Slot 8	010016CC
+Max Item Slot 1	01FF17CC
+Max Item Slot 2	01FF18CC
+Max Item Slot 3	01FF19CC
+Max Item Slot 4	01FF1ACC
+Max Item Slot 5	01FF1BCC
+Max Item Slot 6	01FF1CCC
+Max Item Slot 7	01FF1DCC
+Max Item Slot 8	01FF1ECC
+Status Modifier	01001FCC
+ID Modifier	010024CC
+Infinite HP Modifier [Smaller]	010025CC
+Infinite HP Modifier [Large]	010026CC
+Max HP Modifier [Smaller]	010027CC
+Max HP Modifier [Large]	010028CC
+Heart Modifier	010029CC
+Str. Modifier	01002ACC
+Def Modifier	01002BCC
+Agl Modifier	01002CCC
+Mana Modifier	01002DCC
+Item Slot 1	01002ECC
+Item Slot 2	01002FCC
+Item Slot 3	010030CC
+Item Slot 4	010031CC
+Item Slot 5	010032CC
+Item Slot 6	010033CC
+Item Slot 7	010034CC
+Item Slot 8	010035CC
+Max Item Slot 1	01FF36CC
+Max Item Slot 2	01FF37CC
+Max Item Slot 3	01FF38CC
+Max Item Slot 4	01FF39CC
+Max Item Slot 5	01FF3ACC
+Max Item Slot 6	01FF3BCC
+Max Item Slot 7	01FF3CCC
+Max Item Slot 8	01FF3DCC
+Status Modifier	01003ECC
+ID Modifier	010043CC
+Infinite HP Modifier [Smaller]	010044CC
+Infinite HP Modifier [Large]	010045CC
+Max HP Modifier [Smaller]	010046CC
+Max HP Modifier [Large]	010047CC
+Heart Modifier	010048CC
+Str. Modifier	010049CC
+Def Modifier	01004ACC
+Agl Modifier	01004BCC
+Mana Modifier	01004CCC
+Item Slot 1	01004DCC
+Item Slot 2	01004ECC
+Item Slot 3	01004FCC
+Item Slot 4	010050CC
+Item Slot 5	010051CC
+Item Slot 6	010052CC
+Item Slot 7	010053CC
+Item Slot 8	010054CC
+Max Item Slot 1	01FF55CC
+Max Item Slot 2	01FF56CC
+Max Item Slot 3	01FF57CC
+Max Item Slot 4	01FF58CC
+Max Item Slot 5	01FF59CC
+Max Item Slot 6	01FF5ACC
+Max Item Slot 7	01FF5BCC
+Max Item Slot 8	01FF5CCC
+Status Modifier	01005DCC
+ID Modifier	010062CC
+Infinite HP Modifier [Smaller]	010063CC
+Infinite HP Modifier [Large]	010064CC
+Max HP Modifier [Smaller]	010065CC
+Max HP Modifier [Large]	010066CC
+Heart Modifier	010067CC
+Str. Modifier	010068CC
+Def Modifier	010069CC
+Agl Modifier	01006ACC
+Mana Modifier	01006BCC
+Item Slot 1	01006CCC
+Item Slot 2	01006DCC
+Item Slot 3	01006ECC
+Item Slot 4	01006FCC
+Item Slot 5	010070CC
+Item Slot 6	010071CC
+Item Slot 7	010072CC
+Item Slot 8	010073CC
+Max Item Slot 1	01FF74CC
+Max Item Slot 2	01FF75CC
+Max Item Slot 3	01FF76CC
+Max Item Slot 4	01FF77CC
+Max Item Slot 5	01FF78CC
+Max Item Slot 6	01FF79CC
+Max Item Slot 7	01FF7ACC
+Max Item Slot 8	01FF7BCC
+No Random Battles	01013BC3
+No Random Battles	01003BC3
+Quick Level Gain (1st Character)	01FF06C5
+Quick Level Gain (2nd Character)	01FF66C5
+Quick Level Gain (3rd Character)	01FFC6C5
+Quick Level Gain (4th Character)	01FF25C5
+Infinite HP P1	01FF06CC
+Infinite HP P2	01FF25CC
+Infinite HP P3	01FF44CC
+Infinite HP P4	01FF63CC
+Map Modifier	0100C2CC

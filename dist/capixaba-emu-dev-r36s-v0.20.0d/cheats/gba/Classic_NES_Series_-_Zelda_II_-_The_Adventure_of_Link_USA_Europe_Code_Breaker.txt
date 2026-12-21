@@ -1,0 +1,6 @@
+Infinite Lives	33007900 0005
+Infinite Health	33007974 007F
+Maximum Life Level	33007979 0008
+Maximum Attack Level	33007977 0008
+Maximum Magic Level	33007978 0008
+Infinite Keys	33007993 0003

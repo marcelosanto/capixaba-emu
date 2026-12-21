@@ -1,0 +1,4 @@
+Max Score	8300578A FFFF
+Infinite Gas	83005776 FFFF
+Able To Get Infinite Tickets	8300578C 0000
+Max Car Health	83005774 FFFF

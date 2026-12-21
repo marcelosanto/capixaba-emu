@@ -1,0 +1,11 @@
+Max TP Points	320091CF 0010
+1-Hit Kills	82002770 0000+820027C8 0000+82002820 0000+82002878 0000
+Select State Stage/Level Select (On Title Screen)	3200AEC8 0003
+Full Trigger Points	320091CF 0010
+Overdrive Is Full Lvl.3	820028E2 0180+820028E4 0180
+Overdrive Is Empty	820028E2 0000
+Unlock All Extras	820084D6 FFFF
+Max Trigger Points	320091CF 0010
+S Ranking	320028F6 0000
+Enable All Extras Options	820084D4 FFFF+820084D6 FFFF
+Infinite T.P	320091CF 0010

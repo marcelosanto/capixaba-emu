@@ -1,0 +1,6 @@
+Infinite Coins	820048E0 270F
+Quick Level Up (In-Battle)	83003F62 FFFF
+Infinite Lives In Jump Rope Game	8300686A 0000+830068EA 0000
+Have All Weapons/Abilities	82004338 FFFF
+Have All Beans	82004902 6363+82004904 6363
+Access Debug Room	32001E9C 0000

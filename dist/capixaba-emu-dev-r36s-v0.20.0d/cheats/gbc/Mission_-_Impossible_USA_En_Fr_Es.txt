@@ -1,0 +1,3 @@
+Infinite Lives	010923DB
+Stealth Modifier	01002ADB+01002BDB
+Have Bullet Proof Vest	010318DB

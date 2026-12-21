@@ -1,0 +1,6 @@
+Infinite Health	82007388 0063
+Infinite Throwing Objects	8200738C 03E7
+No Bonus Point Objects Left	82007390 0000
+Max Diapers (Health)	32007388 0063
+Max Ammo (Projectiles)	8200738C 03E7
+Zero Items Needed	32007390 0000

@@ -1,0 +1,6 @@
+Infinite Money	83000100 FFFF
+Max Money	83000100 967F+83000102 0098
+No Penalty Timer	83000190 0000
+No K.O. Timer	83003396 0000
+Never Get Flipped Over	330033A2 0000
+Can't Lose From Damage	330033A3 00FF

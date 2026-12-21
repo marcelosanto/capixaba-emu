@@ -1,0 +1,5 @@
+Infinite Money	82020D20 FFFF
+Always Have Level Up In Menu	320203F2 008B
+Weapon Modifier, B Is For Monsters..	32001772 000B
+Unlimited Wisdom Use	82020D23 0012+82020D27 0000+82020D35 0000
+Class Fix	82020D35 0001

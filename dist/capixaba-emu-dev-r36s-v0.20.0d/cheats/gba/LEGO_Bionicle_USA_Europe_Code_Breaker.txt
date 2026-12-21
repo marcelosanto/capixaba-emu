@@ -1,0 +1,8 @@
+Max Energy	33002500 0010
+Max Health	330029E4 0010
+Infinite Health	33002524 000A
+Infinite Energy	330029E0 0020
+Infinite Black Magu Fruit	33003A78 0096
+Infinite Blue Magu Fruit	33003A9C 0096
+Infinite Explosive Red Magu Fruit	33003AB0 0096
+Infinite Gray Magu Fruit	33003B04 0096

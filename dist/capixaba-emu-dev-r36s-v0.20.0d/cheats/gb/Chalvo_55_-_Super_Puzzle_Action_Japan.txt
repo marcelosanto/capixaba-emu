@@ -1,0 +1,3 @@
+Infinite Lives	0106FCC9
+Invincibility	010139C1
+Have all 5 Diamonds	010574C9

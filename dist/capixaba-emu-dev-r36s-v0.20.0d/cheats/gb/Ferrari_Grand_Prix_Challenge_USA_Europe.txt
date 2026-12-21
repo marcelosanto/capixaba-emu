@@ -1,0 +1,3 @@
+0:00 Time	010045C8
+Fake 1st Place	010158C8
+Instant Win (Lap Modifier)	0105A2C8

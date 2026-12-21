@@ -1,0 +1,8 @@
+Access All Stages	82001C4C FFFF+82001C4E FFFF
+Infinite Health	32001C3B 0003
+Infinite Lives	32001C3A 0009
+Infinite Pac-Dots	32001C38 0063
+Invincible	32000AEA 0004
+Pac-Dots Max Charged	32000AF2 005A
+Power Pellet Enabled	32001E61 0001
+Walk Underwater	32000AEC 0001

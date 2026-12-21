@@ -1,0 +1,6 @@
+Infinite Live	01030CC2
+Infinite Lives	010970C7
+Infinite Time	01F4F3D9
+Infinite Shield	01FF00C7
+Infinite Freeze	01FF20C7
+Infinite Camo	01FF30C7

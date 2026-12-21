@@ -1,0 +1,5 @@
+Infinite Gearts	0109A6C0
+Infinite Bullets	01630CC1
+Infinite Worms	010AE5C0
+Infinite Minners	010AE3C0
+Infinite Crawdads	010AE4C0

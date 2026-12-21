@@ -1,0 +1,3 @@
+Infinite Mesetas	82003FBC E0FF+82003FBE 05F5
+No Random Battles	32003FC0 0010
+Max Party XP Gain	82002CFC FFFF

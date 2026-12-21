@@ -1,0 +1,4 @@
+Always Invincible	3300799F 0063
+Infinite Lives	3300795A 0063
+Always Have Fireballs	33007956 0002
+Always Able To Break Blocks	33007954 0000

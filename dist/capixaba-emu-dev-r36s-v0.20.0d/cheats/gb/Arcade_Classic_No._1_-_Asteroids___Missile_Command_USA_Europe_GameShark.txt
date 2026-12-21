@@ -1,0 +1,8 @@
+Infinite Lives	01030BDC
+Infinite Left Missiles (Missile Command)	010FBCC1
+Infinite Right Missiles (Missile Command)	010FBDC1
+Invincibility (Asteroids)	011A01DC
+Glitched Ship (Asteroids)	015601DF
+Weird Effects (Asteroids)	01010CDC
+FAKE Bonus Point Multiplier Mod (Missile Command)	0109D2C1
+City Doesn't Get Destroyed (Missile Command)	010119C2+01011AC2+01011BC2+01011CC2+01011DC2+01011EC2

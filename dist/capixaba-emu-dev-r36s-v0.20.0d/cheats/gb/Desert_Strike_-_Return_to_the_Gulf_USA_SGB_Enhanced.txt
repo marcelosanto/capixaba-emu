@@ -1,0 +1,6 @@
+Infinite Fuel	014211C0
+Infinite Lives	01030FC0
+Infinite H-Fires	01080EC0
+Infinite Guns	01780CC0
+Infinite Hydras	01260DC0
+Infinite Energy	010612C0

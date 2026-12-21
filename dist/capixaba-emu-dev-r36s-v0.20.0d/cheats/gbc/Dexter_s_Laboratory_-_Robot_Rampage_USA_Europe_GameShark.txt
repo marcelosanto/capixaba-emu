@@ -1,0 +1,4 @@
+Infinite Power	0106FBCB
+Infinite Tries	0109FACB
+Max Score	010940D8+010941D8+010942D8+010943D8+010944D8+010945D8
+Don't Need Secret Codes To Complete Level	01003FD8

@@ -1,0 +1,1563 @@
+No Random Fights	012442DE
+Enemy Level at 1	012226DE
+Ttl Item # : 10	012B39D3
+Inf Quan 1st Position	0184BFD3
+Master Ball	0122E8D3
+Ultra Ball	0123E8D3
+Great Ball	0124E8D3
+Pokè Ball	0125E8D3
+Safari Ball	0129E8D3
+Town Map	0126E8D3
+Vicycle	0127E8D3
+Inf Quan 2nd Position	018461D3
+Surfing	0128BFD3
+Moon Stone	012BB4D3
+Antidote	012CB4D3
+Burn Heal	012DB4D3
+Ice Heal	012EB4D3
+Awakening	012FB4D3
+Parlyz Heal	0130B4D3
+Inf Quan 3rd Position	018491D3
+Full Restore	013161D3
+Max Potion	013261D3
+Hyper Potion	013361D3
+Super Potion	013461D3
+Potion	013561D3
+Escape Rope	013E61D3
+Repel	013F61D3
+Inf Quan 4th Position	01846AD3
+Old Amber	01403DD3
+Fire Stone	01413DD3
+Thunder Stone	01423DD3
+Water Stone	01433DD3
+HP Up	01443DD3
+Protein	01453DD3
+Iron	01463DD3
+Inf Quan 5th Position	018426D3
+Carbos	0147CDD3
+Calcium	0148CDD3
+Rare Candy	0149CDD3
+Dome Fossil	014ACDD3
+Helix Fossil	014BCDD3
+Secret Key	014CCDD3
+Bike Voucher	014ECDD3
+Inf Quan 6th Position	018495D3
+Leaf Stone	015045D3
+Card Key	015145D3
+Nugget	015245D3
+PP Up	015345D3
+Pokè Doll	015445D3
+Full Heal	015545D3
+Revive	015645D3
+Max Revive	015745D3
+Inf Quan 7th Position	0184B1D3
+Grand Special	015807D3
+Super Repel	015907D3
+Max Repel	015A07D3
+Dire Hit	015B07D3
+Coin	015C07D3
+Fresh Water	015D07D3
+Soda Pop	015E07D3
+Lemonade	015F07D3
+Inf Quan 8th Position	018490D3
+S.S. Ticket	01600AD3
+Gold Teeth	01610AD3
+X Accuracy	014F0AD3
+X Attack	01620AD3
+X Defend	01630AD3
+X Speed	01640AD3
+X Special	01650AD3
+Inf Quan 9th Position	018460D3
+Coin Case	01662DD3
+Oak's Parcel	01672DD3
+Item Finder	01682DD3
+Silph Scope	01692DD3
+Pokè Flute	016A2DD3
+Lift Key	016B2DD3
+Inf Quan 10th Position	01848BD3
+Exp. All	016C3FD3
+Old Rod	016D3FD3
+Good Rod	016E3FD3
+Super Rod	016F3FD3
+PP Up	01703FD3
+Ether	01713FD3
+Max Ether	01723FD3
+Elixer	01733FD3
+Max Elixer	01743FD3
+Inf Money	01BA46D3+01BA4FD3+01BA14D3
+Have All Badges	0120E1D3
+Seen All Pokèmon	01209BD3+01205CD3+012079D3+0120BBD3+012097D3+012082D3+01202ED3+012092D3+0120CFD3+012012D3+01209FD3+012094D3+012078D3+0120B6D3+012098D3+01205FD3+01204ED3+0120F6D3+01A0DFD3
+Unendlich KP	01BA5DDE
+Max KP	01BADEDE
+EP Max	01A0C3DE+01B9A0DE
+Unendlich AP-1.Position	01202BDE
+Unendlich AP-2.Position	01208DDE
+Unendlich AP-3.Position	0120C7DE
+Unendlich AP-4.Position	0120ACDE
+Level auf 99	018401DE
+Angr Max	01BAC1DE
+Vert Max	01BA85DE
+Init Max	01BA88DE
+Spez Max	01BA99DE
+Pfund	012254DE
+Karateschlag	012354DE
+Duplexhieb	012454DE
+Kometenhieb	012554DE
+Megahieb	012654DE
+Zahltag	012754DE
+Feuerschlag	012854DE
+Eishieb	012954DE
+Donnerschlag	012A54DE
+Kratzer	012B54DE
+Klammer	012C54DE
+Guillotine	012D54DE
+Klingensturm	012E54DE
+Schwerttanz	012F54DE
+Zerschneider	013054DE
+Windstoss	013154DE
+Fluegelschlag	013254DE
+Wirbelwind	013354DE
+Fliegen	013454DE
+Klammergriff	013554DE
+Slam	013654DE
+Rankenhieb	013754DE
+Stampfer	013854DE
+Doppelkick	013954DE
+Megakick	013A54DE
+Sprungkick	013B54DE
+Fegekick	013C54DE
+Sandwirbel	013D54DE
+Kopfnuss	013E54DE
+Hornattacke	013F54DE
+Furienschlag	014054DE
+Hornbohrer	014154DE
+Tackle	014254DE
+Body Slam	014354DE
+Wickel	014454DE
+Bodycheck	014554DE
+Fuchtler	014654DE
+Risikotackle	014754DE
+Rutenschlag	014854DE
+Giftstachel	014954DE
+Duonadel	014A15DE
+Nadelrakete	014B15DE
+Silberblick	014C15DE
+Biss	014D15DE
+Heuler	014E15DE
+Brueller	014F15DE
+Gesang	015015DE
+Superschall	015115DE
+Ultraschall	015215DE
+Aussetzer	015315DE
+Saeure	015415DE
+Glut	015515DE
+Flammenwurf	015615DE
+Weissnebel	015715DE
+Aquaknarre	015815DE
+Hydropumpe	015915DE
+Surfer	015A15DE
+Eisstrahler	015B15DE
+Blizzard	015C15DE
+Psystrahl	015D15DE
+Blubbstrahl	015E15DE
+Aurorastrahl	015F15DE
+Hyperstrahl	016015DE
+Schnabel	016115DE
+Bohrschnabel	016215DE
+Ueberroller	016315DE
+Fusskick	016415DE
+Konter	016515DE
+Geowurf	016615DE
+Staerke	016715DE
+Absorber	016815DE
+Megasauger	016915DE
+Egelsamen	016A15DE
+Wachstum	016B15DE
+Rasierblatt	016C15DE
+Solarstrahl	016D15DE
+Giftpuder	016E15DE
+Stachelspore	016F15DE
+Schlafpuder	017015DE
+Blaettertanz	01710BDE
+Fadenschuss	01720BDE
+Drachenwut	01730BDE
+Feuerwirbel	01740BDE
+Donnerschock	01750BDE
+Donnerblitz	01760BDE
+Donnerwelle	01770BDE
+Donner	01780BDE
+Steinwurf	01790BDE
+Erdbeben	017A0BDE
+Geofissur	017B0BDE
+Schaufler	017C0BDE
+Toxin	017D0BDE
+Konfusion	017E0BDE
+Psychokinese	017F0BDE
+Hypnose	01800BDE
+Meditation	01810BDE
+Agilitaet	01820BDE
+Ruckzuckhieb	01830BDE
+Raserei	01840BDE
+Teleport	01850BDE
+Nachtnebel	01860BDE
+Mimikry	01870BDE
+Kreideschrei	01880BDE
+Doppelteam	01890BDE
+Genesung	018A0BDE
+Haertner	018B0BDE
+Komprimator	018C0BDE
+Rauchwolke	018D0BDE
+Konfustrahl	018E0BDE
+Panzerschutz	018F0BDE
+Einigler	01900BDE
+Barriere	01910BDE
+Lichtschild	01920BDE
+Dunkelnebel	01930BDE
+Reflektor	01940BDE
+Energiefokus	01950BDE
+Geduld	01960BDE
+Metronom	01970BDE
+Spiegeltrick	01980BDE
+Finale	01990BDE
+Eierbombe	019A3EDE
+Schlecker	019B3EDE
+Smog	019C3EDE
+Schlammbad	019D3EDE
+Knochenkeule	019E3EDE
+Feuersturm	019F3EDE
+Kaskade	01A03EDE
+Schnapper	01A13EDE
+Sternschauer	01A23EDE
+Schaedelwumme	01A33EDE
+Dornkanone	01A43EDE
+Umklammerung	01A53EDE
+Amnesie	01A63EDE
+Psykraft	01A73EDE
+Weichei	01A83EDE
+Turmkick	01A93EDE
+Giftblick	01AA3EDE
+Traumfresser	01AB3EDE
+Giftwolke	01AC3EDE
+Stakkato	01AD3EDE
+Blutsauger	01AE3EDE
+Todeskuss	01AF3EDE
+Himmelsfeger	01B03EDE
+Wandler	01B13EDE
+Blubber	01B23EDE
+Irrschlag	01B33EDE
+Pilzspore	01B43EDE
+Blitz	01B53EDE
+Psywelle	01B63EDE
+Platscher	01B73EDE
+Saeurepanzer	01B83EDE
+Krabbhammer	01B93EDE
+Explosion	01BA3EDE
+Kratzfurie	01BB3EDE
+Knochmerang	01BC3EDE
+Erholung	01BD3EDE
+Steinhagel	01BE3EDE
+Hyperzahn	01BF3EDE
+Schaerfer	01C03EDE
+Umwandlung	01C13EDE
+Triplette	01C23EDE
+Superzahn	01C33EDE
+Schlitzer	01C43EDE
+Delegator	01C53EDE
+Verzweifler	01C63EDE
+Unendlich KP	01BA74DE
+Max KP	01BA47DE
+EP Max	01A06FDE+01B762DE+01B9C8DE
+Unendlich AP-1.Position	0120B8DE
+Unendlich AP-2.Position	0120B9DE
+Unendlich AP-3.Position	0120BADE
+Unendlich AP-4.Position	0120F8DE
+Level auf 99	0163BCD1
+Angr Max	01BA8CDE
+Vert Max	01BA81DE
+Init Max	01BAD8DE
+Spez Max	01BAA2DE
+Pfund	0122BDDE
+Karateschlag	0123BDDE
+Duplexhieb	0124BDDE
+Kometenhieb	0125BDDE
+Megahieb	0126BDDE
+Zahltag	0127BDDE
+Feuerschlag	0128BDDE
+Eishieb	0129BDDE
+Donnerschlag	012ABDDE
+Kratzer	012BBDDE
+Klammer	012CBDDE
+Guillotine	012DBDDE
+Klingensturm	012EBDDE
+Schwerttanz	012FBDDE
+Zerschneider	0130BDDE
+Windstoss	0131BDDE
+Fluegelschlag	0132BDDE
+Wirbelwind	0133BDDE
+Fliegen	0134BDDE
+Klammergriff	0135BDDE
+Slam	0136BDDE
+Rankenhieb	0137BDDE
+Stampfer	0138BDDE
+Doppelkick	0139BDDE
+Megakick	013ABDDE
+Sprungkick	013BBDDE
+Fegekick	013CBDDE
+Sandwirbel	013DBDDE
+Kopfnuss	013EBDDE
+Hornattacke	013FBDDE
+Furienschlag	0140BDDE
+Hornbohrer	0141BDDE
+Tackle	0142BDDE
+Body Slam	0143BDDE
+Wickel	0144BDDE
+Bodycheck	0145BDDE
+Fuchtler	0146BDDE
+Risikotackle	0147BDDE
+Rutenschlag	0148BDDE
+Giftstachel	0149BDDE
+Duonadel	014A49DE
+Nadelrakete	014B49DE
+Silberblick	014C49DE
+Biss	014D49DE
+Heuler	014E49DE
+Brueller	014F49DE
+Gesang	015049DE
+Superschall	015149DE
+Ultraschall	015249DE
+Aussetzer	015349DE
+Saeure	015449DE
+Glut	015549DE
+Flammenwurf	015649DE
+Weissnebel	015749DE
+Aquaknarre	015849DE
+Hydropumpe	015949DE
+Surfer	015A49DE
+Eisstrahler	015B49DE
+Blizzard	015C49DE
+Psystrahl	015D49DE
+Blubbstrahl	015E49DE
+Aurorastrahl	015F49DE
+Hyperstrahl	016049DE
+Schnabel	016149DE
+Bohrschnabel	016249DE
+Ueberroller	016349DE
+Fusskick	016449DE
+Konter	016549DE
+Geowurf	016649DE
+Staerke	016749DE
+Absorber	016849DE
+Megasauger	016949DE
+Egelsamen	016A49DE
+Wachstum	016B49DE
+Rasierblatt	016C49DE
+Solarstrahl	016D49DE
+Giftpuder	016E49DE
+Stachelspore	016F49DE
+Schlafpuder	017049DE
+Blaettertanz	0171AFDE
+Fadenschuss	0172AFDE
+Drachenwut	0173AFDE
+Feuerwirbel	0174AFDE
+Donnerschock	0175AFDE
+Donnerblitz	0176AFDE
+Donnerwelle	0177AFDE
+Donner	0178AFDE
+Steinwurf	0179AFDE
+Erdbeben	017AAFDE
+Geofissur	017BAFDE
+Schaufler	017CAFDE
+Toxin	017DAFDE
+Konfusion	017EAFDE
+Psychokinese	017FAFDE
+Hypnose	0180AFDE
+Meditation	0181AFDE
+Agilitaet	0182AFDE
+Ruckzuckhieb	0183AFDE
+Raserei	0184AFDE
+Teleport	0185AFDE
+Nachtnebel	0186AFDE
+Mimikry	0187AFDE
+Kreideschrei	0188AFDE
+Doppelteam	0189AFDE
+Genesung	018AAFDE
+Haertner	018BAFDE
+Komprimator	018CAFDE
+Rauchwolke	018DAFDE
+Konfustrahl	018EAFDE
+Panzerschutz	018FAFDE
+Einigler	0190AFDE
+Barriere	0191AFDE
+Lichtschild	0192AFDE
+Dunkelnebel	0193AFDE
+Reflektor	0194AFDE
+Energiefokus	0195AFDE
+Geduld	0196AFDE
+Metronom	0197AFDE
+Spiegeltrick	0198AFDE
+Finale	0199AFDE
+Eierbombe	019AC2DE
+Schlecker	019BC2DE
+Smog	019CC2DE
+Schlammbad	019DC2DE
+Knochenkeule	019EC2DE
+Feuersturm	019FC2DE
+Kaskade	01A0C2DE
+Schnapper	01A1C2DE
+Sternschauer	01A2C2DE
+Schaedelwumme	01A3C2DE
+Dornkanone	01A4C2DE
+Umklammerung	01A5C2DE
+Amnesie	01A6C2DE
+Psykraft	01A7C2DE
+Weichei	01A8C2DE
+Turmkick	01A9C2DE
+Giftblick	01AAC2DE
+Traumfresser	01ABC2DE
+Giftwolke	01ACC2DE
+Stakkato	01ADC2DE
+Blutsauger	01AEC2DE
+Todeskuss	01AFC2DE
+Himmelsfeger	01B0C2DE
+Wandler	01B1C2DE
+Blubber	01B2C2DE
+Irrschlag	01B3C2DE
+Pilzspore	01B4C2DE
+Blitz	01B5C2DE
+Psywelle	01B6C2DE
+Platscher	01B7C2DE
+Saeurepanzer	01B8C2DE
+Krabbhammer	01B9C2DE
+Explosion	01BAC2DE
+Kratzfurie	01BBC2DE
+Knochmerang	01BCC2DE
+Erholung	01BDC2DE
+Steinhagel	01BEC2DE
+Hyperzahn	01BFC2DE
+Schaerfer	01C0C2DE
+Umwandlung	01C1C2DE
+Triplette	01C2C2DE
+Superzahn	01C3C2DE
+Schlitzer	01C4C2DE
+Delegator	01C5C2DE
+Verzweifler	01C6C2DE
+Unendlich KP	01BA37DE
+Max KP	01BA52DE
+EP Max	01A096DE+01B7F3DE+01B920DE
+Unendlich AP-1.Position	0120FCDE
+Unendlich AP-2.Position	0120E5DE
+Unendlich AP-3.Position	0120E6DE
+Unendlich AP-4.Position	0120A6DE
+Level auf 99	0184A9DE
+Angr Max	01BA28DE
+Vert Max	01BAE7DE
+Init Max	01BA80DE
+Spez Max	01BA38DE
+Pfund	0122B5DE
+Karateschlag	0123B5DE
+Duplexhieb	0124B5DE
+Kometenhieb	0125B5DE
+Megahieb	0126B5DE
+Zahltag	0127B5DE
+Feuerschlag	0128B5DE
+Eishieb	0129B5DE
+Donnerschlag	012AB5DE
+Kratzer	012BB5DE
+Klammer	012CB5DE
+Guillotine	012DB5DE
+Klingensturm	012EB5DE
+Schwerttanz	012FB5DE
+Zerschneider	0130B5DE
+Windstoss	0131B5DE
+Fluegelschlag	0132B5DE
+Wirbelwind	0133B5DE
+Fliegen	0134B5DE
+Klammergriff	0135B5DE
+Slam	0136B5DE
+Rankenhieb	0137B5DE
+Stampfer	0138B5DE
+Doppelkick	0139B5DE
+Megakick	013AB5DE
+Sprungkick	013BB5DE
+Fegekick	013CB5DE
+Sandwirbel	013DB5DE
+Kopfnuss	013EB5DE
+Hornattacke	013FB5DE
+Furienschlag	0140B5DE
+Hornbohrer	0141B5DE
+Tackle	0142B5DE
+Body Slam	0143B5DE
+Wickel	0144B5DE
+Bodycheck	0145B5DE
+Fuchtler	0146B5DE
+Risikotackle	0147B5DE
+Rutenschlag	0148B5DE
+Giftstachel	0149B5DE
+Duonadel	014A64DE
+Nadelrakete	014B64DE
+Silberblick	014C64DE
+Biss	014D64DE
+Heuler	014E64DE
+Brueller	014F64DE
+Gesang	015064DE
+Superschall	015164DE
+Ultraschall	015264DE
+Aussetzer	015364DE
+Saeure	015464DE
+Glut	015564DE
+Flammenwurf	015664DE
+Weissnebel	015764DE
+Aquaknarre	015864DE
+Hydropumpe	015964DE
+Surfer	015A64DE
+Eisstrahler	015B64DE
+Blizzard	015C64DE
+Psystrahl	015D64DE
+Blubbstrahl	015E64DE
+Aurorastrahl	015F64DE
+Hyperstrahl	016064DE
+Schnabel	016164DE
+Bohrschnabel	016264DE
+Ueberroller	016364DE
+Fusskick	016464DE
+Konter	016564DE
+Geowurf	016664DE
+Staerke	016764DE
+Absorber	016864DE
+Megasauger	016964DE
+Egelsamen	016A64DE
+Wachstum	016B64DE
+Rasierblatt	016C64DE
+Solarstrahl	016D64DE
+Giftpuder	016E64DE
+Stachelspore	016F64DE
+Schlafpuder	017064DE
+Blaettertanz	01715EDE
+Fadenschuss	01725EDE
+Drachenwut	01735EDE
+Feuerwirbel	01745EDE
+Donnerschock	01755EDE
+Donnerblitz	01765EDE
+Donnerwelle	01775EDE
+Donner	01785EDE
+Steinwurf	01795EDE
+Erdbeben	017A5EDE
+Geofissur	017B5EDE
+Schaufler	017C5EDE
+Toxin	017D5EDE
+Konfusion	017E5EDE
+Psychokinese	017F5EDE
+Hypnose	01805EDE
+Meditation	01815EDE
+Agilitaet	01825EDE
+Ruckzuckhieb	01835EDE
+Raserei	01845EDE
+Teleport	01855EDE
+Nachtnebel	01865EDE
+Mimikry	01875EDE
+Kreideschrei	01885EDE
+Doppelteam	01895EDE
+Genesung	018A5EDE
+Haertner	018B5EDE
+Komprimator	018C5EDE
+Rauchwolke	018D5EDE
+Konfustrahl	018E5EDE
+Panzerschutz	018F5EDE
+Einigler	01905EDE
+Barriere	01915EDE
+Lichtschild	01925EDE
+Dunkelnebel	01935EDE
+Reflektor	01945EDE
+Energiefokus	01955EDE
+Geduld	01965EDE
+Metronom	01975EDE
+Spiegeltrick	01985EDE
+Finale	01995EDE
+Eierbombe	019A1BDE
+Schlecker	019B1BDE
+Smog	019C1BDE
+Schlammbad	019D1BDE
+Knochenkeule	019E1BDE
+Feuersturm	019F1BDE
+Kaskade	01A01BDE
+Schnapper	01A11BDE
+Sternschauer	01A21BDE
+Schaedelwumme	01A31BDE
+Dornkanone	01A41BDE
+Umklammerung	01A51BDE
+Amnesie	01A61BDE
+Psykraft	01A71BDE
+Weichei	01A81BDE
+Turmkick	01A91BDE
+Giftblick	01AA1BDE
+Traumfresser	01AB1BDE
+Giftwolke	01AC1BDE
+Stakkato	01AD1BDE
+Blutsauger	01AE1BDE
+Todeskuss	01AF1BDE
+Himmelsfeger	01B01BDE
+Wandler	01B11BDE
+Blubber	01B21BDE
+Irrschlag	01B31BDE
+Pilzspore	01B41BDE
+Blitz	01B51BDE
+Psywelle	01B61BDE
+Platscher	01B71BDE
+Saeurepanzer	01B81BDE
+Krabbhammer	01B91BDE
+Explosion	01BA1BDE
+Kratzfurie	01BB1BDE
+Knochmerang	01BC1BDE
+Erholung	01BD1BDE
+Steinhagel	01BE1BDE
+Hyperzahn	01BF1BDE
+Schaerfer	01C01BDE
+Umwandlung	01C11BDE
+Triplette	01C21BDE
+Superzahn	01C31BDE
+Schlitzer	01C41BDE
+Delegator	01C51BDE
+Verzweifler	01C61BDE
+Unendlich KP	01BADADE
+Pfund	012268DE
+Karateschlag	012368DE
+Duplexhieb	012468DE
+Kometenhieb	012568DE
+Megahieb	012668DE
+Zahltag	012768DE
+Feuerschlag	012868DE
+Eishieb	012968DE
+Donnerschlag	012A68DE
+Kratzer	012B68DE
+Klammer	012C68DE
+Guillotine	012D68DE
+Klingensturm	012E68DE
+Schwerttanz	012F68DE
+Zerschneider	013068DE
+Windstoss	013168DE
+Fluegelschlag	013268DE
+Wirbelwind	013368DE
+Fliegen	013468DE
+Klammergriff	013568DE
+Slam	013668DE
+Rankenhieb	013768DE
+Stampfer	013868DE
+Doppelkick	013968DE
+Megakick	013A68DE
+Sprungkick	013B68DE
+Fegekick	013C68DE
+Sandwirbel	013D68DE
+Kopfnuss	013E68DE
+Hornattacke	013F68DE
+Furienschlag	014068DE
+Hornbohrer	014168DE
+Tackle	014268DE
+Body Slam	014368DE
+Wickel	014468DE
+Bodycheck	014568DE
+Fuchtler	014668DE
+Risikotackle	014768DE
+Rutenschlag	014868DE
+Giftstachel	014968DE
+Duonadel	014A53DE
+Nadelrakete	014B53DE
+Silberblick	014C53DE
+Biss	014D53DE
+Heuler	014E53DE
+Brueller	014F53DE
+Gesang	015053DE
+Superschall	015153DE
+Ultraschall	015253DE
+Aussetzer	015353DE
+Saeure	015453DE
+Glut	015553DE
+Flammenwurf	015653DE
+Weissnebel	015753DE
+Aquaknarre	015853DE
+Hydropumpe	015953DE
+Surfer	015A53DE
+Eisstrahler	015B53DE
+Blizzard	015C53DE
+Psystrahl	015D53DE
+Blubbstrahl	015E53DE
+Aurorastrahl	015F53DE
+Hyperstrahl	016053DE
+Schnabel	016153DE
+Bohrschnabel	016253DE
+Ueberroller	016353DE
+Fusskick	016453DE
+Konter	016553DE
+Geowurf	016653DE
+Staerke	016753DE
+Absorber	016853DE
+Megasauger	016953DE
+Egelsamen	016A53DE
+Wachstum	016B53DE
+Rasierblatt	016C53DE
+Solarstrahl	016D53DE
+Giftpuder	016E53DE
+Stachelspore	016F53DE
+Schlafpuder	017053DE
+Blaettertanz	0171F1DE
+Fadenschuss	0172F1DE
+Drachenwut	0173F1DE
+Feuerwirbel	0174F1DE
+Donnerschock	0175F1DE
+Donnerblitz	0176F1DE
+Donnerwelle	0177F1DE
+Donner	0178F1DE
+Steinwurf	0179F1DE
+Erdbeben	017AF1DE
+Geofissur	017BF1DE
+Schaufler	017CF1DE
+Toxin	017DF1DE
+Konfusion	017EF1DE
+Psychokinese	017FF1DE
+Hypnose	0180F1DE
+Meditation	0181F1DE
+Agilitaet	0182F1DE
+Ruckzuckhieb	0183F1DE
+Raserei	0184F1DE
+Teleport	0185F1DE
+Nachtnebel	0186F1DE
+Mimikry	0187F1DE
+Kreideschrei	0188F1DE
+Doppelteam	0189F1DE
+Genesung	018AF1DE
+Haertner	018BF1DE
+Komprimator	018CF1DE
+Rauchwolke	018DF1DE
+Konfustrahl	018EF1DE
+Panzerschutz	018FF1DE
+Einigler	0190F1DE
+Barriere	0191F1DE
+Lichtschild	0192F1DE
+Dunkelnebel	0193F1DE
+Reflektor	0194F1DE
+Energiefokus	0195F1DE
+Geduld	0196F1DE
+Metronom	0197F1DE
+Spiegeltrick	0198F1DE
+Finale	0199F1DE
+Eierbombe	019A24DE
+Schlecker	019B24DE
+Smog	019C24DE
+Schlammbad	019D24DE
+Knochenkeule	019E24DE
+Feuersturm	019F24DE
+Kaskade	01A024DE
+Schnapper	01A124DE
+Sternschauer	01A224DE
+Schaedelwumme	01A324DE
+Dornkanone	01A424DE
+Umklammerung	01A524DE
+Amnesie	01A624DE
+Psykraft	01A724DE
+Weichei	01A824DE
+Turmkick	01A924DE
+Giftblick	01AA24DE
+Traumfresser	01AB24DE
+Giftwolke	01AC24DE
+Stakkato	01AD24DE
+Blutsauger	01AE24DE
+Todeskuss	01AF24DE
+Himmelsfeger	01B024DE
+Wandler	01B124DE
+Blubber	01B224DE
+Irrschlag	01B324DE
+Pilzspore	01B424DE
+Blitz	01B524DE
+Psywelle	01B624DE
+Platscher	01B724DE
+Saeurepanzer	01B824DE
+Krabbhammer	01B924DE
+Explosion	01BA24DE
+Kratzfurie	01BB24DE
+Knochmerang	01BC24DE
+Erholung	01BD24DE
+Steinhagel	01BE24DE
+Hyperzahn	01BF24DE
+Schaerfer	01C024DE
+Umwandlung	01C124DE
+Triplette	01C224DE
+Superzahn	01C324DE
+Schlitzer	01C424DE
+Delegator	01C524DE
+Verzweifler	01C624DE
+?	01BAF0DE
+Max HP	01BA2BDE
+Exp.	01A015DE+01B70BDE+01B93EDE
+Inf PP-1st Position	0120A3DE
+Inf PP-2nd Position	012021DE
+Inf PP-3rd Position	012065DE
+Inf PP-4th Position	0120ADDE
+Level 99	018470DE
+Max Attack	01BAC7DE
+Max Defense	01BA01DE
+Max Speed	01BAF4DE
+Max Special	01BA7BDE
+Pound	012289DE
+Karate Chop	012389DE
+Double Slap	012489DE
+Comet Punch	012589DE
+Mega Punch	012689DE
+Pay Day	012789DE
+Fire Punch	012889DE
+Ice Punch	012989DE
+Thunder Punch	012A89DE
+Scratch	012B89DE
+Vice Grip	012C89DE
+Guillotine	012D89DE
+Razor Wind	012E89DE
+Swords Dance	012F89DE
+Cut	013089DE
+Gust	013189DE
+Wing Attack	013289DE
+Whirl Wind	013389DE
+Fly	013489DE
+Bird	013589DE
+Slam	013689DE
+Vine Whip	013789DE
+Stomp	013889DE
+Double Kick	013989DE
+Mega Kick	013A89DE
+Jump Kick	013B89DE
+Rolling Kick	013C89DE
+Sand Attack	013D89DE
+Head Butt	013E89DE
+Horn Attack	013F89DE
+Fury Attack	014089DE
+Horn Drill	014189DE
+Tackle	014289DE
+Body Slam	014389DE
+Wrap	014489DE
+Take Down	014589DE
+Thrash	014689DE
+Double Edge	014789DE
+Tail Whip	014889DE
+Poison Sting	014989DE
+Twin Edle	014A73DE
+Pin Missile	014B73DE
+Bite	014D73DE
+Growl	014E73DE
+Roar	014F73DE
+Sing	015073DE
+Supersonic	015173DE
+Sonicboom	015273DE
+Acid	015473DE
+Ember	015573DE
+Flamethrower	015673DE
+Mist	015773DE
+Water Gun	015873DE
+Hydro Pump	015973DE
+Surf	015A73DE
+Ice Beam	015B73DE
+Blizzard	015C73DE
+Psybeam	015D73DE
+Bubblebeam	015E73DE
+Aurora Beam	015F73DE
+Hyper Beam	016073DE
+Peck	016173DE
+Drill Peck	016273DE
+Submission	016373DE
+Low Kick	016473DE
+Counter	016573DE
+Seismic Toss	016673DE
+Strength	016773DE
+Absorb	016873DE
+Mega Drain	016973DE
+Leech Seed	016A73DE
+Growth	016B73DE
+Razor Leaf	016C73DE
+Solar Beam	016D73DE
+Poisonpowder	016E73DE
+Stun Spore	016F73DE
+Sleep Powder	017073DE
+Petal Dance	0171DCDE
+String Shot	0172DCDE
+Dragon Rage	0173DCDE
+Fire Spin	0174DCDE
+Thundershock	0175DCDE
+Thunderbolt	0176DCDE
+Thunder Wave	0177DCDE
+Thunder	0178DCDE
+Rock Throw	0179DCDE
+Earthquake	017ADCDE
+Fissure	017BDCDE
+Dig	017CDCDE
+Toxic	017DDCDE
+Confusion	017EDCDE
+Psychic	017FDCDE
+Hypnosis	0180DCDE
+Meditate	0181DCDE
+Agility	0182DCDE
+Quick Attack	0183DCDE
+Rage	0184DCDE
+Teleport	0185DCDE
+Night Shade	0186DCDE
+Mimic	0187DCDE
+Screech	0188DCDE
+Double Team	0189DCDE
+Recover	018ADCDE
+Harden	018BDCDE
+Minimize	018CDCDE
+Smoke Screen	018DDCDE
+Confuse Ray	018EDCDE
+Withdraw	018FDCDE
+Defense Curl	0190DCDE
+Barrier	0191DCDE
+Light Screen	0192DCDE
+Haze	0193DCDE
+Reflect	0194DCDE
+Focus Energy	0195DCDE
+Hide	0196DCDE
+Metronome	0197DCDE
+Mirror Move	0198DCDE
+Selfdestruct	0199DCDE
+Egg Bomb	019A8ADE
+Lick	019B8ADE
+Smog	019C8ADE
+Sludge	019D8ADE
+Bone Club	019E8ADE
+Fire Blast	019F8ADE
+Waterfall	01A08ADE
+Clamp	01A18ADE
+Swift	01A28ADE
+Skull Bash	01A38ADE
+Spike Cannon	01A48ADE
+Constrict	01A58ADE
+Amnesia	01A68ADE
+Kinesis	01A78ADE
+Softboiled	01A88ADE
+Hi Jump Kick	01A98ADE
+Glare	01AA8ADE
+Dream Eater	01AB8ADE
+Poison Gas	01AC8ADE
+Barrage	01AD8ADE
+Leech Life	01AE8ADE
+Lovely Kiss	01AF8ADE
+Sky Attack	01B08ADE
+Transform	01B18ADE
+Bubble	01B28ADE
+Dizzy Punch	01B38ADE
+Spore	01B48ADE
+Flash	01B58ADE
+Psywave	01B68ADE
+Splash	01B78ADE
+Acid Armor	01B88ADE
+Crabhammer	01B98ADE
+Explosion	01BA8ADE
+Fury Swipes	01BB8ADE
+Bonemerang	01BC8ADE
+Rest	01BD8ADE
+Rock Slide	01BE8ADE
+Hyper Fang	01BF8ADE
+Sharpen	01C08ADE
+Conversion	01C18ADE
+Tri Attack	01C28ADE
+Super Fang	01C38ADE
+Slash	01C48ADE
+Substitute	01C58ADE
+Struggle	01C68ADE
+?	01BA88DE
+Max HP	01BAB8DE
+Exp.	01A049DE+01B7AFDE+01B9C2DE
+Inf PP-1st Position	012063DE
+Inf PP-2nd Position	0120D0DE
+Inf PP-3rd Position	0120EBDE
+Inf PP-4th Position	0120BEDE
+Level 99	0184D5DE
+Max Attack	01BABADE
+Max Defense	01BA3BDE
+Max Speed	01BAD7DE
+Max Special	01BA6EDE
+Pound	0122C4DE
+Karate Chop	0123C4DE
+Double Slap	0124C4DE
+Comet Punch	0125C4DE
+Mega Punch	0126C4DE
+Pay Day	0127C4DE
+Fire Punch	0128C4DE
+Ice Punch	0129C4DE
+Thunder Punch	012AC4DE
+Scratch	012BC4DE
+Vice Grip	012CC4DE
+Guillotine	012DC4DE
+Razor Wind	012EC4DE
+Swords Dance	012FC4DE
+Cut	0130C4DE
+Gust	0131C4DE
+Wing Attack	0132C4DE
+Whirl Wind	0133C4DE
+Fly	0134C4DE
+Bird	0135C4DE
+Slam	0136C4DE
+Vine Whip	0137C4DE
+Stomp	0138C4DE
+Double Kick	0139C4DE
+Mega Kick	013AC4DE
+Jump Kick	013BC4DE
+Rolling Kick	013CC4DE
+Sand Attack	013DC4DE
+Head Butt	013EC4DE
+Horn Attack	013FC4DE
+Fury Attack	0140C4DE
+Horn Drill	0141C4DE
+Tackle	0142C4DE
+Body Slam	0143C4DE
+Wrap	0144C4DE
+Take Down	0145C4DE
+Thrash	0146C4DE
+Double Edge	0147C4DE
+Tail Whip	0148C4DE
+Poison Sting	0149C4DE
+Twin Edle	014A50DE
+Pin Missile	014B50DE
+Bite	014D50DE
+Growl	014E50DE
+Roar	014F50DE
+Sing	015050DE
+Supersonic	015150DE
+Sonicboom	015250DE
+Acid	015450DE
+Ember	015550DE
+Flamethrower	015650DE
+Mist	015750DE
+Water Gun	015850DE
+Hydro Pump	015950DE
+Surf	015A50DE
+Ice Beam	015B50DE
+Blizzard	015C50DE
+Psybeam	015D50DE
+Bubblebeam	015E50DE
+Aurora Beam	015F50DE
+Hyper Beam	016050DE
+Peck	016150DE
+Drill Peck	016250DE
+Submission	016350DE
+Low Kick	016450DE
+Counter	016550DE
+Seismic Toss	016650DE
+Strength	016750DE
+Absorb	016850DE
+Mega Drain	016950DE
+Leech Seed	016A50DE
+Growth	016B50DE
+Razor Leaf	016C50DE
+Solar Beam	016D50DE
+Poisonpowder	016E50DE
+Stun Spore	016F50DE
+Sleep Powder	017050DE
+Petal Dance	017193DE
+String Shot	017293DE
+Dragon Rage	017393DE
+Fire Spin	017493DE
+Thundershock	017593DE
+Thunderbolt	017693DE
+Thunder Wave	017793DE
+Thunder	017893DE
+Rock Throw	017993DE
+Earthquake	017A93DE
+Fissure	017B93DE
+Dig	017C93DE
+Toxic	017D93DE
+Confusion	017E93DE
+Psychic	017F93DE
+Hypnosis	018093DE
+Meditate	018193DE
+Agility	018293DE
+Quick Attack	018393DE
+Rage	018493DE
+Teleport	018593DE
+Night Shade	018693DE
+Mimic	018793DE
+Screech	018893DE
+Double Team	018993DE
+Recover	018A93DE
+Harden	018B93DE
+Minimize	018C93DE
+Smoke Screen	018D93DE
+Confuse Ray	018E93DE
+Withdraw	018F93DE
+Defense Curl	019093DE
+Barrier	019193DE
+Light Screen	019293DE
+Haze	019393DE
+Reflect	019493DE
+Focus Energy	019593DE
+Hide	019693DE
+Metronome	019793DE
+Mirror Move	019893DE
+Selfdestruct	019993DE
+Egg Bomb	019AA1DE
+Lick	019BA1DE
+Smog	019CA1DE
+Sludge	019DA1DE
+Bone Club	019EA1DE
+Fire Blast	019FA1DE
+Waterfall	01A0A1DE
+Clamp	01A1A1DE
+Swift	01A2A1DE
+Skull Bash	01A3A1DE
+Spike Cannon	01A4A1DE
+Constrict	01A5A1DE
+Amnesia	01A6A1DE
+Kinesis	01A7A1DE
+Softboiled	01A8A1DE
+Hi Jump Kick	01A9A1DE
+Glare	01AAA1DE
+Dream Eater	01ABA1DE
+Poison Gas	01ACA1DE
+Barrage	01ADA1DE
+Leech Life	01AEA1DE
+Lovely Kiss	01AFA1DE
+Sky Attack	01B0A1DE
+Transform	01B1A1DE
+Bubble	01B2A1DE
+Dizzy Punch	01B3A1DE
+Spore	01B4A1DE
+Flash	01B5A1DE
+Psywave	01B6A1DE
+Splash	01B7A1DE
+Acid Armor	01B8A1DE
+Crabhammer	01B9A1DE
+Explosion	01BAA1DE
+Fury Swipes	01BBA1DE
+Bonemerang	01BCA1DE
+Rest	01BDA1DE
+Rock Slide	01BEA1DE
+Hyper Fang	01BFA1DE
+Sharpen	01C0A1DE
+Conversion	01C1A1DE
+Tri Attack	01C2A1DE
+Super Fang	01C3A1DE
+Slash	01C4A1DE
+Substitute	01C5A1DE
+Struggle	01C6A1DE
+?	01BAD8DE
+Max HP	01BAFCDE
+Exp.	01A064DE+01B75EDE+01B91BDE
+Inf PP-1st Position	0120E0DE
+Inf PP-2nd Position	0120AADE
+Inf PP-3rd Position	0120EADE
+Inf PP-4th Position	012069DE
+Level 99	01849ADE
+Max Attack	01BAE6DE
+Max Defense	01BAA9DE
+Max Speed	01BAEEDE
+Max Special	01BA0FDE
+Pound	012255DE
+Karate Chop	012355DE
+Double Slap	012455DE
+Comet Punch	012555DE
+Mega Punch	012655DE
+Pay Day	012755DE
+Fire Punch	012855DE
+Ice Punch	012955DE
+Thunder Punch	012A55DE
+Scratch	012B55DE
+Vice Grip	012C55DE
+Guillotine	012D55DE
+Razor Wind	012E55DE
+Swords Dance	012F55DE
+Cut	013055DE
+Gust	013155DE
+Wing Attack	013255DE
+Whirl Wind	013355DE
+Fly	013455DE
+Bird	013555DE
+Slam	013655DE
+Vine Whip	013755DE
+Stomp	013855DE
+Double Kick	013955DE
+Mega Kick	013A55DE
+Jump Kick	013B55DE
+Rolling Kick	013C55DE
+Sand Attack	013D55DE
+Head Butt	013E55DE
+Horn Attack	013F55DE
+Fury Attack	014055DE
+Horn Drill	014155DE
+Tackle	014255DE
+Body Slam	014355DE
+Wrap	014455DE
+Take Down	014555DE
+Thrash	014655DE
+Double Edge	014755DE
+Tail Whip	014855DE
+Poison Sting	014955DE
+Twin Edle	014AE9DE
+Pin Missile	014BE9DE
+Bite	014DE9DE
+Growl	014EE9DE
+Roar	014FE9DE
+Sing	0150E9DE
+Supersonic	0151E9DE
+Sonicboom	0152E9DE
+Acid	0154E9DE
+Ember	0155E9DE
+Flamethrower	0156E9DE
+Mist	0157E9DE
+Water Gun	0158E9DE
+Hydro Pump	0159E9DE
+Surf	015AE9DE
+Ice Beam	015BE9DE
+Blizzard	015CE9DE
+Psybeam	015DE9DE
+Bubblebeam	015EE9DE
+Aurora Beam	015FE9DE
+Hyper Beam	0160E9DE
+Peck	0161E9DE
+Drill Peck	0162E9DE
+Submission	0163E9DE
+Low Kick	0164E9DE
+Counter	0165E9DE
+Seismic Toss	0166E9DE
+Strength	0167E9DE
+Absorb	0168E9DE
+Mega Drain	0169E9DE
+Leech Seed	016AE9DE
+Growth	016BE9DE
+Razor Leaf	016CE9DE
+Solar Beam	016DE9DE
+Poisonpowder	016EE9DE
+Stun Spore	016FE9DE
+Sleep Powder	0170E9DE
+Petal Dance	017100DE
+String Shot	017200DE
+Dragon Rage	017300DE
+Fire Spin	017400DE
+Thundershock	017500DE
+Thunderbolt	017600DE
+Thunder Wave	017700DE
+Thunder	017800DE
+Rock Throw	017900DE
+Earthquake	017A00DE
+Fissure	017B00DE
+Dig	017C00DE
+Toxic	017D00DE
+Confusion	017E00DE
+Psychic	017F00DE
+Hypnosis	018000DE
+Meditate	018100DE
+Agility	018200DE
+Quick Attack	018300DE
+Rage	018400DE
+Teleport	018500DE
+Night Shade	018600DE
+Mimic	018700DE
+Screech	018800DE
+Double Team	018900DE
+Recover	018A00DE
+Harden	018B00DE
+Minimize	018C00DE
+Smoke Screen	018D00DE
+Confuse Ray	018E00DE
+Withdraw	018F00DE
+Defense Curl	019000DE
+Barrier	019100DE
+Light Screen	019200DE
+Haze	019300DE
+Reflect	019400DE
+Focus Energy	019500DE
+Hide	019600DE
+Metronome	019700DE
+Mirror Move	019800DE
+Selfdestruct	019900DE
+Egg Bomb	019A29DE
+Lick	019B29DE
+Smog	019C29DE
+Sludge	019D29DE
+Bone Club	019E29DE
+Fire Blast	019F29DE
+Waterfall	01A029DE
+Clamp	01A129DE
+Swift	01A229DE
+Skull Bash	01A329DE
+Spike Cannon	01A429DE
+Constrict	01A529DE
+Amnesia	01A629DE
+Kinesis	01A729DE
+Softboiled	01A829DE
+Hi Jump Kick	01A929DE
+Glare	01AA29DE
+Dream Eater	01AB29DE
+Poison Gas	01AC29DE
+Barrage	01AD29DE
+Leech Life	01AE29DE
+Lovely Kiss	01AF29DE
+Sky Attack	01B029DE
+Transform	01B129DE
+Bubble	01B229DE
+Dizzy Punch	01B329DE
+Spore	01B429DE
+Flash	01B529DE
+Psywave	01B629DE
+Splash	01B729DE
+Acid Armor	01B829DE
+Crabhammer	01B929DE
+Explosion	01BA29DE
+Fury Swipes	01BB29DE
+Bonemerang	01BC29DE
+Rest	01BD29DE
+Rock Slide	01BE29DE
+Hyper Fang	01BF29DE
+Sharpen	01C029DE
+Conversion	01C129DE
+Tri Attack	01C229DE
+Super Fang	01C329DE
+Slash	01C429DE
+Substitute	01C529DE
+Struggle	01C629DE
+?	01BA80DE
+Exp.	01A053DE+01B7F1DE+01B924DE
+Pound	01228FDE
+Karate Chop	01238FDE
+Double Slap	01248FDE
+Comet Punch	01258FDE
+Mega Punch	01268FDE
+Pay Day	01278FDE
+Fire Punch	01288FDE
+Ice Punch	01298FDE
+Thunder Punch	012A8FDE
+Scratch	012B8FDE
+Vice Grip	012C8FDE
+Guillotine	012D8FDE
+Razor Wind	012E8FDE
+Swords Dance	012F8FDE
+Cut	01308FDE
+Gust	01318FDE
+Wing Attack	01328FDE
+Whirl Wind	01338FDE
+Fly	01348FDE
+Bird	01358FDE
+Slam	01368FDE
+Vine Whip	01378FDE
+Stomp	01388FDE
+Double Kick	01398FDE
+Mega Kick	013A8FDE
+Jump Kick	013B8FDE
+Rolling Kick	013C8FDE
+Sand Attack	013D8FDE
+Head Butt	013E8FDE
+Horn Attack	013F8FDE
+Fury Attack	01408FDE
+Horn Drill	01418FDE
+Tackle	01428FDE
+Body Slam	01438FDE
+Wrap	01448FDE
+Take Down	01458FDE
+Thrash	01468FDE
+Double Edge	01478FDE
+Tail Whip	01488FDE
+Poison Sting	01498FDE
+Twin Edle	014AF7DE
+Pin Missile	014BF7DE
+Bite	014DF7DE
+Growl	014EF7DE
+Roar	014FF7DE
+Sing	0150F7DE
+Supersonic	0151F7DE
+Sonicboom	0152F7DE
+Acid	0154F7DE
+Ember	0155F7DE
+Flamethrower	0156F7DE
+Mist	0157F7DE
+Water Gun	0158F7DE
+Hydro Pump	0159F7DE
+Surf	015AF7DE
+Ice Beam	015BF7DE
+Blizzard	015CF7DE
+Psybeam	015DF7DE
+Bubblebeam	015EF7DE
+Aurora Beam	015FF7DE
+Hyper Beam	0160F7DE
+Peck	0161F7DE
+Drill Peck	0162F7DE
+Submission	0163F7DE
+Low Kick	0164F7DE
+Counter	0165F7DE
+Seismic Toss	0166F7DE
+Strength	0167F7DE
+Absorb	0168F7DE
+Mega Drain	0169F7DE
+Leech Seed	016AF7DE
+Growth	016BF7DE
+Razor Leaf	016CF7DE
+Solar Beam	016DF7DE
+Poisonpowder	016EF7DE
+Stun Spore	016FF7DE
+Sleep Powder	0170F7DE
+Petal Dance	0171B0DE
+String Shot	0172B0DE
+Dragon Rage	0173B0DE
+Fire Spin	0174B0DE
+Thundershock	0175B0DE
+Thunderbolt	0176B0DE
+Thunder Wave	0177B0DE
+Thunder	0178B0DE
+Rock Throw	0179B0DE
+Earthquake	017AB0DE
+Fissure	017BB0DE
+Dig	017CB0DE
+Toxic	017DB0DE
+Confusion	017EB0DE
+Psychic	017FB0DE
+Hypnosis	0180B0DE
+Meditate	0181B0DE
+Agility	0182B0DE
+Quick Attack	0183B0DE
+Rage	0184B0DE
+Teleport	0185B0DE
+Night Shade	0186B0DE
+Mimic	0187B0DE
+Screech	0188B0DE
+Double Team	0189B0DE
+Recover	018AB0DE
+Harden	018BB0DE
+Minimize	018CB0DE
+Smoke Screen	018DB0DE
+Confuse Ray	018EB0DE
+Withdraw	018FB0DE
+Defense Curl	0190B0DE
+Barrier	0191B0DE
+Light Screen	0192B0DE
+Haze	0193B0DE
+Reflect	0194B0DE
+Focus Energy	0195B0DE
+Hide	0196B0DE
+Metronome	0197B0DE
+Mirror Move	0198B0DE
+Selfdestruct	0199B0DE
+Egg Bomb	019AF9DE
+Lick	019BF9DE
+Smog	019CF9DE
+Sludge	019DF9DE
+Bone Club	019EF9DE
+Fire Blast	019FF9DE
+Waterfall	01A0F9DE
+Clamp	01A1F9DE
+Swift	01A2F9DE
+Skull Bash	01A3F9DE
+Spike Cannon	01A4F9DE
+Constrict	01A5F9DE
+Amnesia	01A6F9DE
+Kinesis	01A7F9DE
+Softboiled	01A8F9DE
+Hi Jump Kick	01A9F9DE
+Glare	01AAF9DE
+Dream Eater	01ABF9DE
+Poison Gas	01ACF9DE
+Barrage	01ADF9DE
+Leech Life	01AEF9DE
+Lovely Kiss	01AFF9DE
+Sky Attack	01B0F9DE
+Transform	01B1F9DE
+Bubble	01B2F9DE
+Dizzy Punch	01B3F9DE
+Spore	01B4F9DE
+Flash	01B5F9DE
+Psywave	01B6F9DE
+Splash	01B7F9DE
+Acid Armor	01B8F9DE
+Crabhammer	01B9F9DE
+Explosion	01BAF9DE
+Fury Swipes	01BBF9DE
+Bonemerang	01BCF9DE
+Rest	01BDF9DE
+Rock Slide	01BEF9DE
+Hyper Fang	01BFF9DE
+Sharpen	01C0F9DE
+Conversion	01C1F9DE
+Tri Attack	01C2F9DE
+Super Fang	01C3F9DE
+Slash	01C4F9DE
+Substitute	01C5F9DE
+Struggle	01C6F9DE
+Gegenstaende : 10	012B61D3
+Unendlich 1.Position	01843DD3
+Meisterball	012291D3
+Hyperball	012391D3
+Superball	012491D3
+Pokèball	012591D3
+Safariball	012991D3
+Karte	012691D3
+Fahrrad	012791D3
+Unendlich 2.Position	0184CDD3
+??????	01286AD3
+Mondstein	012B6AD3
+Gegengift	012C6AD3
+Feuerheiler	012D6AD3
+Eisheiler	012E6AD3
+Aufwecker	012F6AD3
+Para-Heiler	01306AD3
+Unendlich 3.Position	018445D3
+Top-Genesung	013126D3
+Top-Trank	013226D3
+Hypertrank	013326D3
+Supertrank	013426D3
+Trank	013526D3
+Fluchtseil	013E26D3
+Schutz	013F26D3
+Unendlich 4.Position	018407D3
+Altbernstein	014095D3
+Feuerstein	014195D3
+Donnerstein	014295D3
+Wasserstein	014395D3
+Unendlich KP Plus	014495D3
+Protein	014595D3
+Eisen	014695D3
+Unendlich 5.Position	01840AD3
+Carbon	0147B1D3
+Kalzium	0148B1D3
+Sonderbonbon	0149B1D3
+Domfossil	014AB1D3
+Helixfossil	014BB1D3
+?-Oeffner	014CB1D3
+Rad-Coupon	014EB1D3
+Unendlich 6.Position	01842DD3
+Blattstein	015090D3
+Tueroeffner	015190D3
+Nugget	015290D3
+AP-Plus	015390D3
+PokèPuppe	015490D3
+Hyperheiler	015590D3
+Beleber	015690D3
+Top Beleber	015790D3
+Unendlich 7.Position	01843FD3
+Megablock	015860D3
+Superschutz	015960D3
+Top-Schutz	015A60D3
+Angriffplus	015B60D3
+Muenzen	015C60D3
+Tafelwasser	015D60D3
+Sprudel	015E60D3
+Limonade	015F60D3
+Unendlich 8.Position	018427D3
+Bootsticket	01608BD3
+Goldzaehne	01618BD3
+X-Treffer	014F8BD3
+X-Angriff	01628BD3
+X-Abwehr	01638BD3
+X-Tempo	01648BD3
+X-Spezial	01658BD3
+Unendlich 9.Position	018403D3
+Muenzkorb	0166E3D3
+Eichs Paket	0167E3D3
+Detektor	0168E3D3
+Silph Scope	0169E3D3
+Pokèfloete	016AE3D3
+Liftoeffner	016BE3D3
+Unendlich 10.Position	018411D3
+EP-Teiler	016CB3D3
+Angel	016DB3D3
+Profiangel	016EB3D3
+Superangel	016FB3D3
+AP-Plus	0170B3D3
+Aether	0171B3D3
+Top-Aether	0172B3D3
+Elixier	0173B3D3
+Top-Elixier	0174B3D3
+Unendlich Geld	01BA4BD3+01BA6CD3+01BA10D3
+Habe alle Orden	01205AD3
+151 Pokemons gesehen	012082D3+01202ED3+012092D3+0120CFD3+012012D3+01209FD3+012094D3+012078D3+0120B6D3+012098D3+01205FD3+01204ED3+0120F6D3+0120DFD3+012039D3+0120E8D3+0120BFD3+0120B4D3+01A0A7D3

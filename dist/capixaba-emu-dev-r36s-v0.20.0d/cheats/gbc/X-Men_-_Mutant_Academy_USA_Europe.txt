@@ -1,0 +1,2 @@
+P1 Infinite Health	012B33C8+012B35C8
+P1 Full Rage Bar	012B30C8+012B32C8

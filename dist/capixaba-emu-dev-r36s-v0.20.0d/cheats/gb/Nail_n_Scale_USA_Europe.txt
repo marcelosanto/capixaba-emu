@@ -1,0 +1,2 @@
+Level Select	010020C3
+Infinite Time	015396C3

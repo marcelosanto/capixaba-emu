@@ -1,0 +1,11 @@
+Infinite Health (Left Side)	01FF07C1
+Max Health (Right side)	010304C1+01E705C1
+Max Agility	010308C1+01E709C1
+Max Defense	01030AC1+01E70BC1
+Max Spirit Gems	01FF38C1
+Infinite Magic	01FF03C1
+Disable HP %	01013AC1
+Disable MP%	01013BC1
+Disable Agility%	01013CC1
+Disable Defense%	01013DC1
+Disable Element%	01013EC1

@@ -1,0 +1,3 @@
+Infinite Lives	0103D4C6
+Infinite Health	0105AAC6
+Coins Equal 30	011E7FC6

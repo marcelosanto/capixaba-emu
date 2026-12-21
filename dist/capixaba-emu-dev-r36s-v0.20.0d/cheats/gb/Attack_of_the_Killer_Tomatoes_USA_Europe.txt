@@ -1,0 +1,5 @@
+Infinite Lives	010388C8
+Infinite Time	01097FC8
+Invincibility	01010ECD
+Infinite Energy	0103E4C1
+Infinite Throwing Sword	0109B5C8

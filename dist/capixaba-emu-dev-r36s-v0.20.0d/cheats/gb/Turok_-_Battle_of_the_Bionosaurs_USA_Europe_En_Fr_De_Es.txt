@@ -1,0 +1,16 @@
+Infinite Health	0109F9C0
+Infinite Lives	010AFAC0
+99 Gems	016380DE
+Infinite Arrows	0163A1C1
+Infinite Pistol Ammo	0163A2C1
+Infinite Shotgun Ammo	0163A3C1
+Infinite Assault Rifle Ammo	0163A4C1
+Infinite Pulse Rifle Ammo	0163A5C1
+Infinite Mini Gun Ammo	0163A6C1
+Infinite Auto Shotgun Ammo	0163A7C1
+Infinite Grenade Launcher Ammo	0163A8C1
+Infinite Alien Weapon Ammo	0163A9C1
+Infinite Quad Rocket Ammo	0163AAC1
+Infinite Particle Accelerator Ammo	0163ABC1
+Infinite Fusion Cannon Ammo	0163ACC1
+Infinite Chronoscepter Ammo	0163ADC1

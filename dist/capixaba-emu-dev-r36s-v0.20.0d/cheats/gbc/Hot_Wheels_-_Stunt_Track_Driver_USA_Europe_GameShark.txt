@@ -1,0 +1,2 @@
+Turbo Mode	0103A7CE
+Always Place 1st	0101BACE

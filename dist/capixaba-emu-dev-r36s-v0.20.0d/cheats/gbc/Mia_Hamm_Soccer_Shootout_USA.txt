@@ -1,0 +1,2 @@
+Home Team Score Modifier	0100A2C8
+Away Team Score Modifier	0100A4C8

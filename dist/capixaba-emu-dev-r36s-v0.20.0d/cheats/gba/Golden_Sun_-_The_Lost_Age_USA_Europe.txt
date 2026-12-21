@@ -1,0 +1,6 @@
+Unlimited Money	82000250 E0FF+82000252 05F5
+Access All Summons	8200024C FFFF+8200024E FFFF
+Quick Level Gain	820305A0 C350
+No Random Battle (Scripted Encounter Still Happened)	82000498 0000
+Infinite Summons	32000257 00FF
+9,999,999 EXP From Single Battle	820305A0 967F+820305A2 0098

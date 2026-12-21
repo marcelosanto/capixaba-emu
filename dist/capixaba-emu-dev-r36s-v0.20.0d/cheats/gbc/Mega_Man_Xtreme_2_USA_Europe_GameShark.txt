@@ -1,0 +1,9 @@
+Inf Lives	010965C0
+Inf Health	012021C1
+Max Health	012084C0
+Walk Thru Enemies	01FF30C1
++9000 DNA Souls	0109F3C0
+Fully Charged Shot	01C859C1
+Have All Upgrades	01FF83C0
+Inf Zero's Weapon Energy	011C6DC0
+Have All of Zero's Weapons	01FFA0C0

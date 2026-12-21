@@ -1,0 +1,5 @@
+Max Blue DNA Particles	33007008 0063
+Max Red DNA Particles	33007009 0063
+Max Orange DNA Particles	3300700A 0063
+Max Green DNA Particles	3300700B 0063
+Infinite Health	32000069 007F

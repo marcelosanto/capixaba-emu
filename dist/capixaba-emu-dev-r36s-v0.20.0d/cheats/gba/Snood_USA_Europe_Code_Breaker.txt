@@ -1,0 +1,6 @@
+Never Drown	33000158 0000
+Never Drown (Time Attack)	33000120 0000
+Infinite Lives	33000EA8 0003
+Quick Score Gain	83000E8C FFFF
+Max Score	83000E8C E0FF+83000E8E 05F5
+Infinite Time (Time Attack)	8300013C 0000

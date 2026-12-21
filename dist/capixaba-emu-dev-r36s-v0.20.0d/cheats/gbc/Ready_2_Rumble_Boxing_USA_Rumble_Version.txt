@@ -1,0 +1,6 @@
+Infinite Health P1	013240C4
+Infinite Health P2	012440C5
+Infinite Rumble P1	01064BC4
+No Rumble P1	01004BC4
+Infinite Rumble P2	01064BC5
+No Rumble P2	01004BC5

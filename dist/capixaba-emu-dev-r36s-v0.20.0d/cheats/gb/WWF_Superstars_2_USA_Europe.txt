@@ -1,0 +1,6 @@
+Infinite Energy P1	01A020C0
+Player 1 Modifier	010000C0
+Player 1's Partner Modifier	010040C0
+Player 2 Modifier	010080C0
+Player 2's Partner Modifier	0100C0C0
+Player 2 has no health	0100A0C0

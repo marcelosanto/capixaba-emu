@@ -1,0 +1,4 @@
+Invincibility	0105C6C2
+Freeze Time	014FA9C2
+Infinite Energy	0106A1C2
+Infinite Lives	0104A2C2

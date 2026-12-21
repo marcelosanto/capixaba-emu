@@ -1,0 +1,15 @@
+Max Rings	830053F0 03E7
+All SP Rings	330054F4 0007
+Transparent	33005A0C 0002
+Infinite Lives	33005448 000A
+Stop Timer	83005490 0000
+Open All Zones	3200265F 001F+82002660 1F1F+82002662 1F1F
+Unlock Extra Zone (Sonic Only)	32002672 0001
+Unlock Sound Test	32002669 0001
+All Gems	82002664 7F7F+82002666 7F7F+32002668 007F
+Instrumentals	83008316 0005
+Auto-Right Movement	330059F5 0007
+Backgrounds Are A Little Higher Up	33005930 0007
+Screen Won't Scroll	330059A0 0007
+Can Go Before It Says 'Go'	33005A02 0004
+Infinite Air Attack	33005A03 0004

@@ -1,0 +1,4 @@
+Infinite Health	33001F10 0050
+Maximum Energy	33001F24 0050
+Have Keys	33001F78 000F
+Unlock All Difficulties	83003C02 FFFF

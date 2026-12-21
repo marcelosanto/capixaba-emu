@@ -1,0 +1,2 @@
+Only 1 Enemy	0101F4C2
+Infinite Lives	010306C3

@@ -1,0 +1,79 @@
+Infinite Gold	012789D6+010F88D6
+Max Hp	010328D1+01E727D1
+Max Hp	010328D0+01E727D0
+Inifinite Hp	010321D0+012720D0
+Max Attack	01FF22D0
+Max Defend	01FF23D0
+Max Agility	01FF24D0
+Infinite Attack Magic	016338D0
+Max Attack Magic	016339D0
+Infinite Heal Magic	01633AD0
+Max Heal Magic	01633BD0
+Infinite  Mind Magic	01633CD0
+Max Mind Magic	01633DD0
+Infinite Hp	010321D1+012720D1
+Max Attack	01FF22D1
+Max Defend	01FF23D1
+Max Agility	01FF24D1
+Infinite Attack Magic	016338D1
+Max Attack Magic	016339D1
+Infinite Heal Magic	01633AD1
+Max Heal Magic	01633BD1
+Infinite  Mind Magic	01633CD1
+Max Mind Magic	01633DD1
+Infinite Hp	010321D2+012720D2
+Max Hp	010328D2+01E727D2
+Max Attack	01FF22D2
+Max Defend	01FF23D2
+Max Agility	01FF24D2
+Infinite Attack Magic	016338D2
+Max Attack Magic	016339D2
+Infinite Heal Magic	01633AD2
+Max Heal Magic	01633BD2
+Infinite  Mind Magic	01633CD2
+Max Mind Magic	01633DD2
+9 Herbs	010953C9
+9 Elixers	010954C9
+9 Hilixirs	010955C9
+9 Shakirrs	010956C9
+9 Frog	010957C9
+9 Telepo	010958C9
+9 Blkberr	010959C9
+9 Bluberr	01095AC9
+9 Riceball	01095BC9
+9 Meal	01095CC9
+9 Antidot	01095DC9
+Powrhand	01015EC9
+Bromide	01015FC9
+Fire Cut	010160C9
+Ice Cut	010161C9
+Dark Cut	010162C9
+Wind Cut	010163C9
+Magnicut	010164C9
+Bolt Cut	010165C9
+Megaphon	010166C9
+Shippass	010167C9
+Shelf Key	01016BC9
+Room Key	01016DC9
+Shelf Key	01016EC9
+Card Key	01016FC9
+Board	010170C9
+Rope	010171C9
+Ladder	010172C9
+Aura Book	010173C9
+Megaura Book	010174C9
+Dale Book	010175C9
+Barrier Book	010177C9
+Nayle Book	010178C9
+Furge Book	010179C9
+Sleep Book	01017AC9
+Ganbar Book	01017BC9
+Password	01017CC9
+9 Methyls	01097DC9
+Costume	01017EC9
+Aqualung	01017FC9
+Earthorb	010180C9
+Waterorb	010181C9
+Fire Orb	010182C9
+Sky Orb	010183C9
+Pinkfrog	010184C9

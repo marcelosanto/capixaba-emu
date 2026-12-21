@@ -1,0 +1,10 @@
+Always Have Item	3300498C 0001
+Have 3 Power Bars	3300495C 0003
+Life Bar Is Flashing	3300494A 000F
+Invincible	330049EA 000D+330049EE 00FF
+Enemy Never Has Item	33004BB8 0000
+All Characters	830046E8 FFFF
+Max E for Ranking Battle	82004770 967F+82004772 0098
+All Fighters RPG Mode	32004798 00FF
+Max Pickable Fighters RPG Mode	3200479A 000F
+Always In Power Up Mode	83004958 0229

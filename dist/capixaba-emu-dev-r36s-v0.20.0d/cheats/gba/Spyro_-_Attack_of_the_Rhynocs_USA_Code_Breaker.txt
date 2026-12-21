@@ -1,0 +1,4 @@
+Infinite Jewels	8300301C 0384
+Have All Jewels Game Total	8300301E 2328
+Have All Hearts Found	33003029 000C
+Have All Levels Open	83003000 FFFF

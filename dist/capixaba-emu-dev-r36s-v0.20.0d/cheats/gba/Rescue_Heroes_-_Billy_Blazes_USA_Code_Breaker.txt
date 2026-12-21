@@ -1,0 +1,3 @@
+Infinite Water	83002054 FFFF
+Max Health	830020CC 0006
+Infinite Lives	830020F4 0003

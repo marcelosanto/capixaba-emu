@@ -1,0 +1,5 @@
+Infinite Keys	0101BED6
+Infinite Energy	01D0B8D6
+Infinite Health For P1	0101B8D6
+Infinite Keys For P1	0104BED6
+Infinite Potions P1	0101C1D6

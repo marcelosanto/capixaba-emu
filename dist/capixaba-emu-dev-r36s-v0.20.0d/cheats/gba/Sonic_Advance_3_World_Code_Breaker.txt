@@ -1,0 +1,9 @@
+Infinite Rings	8300094C 03E7
+Infinite Lives	33000954 0009
+Infinite/Low Time	8300094E 0200
+Cream Never Gets Tired When Flying	33001704 00D5
+Enable All Characters	33000540 001F
+All Levels Open	83000558 7F09
+Have All Chaos Emeralds	83000562 FFFF
+Unlock Special Stage Mode	83004120 000B
+Have All Chaos Emeralds	83000562 047F

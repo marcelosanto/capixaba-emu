@@ -1,0 +1,4 @@
+Invincibility	330009D0 0000
+Infinite Health	330009D1 00F4+330009D2 0001
+Infinite Potions	330009DF 0010
+Level 99	330009D9 0063

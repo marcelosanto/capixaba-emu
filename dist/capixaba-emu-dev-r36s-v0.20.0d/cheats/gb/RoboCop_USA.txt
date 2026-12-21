@@ -1,0 +1,3 @@
+Infinite Time	010A6DC0
+Infinite Energy	012E5BC0
+Infinite Ammo	019976C0

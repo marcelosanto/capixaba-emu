@@ -1,0 +1,2 @@
+Infinite Gold	01FF28C4
+Infinite Health	0114C0C1

@@ -1,0 +1,4 @@
+Invincibility	01010FD1
+Invincibility - Alternative	010210D1
+Infinite Energy	01FFDFD0
+Infinite Lives	0103E0D0

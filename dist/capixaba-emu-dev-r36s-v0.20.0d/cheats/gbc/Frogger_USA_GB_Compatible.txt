@@ -1,0 +1,4 @@
+Infinite Lives	010555C1
+Highest Score	011958C1
+Invincible Frog	010025C1
+Switch Frog Image	011721C1

@@ -1,0 +1,4 @@
+Infinite Lives	010583C6
+Infinite Air	016486C6
+Max Score	019980C6+019981C6+019982C6
+Can't Drill	010308CA

@@ -1,0 +1,70 @@
+X Coordinate Modifier	0100ACC8
+Y Coordinate Modifier	0138ABC8
+Screen Location Modifier	010084C3
+Room Picture Modifier	010001C5
+Music Modifier	01BE27C2
+Round Music Tracks	01010AC1
+Drums Louder Than Music	0101E1C0
+# Of Torches In Inventory	010016C5
+Infinite Left Torch Fuel	0100F4C4
+Infinite Right Torch Fuel	0100F7C4
+Left Flame Movement	0100F5C4
+Right Flame Movement	0100F8C4
+Language Modifier	0100C8C3
+File Saves	010076C8
+File Selection Modifier	0100E7C8
+Selection Modifier	010084C8
+New Game? Modifier	010075C8
+First	01BE96C4
+Second	010097C4
+Third	010098C4
+Fourth	010099C4
+Fifth	01009AC4
+Sixth	01009BC4
+Seventh	01009CC4
+Eighth	01009DC4
+Ninth	01009EC4
+Tenth	01009FC4
+Eleventh	0100A0C4
+Twelfth	0100A1C4
+Thirteenth	0100A2C4
+Fourteenth	0100A3C4
+Fifteenth	0100A4C4
+Sixteenth	0100A5C4
+Seventeenth	0100A6C4
+Eighteenth	0100A7C4
+Nineteenth	0100A8C4
+Twentieth	0100A9C4
+Twenty-First	0100AAC4
+Twenty-Second	0100ABC4
+Twenty-Fourth	0100ACC4
+Twenty-Fifth	0100ADC4
+Twenty-Sixth	0100AEC4
+Twenty-Seventh	0100AFC4
+Twenty-Eighth	0100B0C4
+Twenty-Ninth	0100B1C4
+Thirtieth	0100B2C4
+Thirty-First	0100B3C4
+Thirty-Second	0100B4C4
+Thirty-Third	0100B5C4
+Thirty-Fourth	0100B6C4
+Thirty-Fifth	0100B7C4
+Thirty-Eighth	0100B8C4
+Thirty-Ninth	0100B9C4
+Fortieth	0100BAC4
+Forty-First	0100BBC4
+Forty-Second	0100BCC4
+Forty-Third	0100BDC4
+Forty-Fourth	0100BEC4
+Forty-Fifth	0100BFC4
+Forty-Sixth	0100C0C4
+Forty-Seventh	0100C1C4
+Forty-Eighth	0100C2C4
+Forty-Ninth	0100C3C4
+First	010088C4
+Second	010089C4
+Third	01008AC4
+Fourth	01008BC4
+Fifth	01008CC4
+Sixth	01008DC4
+Seventh	01008EC4

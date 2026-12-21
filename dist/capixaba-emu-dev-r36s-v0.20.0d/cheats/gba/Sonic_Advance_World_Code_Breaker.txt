@@ -1,0 +1,13 @@
+Get Best Time For The End Of A Zone	83005034 0001
+Infinite Rings	83004FEC 03E7
+Infinite Lives	33005024 000A
+Quick Score Gain	83005030 FFFF
+Max Score	83005030 967F+83005032 0098
+Max Rings (Special Stage)	33005078 00FF
+Have All Chaos Emeralds	3300517C 007F
+Normal Shield Effects	33005A46 0001
+Lightning Shield Effects	33005A46 0008
+Play As Sonic	33005084 0000
+Play As Tails	33005084 0001
+Play As Knuckles	33005084 0002
+Play As Amy	33005084 0003

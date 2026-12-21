@@ -1,0 +1,7 @@
+Infinite Time	01FFA1C7
+Score Modifier	0100C1C7+0100C2C7+0100C3C7
+Max Score	0199C1C7+0199C2C7+0199C3C7
+Have All Ballons Etc.. Found	010F97C7
+Infinite Retries	010595C8
+Infinite Time	0164A1C7
+Have Balloons	010A97C7

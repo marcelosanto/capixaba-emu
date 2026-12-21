@@ -1,0 +1,2 @@
+Player A Score Modifier	01004CC2
+Player B Score Modifier	01004DC2

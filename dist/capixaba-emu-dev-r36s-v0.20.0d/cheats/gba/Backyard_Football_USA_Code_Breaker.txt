@@ -1,0 +1,10 @@
+Away Team Scores 255	82000062 00FF
+Away Team Scores 150	82000062 0096
+Away Team Scores 100	82000062 0064
+Away Team Scores 0	82000062 0000
+Home Team Scores 255	82000262 00FF
+Home Team Scores 150	82000262 0096
+Home Team Scores 100	82000262 0064
+Home Team Scores 0	82000262 0000
+Always 1st Down	3200003A 0000
+Always 4th Down	3200003A 0003

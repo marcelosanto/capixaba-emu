@@ -1,0 +1,4 @@
+Infinite Lives	01034ED5
+99 Cheese	01993EDC
+Infinite Time	013B1AD5
+Invincibility	01022DDD

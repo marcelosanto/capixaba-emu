@@ -1,0 +1,1 @@
+HP/Timer do not decrease	01FFC7CA

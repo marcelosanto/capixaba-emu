@@ -1,0 +1,2 @@
+White has zero pieces	010002C0
+Black has zero pieces	010001C0

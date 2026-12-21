@@ -1,0 +1,5 @@
+Max Bananas	330005F6 0063
+Infinite Lives	330005E4 0063
+Max Banana Coins	3300065A 0063
+Infinite Time (Bonus Stages)	3200AB56 0014
+Always Have Partner	330005F2 0001+330005F4 0000

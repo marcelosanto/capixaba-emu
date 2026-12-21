@@ -1,0 +1,2 @@
+Infinite Lives	0103F2C2
+Invincibility	0109F3C2

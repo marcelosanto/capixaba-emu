@@ -1,0 +1,2 @@
+Infinite HP	330000E4 0064
+Infinite Lives	330000E0 0004

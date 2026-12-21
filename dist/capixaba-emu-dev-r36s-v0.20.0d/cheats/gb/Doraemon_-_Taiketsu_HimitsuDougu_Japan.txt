@@ -1,0 +1,2 @@
+Infinite Lives	0103E8C1
+Invincibility [Platform Levels]	0104C4C2

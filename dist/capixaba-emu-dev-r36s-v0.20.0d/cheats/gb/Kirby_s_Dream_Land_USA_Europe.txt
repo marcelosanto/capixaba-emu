@@ -1,0 +1,16 @@
+1 Shot All Bosses	01019BD3
+No Gravity	010064D0+011565D0
+Big Jumps	010064D0+011665D0
+Instant Kirby Dance	01FF68D0+01C967D0
+Music Select Modifier	01003CD0
+Level Select Modifier	01003BD0
+Play the secret &quot;Extra Game&quot;	01013AD0
+Take Off All Invisible Barriers	01FF42D0
+No Clipping	01013FD0
+Destroy Most Enemies Coming Your Way	010062D1
+Split-Up Kirby	013005C0
+Cut-Up Kirby	015004C0
+Max HP	010A87D0
+Infinite HP	010A86D0
+Infinite Lives	010589D0
+Invincibility	0146F5D3

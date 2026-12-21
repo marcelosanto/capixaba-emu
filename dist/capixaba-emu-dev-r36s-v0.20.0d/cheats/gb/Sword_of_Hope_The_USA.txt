@@ -1,0 +1,11 @@
+Infinite Hp	01FF23C7
+Infinite Mp	01FF24C7
+Quick Level Gain	01FF00CE
+Quick Gold Gail	01FF01CE
+Max Max Hp	01FF09C5
+Max Max Mp	01FF0AC5
+Max Agility	01FF0BC5
+Max Stamina	01FF08C5
+Herb Modifier	010004C5
+Wheat Modifier	010003C5
+Barley Modifier	010005C5

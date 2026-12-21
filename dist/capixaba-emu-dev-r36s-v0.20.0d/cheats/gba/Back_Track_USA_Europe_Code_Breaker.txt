@@ -1,0 +1,9 @@
+Infinite Health	8200EAA6 0064
+Infinite Ammo (Shotgun)	8200EAB6 0063
+Infinite Ammo (Raygun)	8200EAB8 0064
+Infinite Ammo (Flamable Spray Paint Canister)	8200EABA 0064
+Infinite Ammo (Sling Shot)	8200EABC 0064
+Infinite Ammo (Bubbles)	8200EABE 0064
+Infinite Ammo (Vacuum)	8200EAC0 0064
+Have All Weapons	8200EAC4 FFFF
+Have All Cards	8200EAC6 FFFF

@@ -1,0 +1,8 @@
+Infinite Gold	016327CC+016328CC
+Max Mercury	016322CC
+Max Wood	016321CC
+Max Sulfur	016324CC
+Max Ore	016323CC
+Max Crystals	016325CC
+Max Gems	016326CC
+Infinite Men In Battle	01639BCB+01638DCB

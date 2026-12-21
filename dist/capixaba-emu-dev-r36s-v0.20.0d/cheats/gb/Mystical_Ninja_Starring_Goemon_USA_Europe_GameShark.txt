@@ -1,0 +1,6 @@
+Infinite Ninja Stars	01990AC1
+Infinite Health	01182AC2
+Max Health	011809C1
+Max Money	019907C1+019908C1
+Stay Invincible Longer	015514C2
+All Clear Items	01FF2EC1+01FF2FC1+01FF30C1+01FF31C1

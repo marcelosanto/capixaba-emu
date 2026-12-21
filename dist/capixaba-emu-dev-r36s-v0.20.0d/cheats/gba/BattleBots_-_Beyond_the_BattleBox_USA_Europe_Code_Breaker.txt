@@ -1,0 +1,5 @@
+Infinite Cash	83000100 4E20
+Stop Idle Timer	33003204 0000
+Infinite Health	83003220 0000
+Have All Arena's	3300010E 0004
+Have Stage 3 Parts	330001A5 0003

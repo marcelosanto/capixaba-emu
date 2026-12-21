@@ -1,0 +1,5 @@
+Infinite Lives	010599C3
+Alle Schlüssel	0129B8D8
+8 Pfeile	012429D8
+Unendlich Leben	012899D8
+Letztes Level	013D7AD8

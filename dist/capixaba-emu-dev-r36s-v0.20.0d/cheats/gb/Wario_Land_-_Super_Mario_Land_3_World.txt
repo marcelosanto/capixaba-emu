@@ -1,0 +1,4 @@
+Infinite Time In Bonus Round	0109DFC0
+Ice Skatin' Wario	014D8ECA+01008FCA
+Invisible Wario	01068ECA+01008FCA
+Normal Wario	01008ECA+01008FCA

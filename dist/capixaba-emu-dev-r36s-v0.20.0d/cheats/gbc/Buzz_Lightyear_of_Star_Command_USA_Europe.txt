@@ -1,0 +1,3 @@
+Infinite Health	0164DACC
+Always Have 5 Coins	0105C8CC
+Infinite Health	0163DACC

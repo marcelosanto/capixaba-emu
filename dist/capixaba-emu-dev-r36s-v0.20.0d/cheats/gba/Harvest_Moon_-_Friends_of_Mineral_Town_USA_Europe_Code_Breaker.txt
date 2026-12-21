@@ -1,0 +1,6 @@
+Max Gold	820068B4 E0FF+820068B6 05F5
+Infinite Stamina	32006A29 004B+32006A2A 002A
+Infinite Lumber	82004E30 03E7
+Max Backpack Slots	32006A44 0008
+Infinite Horse Race Medals	82007A54 9BFF
+Max Earnings In Current Year	820069B4 FFFF+820069B6 FFFF

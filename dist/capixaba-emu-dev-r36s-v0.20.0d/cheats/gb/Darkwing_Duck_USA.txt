@@ -1,0 +1,5 @@
+Invincibility	013906C8
+Infinite Energy	010404C9
+Infinite Gas Gun Ammo	016307C9
+Infinite Lives	010B05C9
+Infinite Bonus Game Time	011E79C9

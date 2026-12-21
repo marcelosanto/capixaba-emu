@@ -1,0 +1,16 @@
+Defeat all Bosses and Subbosses in one hit	01003FC2
+1st Character Infinite Energy	010907C3
+2nd Character Infinite Energy	01090FC3
+3rd Character Infinite Energy	010917C3
+4th Character Infinite Energy	01091FC3
+Max Cash	016327C1
+Get Emperor's Ending	01005DC1
+Get Monsters' Ending	01025DC1
+Always Have 99 Characters (1st Slot)	016307C3
+Always Have 99 Characters (2nd Slot)	01630FC3
+Always Have 99 Characters (3rd Slot)	016317C3
+Always Have 99 Characters (4th Slot)	01631FC3
+1st Character Modifier	01001DC3
+2nd Character Modifier	010015C3
+3rd Character Modifier	01000DC3
+4th Character Modifier	010005C3

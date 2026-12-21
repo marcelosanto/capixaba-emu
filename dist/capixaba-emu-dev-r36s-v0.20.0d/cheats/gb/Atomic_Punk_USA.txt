@@ -1,0 +1,6 @@
+Infinite Time	01EAEFC0
+Invincibility	019180C4
+Exit Always Open	0100EBC0
+Invincibility	010580C4
+Max Cash	0163E1C0
+Infinite Time (Alternate Code)	0100EEC0

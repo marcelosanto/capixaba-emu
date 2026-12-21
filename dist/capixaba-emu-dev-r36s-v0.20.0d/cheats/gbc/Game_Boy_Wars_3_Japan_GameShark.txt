@@ -1,0 +1,4 @@
+Infinite Red Star Materials	01FF3AC6
+Infinite Red Star Cash	01FF35C6
+No Red Star Cash	010035C6
+No Blue Moon Cash	010037C6+010038C6

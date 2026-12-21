@@ -1,0 +1,6 @@
+Option Selected (All Menus)	01BE3FC0
+Rapid-Fire	010000C0
+Icons On/Off	01002FC0
+Inverse On/Off	010030C0
+Sound On/Off	010031C0
+Unique Names On/Off	010032C0

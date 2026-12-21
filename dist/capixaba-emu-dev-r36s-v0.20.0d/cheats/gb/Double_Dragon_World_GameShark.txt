@@ -1,0 +1,3 @@
+Infinite Energy	012F98C4
+Infinite Lives	010499C4
+Super Strength	0100DAC5

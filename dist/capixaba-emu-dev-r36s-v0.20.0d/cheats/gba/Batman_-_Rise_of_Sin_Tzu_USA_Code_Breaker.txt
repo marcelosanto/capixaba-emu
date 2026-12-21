@@ -1,0 +1,5 @@
+Have Door Card	330077D0 0001
+Infinite Health	330077DE 0064
+Full Combo Meter	330077DF 0009
+Infinite Flash Pellets	330077E3 0009
+Easier Boss Fights	33004B0A 0000

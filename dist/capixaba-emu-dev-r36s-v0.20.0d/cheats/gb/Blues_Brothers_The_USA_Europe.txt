@@ -1,0 +1,3 @@
+Invincibility	018B31C3
+Infinite Energy	010337C3
+Infinite Lives	010938C3

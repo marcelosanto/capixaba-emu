@@ -1,0 +1,4 @@
+Infinite Lives	01047DC6
+Invincibility	010106C5
+Complete Invincibility	0102EFC5
+Exit Always Open	010045C7

@@ -1,0 +1,4 @@
+Max Medaforce Leader	320100B0 0033
+Max Medaforce Partner	320103C8 0033
+Max/Infinite Rounds Leader	8201003A 0A0A
+Max/Infinite Rounds Partner	82010352 0A0A

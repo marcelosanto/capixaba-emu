@@ -1,0 +1,3 @@
+Infinite Energy	015831C3+015831C2
+Freeze Time	018176DD
+Infinite Lives	01057CDD

@@ -1,0 +1,11 @@
+Infinite Health	33006EEE 003D
+Infinite Lives	33001428 0004
+Infinite Laser	33006F1E 0040
+Infinite Mines	33006F20 0022
+Infinite Rockets	33006F1C 0040
+Max Strength	33006ED6 0020
+Max Speed	33006EDA 0004
+Max Jump	33006EE2 0008
+Open Extreme Mode	33001411 0003
+Unlock All VS Levels	83001402 FFFF
+Unlock All Robots	3300141F 00FF

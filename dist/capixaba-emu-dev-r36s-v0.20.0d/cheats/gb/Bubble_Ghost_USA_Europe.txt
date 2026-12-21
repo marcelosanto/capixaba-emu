@@ -1,0 +1,2 @@
+Infinite Lives	0109AFC0
+Infinite Time For Bonus	016829C1

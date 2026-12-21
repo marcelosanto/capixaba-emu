@@ -1,0 +1,6 @@
+Infinite Time	010092C3
+FAKE Infinite Lives	0105E8C4
+REAL Infinite Lives	01096FC3
+Enemies Stay Frozen in Place (Powerup)	01012DC4
+Walk Faster Horizontally	010421C4
+Walk Faster Vertically	010423C4

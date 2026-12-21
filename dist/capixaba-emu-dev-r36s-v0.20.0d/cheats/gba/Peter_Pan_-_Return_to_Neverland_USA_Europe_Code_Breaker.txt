@@ -1,0 +1,12 @@
+Infinite Health	33005434 0032
+Infinite Features	32005000 0063
+Invincible	32004FCC 0031
+Infinite Pixie Dust	8200B1E8 0640
+Infinite Lives	32005008 0009
+Infinite Continues	32004F90 0009
+Unlock Movie 1	32005440 0001
+Unlock Movie 2	32005441 0001
+Unlock Movie 3	32005442 0001
+Unlock Movie 4	32005443 0001
+Unlock All Movies	82005440 0101+82005442 0101
+Have All Instruments	32002D6C 0003

@@ -1,0 +1,3 @@
+Invincibility	015061CD
+Infinite Energy	010CC0DA
+Infinte Lives	01027ADB

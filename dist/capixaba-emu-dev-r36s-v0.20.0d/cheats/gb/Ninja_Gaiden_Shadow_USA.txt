@@ -1,0 +1,7 @@
+Infinite Lives	01039CC0
+Infinite Energy	01069BC0
+Invincibilty (Flashing)	011895C0
+Infinite Lives	01029CC0
+Invincibility	01029BC0
+Infinite Fire Blasts	010393C0
+1 Hit Kills Bosses	010011C4

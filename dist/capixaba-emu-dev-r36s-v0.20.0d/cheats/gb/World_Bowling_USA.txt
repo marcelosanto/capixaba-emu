@@ -1,0 +1,4 @@
+Control Meter Modifier	010F19C0
+Power Meter Modifier	01001DC0
+Character Modifier	0100B5C6
+Ball Weight Modifier	0100B7C6

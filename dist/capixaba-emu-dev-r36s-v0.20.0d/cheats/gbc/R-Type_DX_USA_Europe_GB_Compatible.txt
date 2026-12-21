@@ -1,0 +1,3 @@
+Infinite Lives	0104E0D0
+Enemys Blow Up Automatically	01042ED1
+Change Sprite Cheat	01BE2ED1

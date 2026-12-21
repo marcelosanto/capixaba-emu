@@ -1,0 +1,5 @@
+Infinite Health (3 Hearts)	010CAAC6
+Infinite Magic Fire Powder	0109BCC6
+Infinite Bombs	0109B0C6
+Have All Items On Second Subscreen	01FF9CC6+01FF9DC6+01FF9EC6+01FF9FC6+01FFA0C6+01FFA1C6+01FFA2C6+01FFA3C6+01FFA4C6+01FFA5C6
+Master Sword + Mirror Shield	0103B2C6+0103AFC6

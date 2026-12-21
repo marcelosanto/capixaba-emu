@@ -1,0 +1,5 @@
+Infinite Lives	0109D8C1
+Infinite Bombs	0109DAC1
+Infinite Continues	0109DBC1
+Invincibility	01FFF2D6
+Tank Invisible	01FFF5D6

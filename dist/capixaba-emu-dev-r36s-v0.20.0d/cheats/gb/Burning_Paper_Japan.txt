@@ -1,0 +1,4 @@
+Infinite Time	019512C5
+Infinite Lives	010316C5
+One Bug To Win Level	0101A0D6+01019ED6
+Infinite Lives	010879D6

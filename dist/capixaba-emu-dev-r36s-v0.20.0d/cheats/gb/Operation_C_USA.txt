@@ -1,0 +1,17 @@
+Ice Skate Shooting	01020CC0
+No Enemies Except For Boats (Switch Off To Get Weaponry	010000C1
+Makes Some Soldiers Hard To Kill	01FF07C5
+Gun Modifier	010182C8
+Invincible	010129C0
+Sound Menu	0101C9DE
+Have Rapid Fire	010023C0
+Always Play Level	010186C8
+1 Shot	010000CF
+2 Shot's	010000D0
+3 Shot's	010000D1
+4 Shot's	010000D2
+Infinite Lives (Alternate Code)	010388C8
+Allow More Bullets On Screen	01FF81C8
+Modify Firing Rate	010084C8
+Enable Stage Select (Press Start on Title Screen)	0101DADE
+Infinite Lives	019988C8

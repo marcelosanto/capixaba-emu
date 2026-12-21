@@ -1,0 +1,3 @@
+Always Finish First	0100A6C2+01008AC2+01006EC2
+No Damage	010044C2
+Infinite Nitro	016077C1

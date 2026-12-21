@@ -1,0 +1,12 @@
+Wins Modifier	010057D4
+Wins Modifier (Statistics)	010082D4
+Losses (Statistics)	010088D4
+Infinite Lives	010A56DA
+Score Modifier	01000EDB+01000FDB+010010DB
+Max Score	01990EDB+01990FDB+019910DB
+Wins Modifier (Statistics)	0100F0D4
+Draws (Statistics)	0100F2D4
+Losses (Statistics)	0100F4D4
+Infinite Lives	0109C0D5
+Score Modifier	0100BAD5+0100BBD5+0100BCD5
+Max Score	0199BAD5+0199BBD5+0199BBD5

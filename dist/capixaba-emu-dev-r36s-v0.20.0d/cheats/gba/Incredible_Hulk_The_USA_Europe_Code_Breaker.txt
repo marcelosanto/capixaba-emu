@@ -1,0 +1,3 @@
+Full Rage Meter	32000EFF 0063
+Infinite Health	32000EC0 00FF
+All Fists	3300043C 000D

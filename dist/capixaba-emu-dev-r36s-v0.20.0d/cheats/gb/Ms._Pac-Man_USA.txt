@@ -1,0 +1,8 @@
+Infinite Lives	010380D8
+Ghost 1's Movement Modifier	010431C2
+Ghost 2's Movement Modifier	010432C2
+Ghost 3's Movement Modifier	010433C2
+Ghost 4's Movement Modifier	010434C2
+P2 Infinite Lives	010381D8
+Infinite Power Pill Time	01FF1FD8
+P1 Infinite Lives	010380D8

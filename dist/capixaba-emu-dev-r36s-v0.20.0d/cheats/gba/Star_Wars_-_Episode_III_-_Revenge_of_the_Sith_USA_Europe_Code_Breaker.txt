@@ -1,0 +1,11 @@
+Infinite Health	830077AE 6D6D
+Max Health	8300775A 6D6D
+Infinite Force Bar	830077B0 7373
+Max Force Bar	8300775C 7373
+Full Fury Meter	830077B4 6868
+Infinite Lives	830077B2 0303
+Infinite Skill Points	8300774A 03E7
+Max Strenght	8300775E 6363
+All Fury Attacks	83007764 0303
+Infinite Time	33002A9C 0032
+All Missions Open	83007760 1616

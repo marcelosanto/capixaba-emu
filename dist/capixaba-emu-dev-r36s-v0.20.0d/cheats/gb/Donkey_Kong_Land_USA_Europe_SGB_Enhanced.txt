@@ -1,0 +1,8 @@
+Infinite Lives	01096DC6
+Character Modifier	01004EC6
+Bananas Modifier	01006DC7
+Camera Modifier (When Jumping)	01009EC2
+Always Have Partner	01015DC6
+Level Modifier	01008AC5
+The 'K' Code	0103C1C0
+Invincible (Blinking)	01FF13C6

@@ -1,0 +1,4 @@
+Jewel Chase - Exits Open	010162C6
+Spring Weekend - Infinite Moves	016311C6
+Finty Flush - 1 Tile To Win	01015FC6
+Color Collision - Infinite Lives	010252C6

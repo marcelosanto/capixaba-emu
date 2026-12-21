@@ -1,0 +1,10 @@
+Infinite HP	83003648 03E7
+Maximum HP	830036AC 03E7
+Infinite SP	8300364A 03E7
+Maximum SP	830036AE 03E7
+Infinite Attribute Points	33003657 00FF
+Infinite Skill Points	33003658 00FF
+Quick Exp. Gain	33003646 00FF
+Hyper Mode	330039A4 0000
+All Artifacts	3300470F 00FF
+50,000 Gems	8300364C C350

@@ -1,0 +1,4 @@
+Always Be Same Character Modifier	010035D4
+Infinite Health	011435D2
+Infinite XP	0114D8D4
+One Hit Kills [Bosses]	01001FC7+01009FC7+010009D3

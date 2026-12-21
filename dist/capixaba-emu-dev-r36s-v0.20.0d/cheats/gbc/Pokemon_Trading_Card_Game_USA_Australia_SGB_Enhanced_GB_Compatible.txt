@@ -1,0 +1,35 @@
+Infinite HP-Active Pokemon	01FFC8C2
+Infinite HP-Bench Pokemon Slot 1	01FFC9C2
+Infinite HP-Bench Pokemon Slot 2	01FFCAC2
+Infinite HP-Bench Pokemon Slot 3	01FFCBC2
+Infinite HP-Bench Pokemon Slot 4	01FFCCC2
+Infinite HP-Bench Pokemon Slot 5	01FFCDC2
+No HP Active Pokemon Enemy [Also Quick Win If They Attack You]	0100C8C3
+No HP-Bench Pokemon Enemy Slot 1	0100C9C3
+No HP-Bench Pokemon Enemy Slot 2	0100CAC3
+No HP-Bench Pokemon Enemy Slot 3	0100CBC3
+No HP-Bench Pokemon Enemy Slot 4	0100CCC3
+No HP-Bench Pokemon Enemy Slot 5	0100CDC3
+Hand Modifier Slot 1	0100EEC2
+Coin Always Lands On Heads	01012FC2
+Coin Always Lands On Tails	01002FC2
+Seconds Modifier	0100C8D3+0100C7CA
+Hour Modifier	0100C8CA+0100C9D3
+Infinite Booster Packs [E-mail]	01811ED1+01851FD1+018420D1
+Unlimited Energy Per Turn	01000BCC
+Control Opponent [1-Player Game]	01000DCC
+Room Modifier	0100BBD0
+Slot 1	010000C4
+Slot 2	010001C4
+Slot 3	010002C4
+Slot 4	010003C4
+Slot 5	010004C4
+Slot 6	010005C4
+Slot 7	010006C4
+Slot 8	010007C4
+Slot 9	010008C4
+Slot 10	010009C4
+Infinite Actions In 1 Turn	01003BCB
+Your Pokémon Health Modifier	010AC8C2
+Opponent's Pokémon Health Modifier	0100C8C3
+Coin Toss Modifier	010043CD

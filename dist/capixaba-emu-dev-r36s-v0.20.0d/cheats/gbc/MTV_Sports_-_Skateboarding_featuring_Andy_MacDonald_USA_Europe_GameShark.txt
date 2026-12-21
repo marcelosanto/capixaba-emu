@@ -1,0 +1,4 @@
+Infinite Time	01FFA1C7
+Max Score	0199C1C7+0199C2C7+0199C3C7
+Have All Balloons, Etc. Found	010F97C7
+Infinite Retries	010595C8

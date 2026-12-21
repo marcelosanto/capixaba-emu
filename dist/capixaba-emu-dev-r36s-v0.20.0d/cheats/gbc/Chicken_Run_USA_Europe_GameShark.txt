@@ -1,0 +1,3 @@
+Infinite Chicken Feed	010AD0C1
+Infinite Time	010FD1C1
+Only Help 1 Chicken To Win	010033DC

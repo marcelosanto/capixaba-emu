@@ -1,0 +1,8 @@
+Always Moving Forward	01EA2AD8
+Moon Jump	01044AD8+01024CD8
+Have CU, EL, IC, FI, CA, HE, FL	01FFA1DF
+Have QU, BU, EN	01FFA2DF
+Infinite Energy	01A0A3DF
+Infinite Lives	010A08C1
+Invincibility! (Walk Through Enemies)	013D39D8
+Infinite Weapon Power	01002EC2

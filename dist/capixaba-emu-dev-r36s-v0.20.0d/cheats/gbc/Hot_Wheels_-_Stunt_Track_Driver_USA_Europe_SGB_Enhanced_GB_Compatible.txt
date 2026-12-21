@@ -1,0 +1,3 @@
+Always In 1st Place	0101BACE
+Turbo Mode	0103A7CE
+Display Unused Super Game Boy Link Error Message	0102DDC7

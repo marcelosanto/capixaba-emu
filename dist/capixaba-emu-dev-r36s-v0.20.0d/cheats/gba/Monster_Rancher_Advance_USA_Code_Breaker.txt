@@ -1,0 +1,103 @@
+Infinite Gold	83000E30 FFFF
+Max Gold	83000E30 E0FF+83000E32 05F5
+Monster Stays Young	820023FC 0000+820023FE 0000
+Monster Stays Old	820023FC FFFF+820023FE FFFF
+Monster Monster Has Max Wins	32002430 0063
+Infinite HP (In-Battle)	82008E82 03E7
+Max Power	820023C4 03E7
+Max Intelligence	820023C6 03E7
+Max Accuracy	820023C8 03E7
+Max Speed	820023CA 03E7
+Max Defense	820023CC 03E7
+Max Life	820023CE 03E7
+Always Energetic	32002401 0000
+Infinite Black Box	32000EC8 0063
+Infinite HoneyCandy	32000EC9 0063
+Infinite Cookies	32000ECA 0063
+Infinite Mango	32000ECB 0063
+Infinite Nitroberry	32000ECC 0063
+Infinite Roast Newt	32000ECD 0063
+Infinite Torles Wtr	32000ECE 0063
+Infinite Nuts Oil	32000ECF 0063
+Infinite Mint Leaf	32000ED0 0063
+Infinite Mint Candy	32000ED1 0063
+Infinite Lethe Rx1	32000ED2 0063
+Infinite Lethe Rx2	32000ED3 0063
+Infinite Lethe Rx3	32000ED4 0063
+Infinite Lethe Rx4	32000ED5 0063
+Infinite Lethe Rx5	32000ED6 0063
+Infinite Lethe Rx6	32000ED7 0063
+Infinite Bone	32000ED8 0063
+Infinite Flower	32000ED9 0063
+Infinite Mud Doll	32000EDA 0063
+Infinite Pretty Rock	32000EDB 0063
+Infinite Coral	32000EDC 0063
+Infinite BlackPearl	32000EDD 0063
+Infinite Crystal	32000EDE 0063
+Infinite Diamond	32000EDF 0063
+Infinite Fire Orb	32000EE0 0063
+Infinite Thnder Orb	32000EE1 0063
+Infinite Water Orb	32000EE2 0063
+Infinite Earth Orb	32000EE3 0063
+Infinite Wind Orb	32000EE4 0063
+Infinite Ice Orb	32000EE5 0063
+Infinite Mind Orb	32000EE6 0063
+Infinite Life Orb	32000EE7 0063
+Infinite Magic Orb	32000EE8 0063
+Infinite Phnx Feathr	32000EE9 0063
+Infinite Tiger Horn	32000EEA 0063
+Infinite ZillaBeard	32000EEB 0063
+Infinite MarkisWing	32000EEC 0063
+Infinite Jill Beard	32000EED 0063
+Infinite Monol Frag	32000EEE 0063
+Infinite Gali Mask	32000EEF 0063
+Infinite Joker Mask	32000EF0 0063
+Infinite Bajarl Pot	32000EF1 0063
+Infinite Ghost Stik	32000EF2 0063
+Infinite Evil Knife	32000EF3 0063
+Infinite Dino Tail	32000EF4 0063
+Infinite Shell	32000EF5 0063
+Infinite Ribbon	32000EF6 0063
+Infinite Pollen	32000EF7 0063
+Infinite Banana	32000EF8 0063
+Infinite Mock Seed	32000EF9 0063
+Infinite Gaboo Soul	32000EFA 0063
+Infinite Mirror	32000EFB 0063
+Infinite Disc Frag	32000EFC 0063
+Infinite Whip	32000EFD 0063
+Infinite BeaclnHorn	32000EFE 0063
+Infinite Scarf	32000EFF 0063
+Infinite Biasin Z	32000F00 0063
+Infinite Larox A	32000F01 0063
+Infinite Tapaurin N	32000F02 0063
+Infinite Trokatin X	32000F03 0063
+Infinite Teromean S	32000F04 0063
+Infinite Karianin S	32000F05 0063
+Infinite Logimole V	32000F06 0063
+Infinite Binoculars	32000F07 0063
+Infinite Eye Drops	32000F08 0063
+Infinite Lozenges	32000F09 0063
+Infinite Scales	32000F0A 0063
+Infinite Golem Frag	32000F0B 0063
+Infinite SH Fruit	32000F0C 0063
+Infinite Toe Shoes	32000F0E 0063
+Infinite Megaphone	32000F0F 0063
+Infinite Nail File	32000F10 0063
+Infinite Worm Fang	32000F11 0063
+Infinite Ava. Horn	32000F12 0063
+Infinite Heat Paint	32000F13 0063
+Infinite Cold Paint	32000F14 0063
+Infinite Watr Paint	32000F15 0063
+Infinite Elec Paint	32000F16 0063
+Infinite Shiny Gem	32000F17 0063
+Infinite Sparkle Gem	32000F18 0063
+Infinite Bright Gem	32000F19 0063
+Infinite Silver Cup	32000F1A 0063
+Infinite Gold Cup	32000F1B 0063
+Infinite Holy Cup	32000F1C 0063
+Infinite Incense	32000F1D 0063
+Infinite Aroma Pot	32000F1E 0063
+Infinite Wind Flute	32000F1F 0063
+Infinite Wind Drum	32000F20 0063
+Special AGIMA Training Costs 1G	8200899A 0001
+Cheap Items (Shop)	8200AC48 0001

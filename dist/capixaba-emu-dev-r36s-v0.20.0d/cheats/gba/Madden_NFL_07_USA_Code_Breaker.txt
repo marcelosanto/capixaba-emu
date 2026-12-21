@@ -1,0 +1,6 @@
+Max Madden Tokens	820276B4 FFFF
+Max Score (Mini Camp)	820056AE 270F
+Home Score: Max Points (231)	3201D0C4 00E7
+Home Score: Zer0 Points	3201D0C4 0000
+Away Score: Max Points (231)	3201F214 00E7
+Away Score: Zer0 Points	3201F214 0000

@@ -1,0 +1,3 @@
+Infinite Energy	0163A9C1
+Infinite Lives	010AABC1
+Lock Cursor	01007ADF

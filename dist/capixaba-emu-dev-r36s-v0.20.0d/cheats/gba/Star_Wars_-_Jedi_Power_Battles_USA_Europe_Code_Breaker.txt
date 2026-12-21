@@ -1,0 +1,4 @@
+Infinite Health	33007A3D 0000
+Infinite Lives	33007A40 0003
+Max Saber Power	33007A43 0032
+Max Saber Charge	33007A49 0000

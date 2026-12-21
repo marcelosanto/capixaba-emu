@@ -1,0 +1,2 @@
+Infinite Lives	01094DC0
+Invincibility	010183C4

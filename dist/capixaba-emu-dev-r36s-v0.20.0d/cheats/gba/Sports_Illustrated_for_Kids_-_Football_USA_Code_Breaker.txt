@@ -1,0 +1,6 @@
+Home Team Scores 150	33004BE9 0096
+Home Team Scores 0	33004BE9 0000
+Away Team Scores 150	33004D39 0096
+Away Team Scores 0	33004D39 0000
+Always 1st Down	33004D63 0000
+Always 4th Down	33004D63 0003

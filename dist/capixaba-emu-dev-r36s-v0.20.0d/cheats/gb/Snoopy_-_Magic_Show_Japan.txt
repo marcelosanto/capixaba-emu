@@ -1,0 +1,7 @@
+Stage Modifier	01006EC3
+Invincibility is constant (Powerup)	010520C4
+Enemies stay frozen in place (Powerup)	01012DC4
+Walk Faster Horizontally	010421C4
+Walk Faster Vertically	010423C4
+Beat Levels Instantly	010435C4
+Infinite Time	010092C3

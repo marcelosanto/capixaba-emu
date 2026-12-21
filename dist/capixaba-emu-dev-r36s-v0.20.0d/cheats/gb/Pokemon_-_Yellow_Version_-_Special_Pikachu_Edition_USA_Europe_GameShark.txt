@@ -1,0 +1,3 @@
+Infinite HP	01FFFDCF
+Infinite Money	0199CBD2
+No Random Battles	010301D1

@@ -1,0 +1,8 @@
+Infinite Time	83000E60 0064
+Infinite Health P1	33000790 006F
+No Health P1	33000790 0000
+Infinite Health P2	330007A5 006F
+No Health P2	330007A5 0000
+Infinite Sapphire Coins	830022D0 FFFF
+Infinite Gold Coins	830022D4 FFFF
+Have All Endings	830022CC FFFF+830022CE FFFF

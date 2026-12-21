@@ -1,0 +1,4 @@
+Infinite Health	83002398 0505
+Infinite Lives	8300239C 0303
+Max Speed	83004152 0101
+Max Power	83004154 0101

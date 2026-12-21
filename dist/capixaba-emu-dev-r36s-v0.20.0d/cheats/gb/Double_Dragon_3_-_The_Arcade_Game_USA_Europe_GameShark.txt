@@ -1,0 +1,4 @@
+Infinite Lives	0109C4C2
+Infinite Health	01FF27DF
+Infinite Coins	019914C3
+Repurchase All Items In Shops	01FFC1C2

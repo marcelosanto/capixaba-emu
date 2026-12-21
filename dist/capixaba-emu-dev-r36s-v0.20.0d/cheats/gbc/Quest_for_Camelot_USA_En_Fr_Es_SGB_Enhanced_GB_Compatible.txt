@@ -1,0 +1,15 @@
+Infinite Health	010518C1
+Gem Modifier (00-63)	01009AC6
+Selector Position Modifier (1-F)	0100A9C6
+Item & Weapon Select Modifier	0100ACC6
+Visble/Invisible Modifier	010011C1
+Menu Select Modifier	01009BC3
+Music Modifier	010090CE
+Always Have Dungeon Key	0101E4DF
+Walk Thru Walls	0100EADF
+Invoke Game Save screen	010177CE
+Fullfill Quest Instantly	010166CE
+Always Ride Horse	0101F4DF
+Always Have Full Hearts	010C18C1
+1-Hit Kills The Enemy	010198C1
+Person Warp, Hit A Person And You Warp Up Only On The Screen	01010EC1

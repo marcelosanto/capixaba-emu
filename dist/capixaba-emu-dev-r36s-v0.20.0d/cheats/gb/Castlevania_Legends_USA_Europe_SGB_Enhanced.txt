@@ -1,0 +1,17 @@
+Invincible	010011C5
+Magic Always On	01FF57C7
+Ultra Invincibility	010118C5
+Infinite Hearts	016353C7
+Level Modifier	010125C7
+All Bosses Die With 1 Hit	010013CD
+Dracula Dies With 1 Hit	010013C9
+Cutscene Mod	010120C5
+Infinite Lives	010254C7
+Infinite Health	010F13C5
+Infinite Burn Mode Meter	010017C5
+Visible/Invisible Modifier	01000EC5
+Soul Weapons Modifier	010055C7
+Whip Upgrade	01005EC7
+Walk On Air/Climb Up In Air	01005CC7
+Collection Items(Non-Usable Weapons That Determine Game Ending)	010058C7
+Cutscene	010120C5

@@ -1,0 +1,309 @@
+Infinite Money	019946D3+019947D3+019948D3
+Have All Badges	01FF55D3
+Protect Status	010017D0
+Never Miss &amp; Have More Criticals	01FFD5CF
+Buy Item At Store Modifier [Slot 1]	01007BCF
+Buy Item At Store Modifier [Slot 2]	01007DCF
+Buy Item At Store Modifier [Slot 3]	01007FCF
+No Random Battles	01033BD1
+Infinite Casino Coins	0199A3D5+0199A4D5
+Start With ? Pokémon Modifier	01011ED1
+Infinite Time [Safari Zone]	01F00DD7
+Infinite Safari Balls	016446DA
+Float On Air	010A13D7
+Pacific Pikachu	013972D1+015563D1
+Walk Through Walls	010138CD
+Ghost Mode/Walk Through Walls	014500C2
+Move At Bicycle Speed Anywhere	0101FFD6
+Surfing Pikachu	013973D1+015464D1
+Capture Other Trainer's Pokemon	010156D0
+Room Modifier	01002FD4+017619D7
+Hero Mode Morphing Modifier	01FF07C1
+Infinite HP Enemy	01FFE6CF
+Enemy Has 3 HP Before Battle	01FFF3CF
+No Resistence To Any Moves [Them or You]	01FFE9CF
+Attack Multiple Times In A Row	01FFECCF
+Change Enemy's Stats Before Battle	0100F4CF
+Jump On Top Of Any Thing	017135D7
+Computer Music	010B07C0
+Person Who Blocks The Center At Pok&eacute;Center Moves	010C43C1
+Unlock Fly to Cities	01011AD7
+Fight Any Trainer	01C9D7CF
+Enemy Skill Mod 1st Slot	0100ECCF
+Enemy Skill Mod 2nd Slot	0100EDCF
+Enemy Skill Mod 3rd Slot	0100EECF
+Enemy Skill Mod 4th Slot	0100EFCF
+Default Name End [Must Be On]	015050D3
+Rival Name Mod Slot 1	015049D3
+Rival Name Mod Slot 2	01004AD3
+Rival Name Mod Slot 3	01004BD3
+Rival Name Mod Slot 4	01004CD3
+Rival Name Mod Slot 5	01004DD3
+Rival Name Mod Slot 6	01004ED3
+Rival Name Mod Slot 7	01004FD3
+Infinite HP [In Battle]	01FF15D0
+Infinite PP [1st Position]	01282CD0
+Infinite PP [2nd Position]	01282DD0
+Infinite PP [3rd Position]	01282ED0
+Infinite PP [4th Position]	01282FD0
+Skill Modifier [1st Position]	01001BD0
+Skill Modifier [2nd Position]	01001CD0
+Skill Modifier [3rd Position]	01001DD0
+Skill Modifier [4th Position]	01001ED0
+Enemy LV Modifier	010021D0
+LV Modifier Of Creatures Before You Battle	010026D1
+Enemy Can't Attack &amp; Burned At Beginning of Match	0170E8CF
+Quick Level Gain	01FFF2CF
+Enemy Pokemon Faint Instantly	0100E6CF
+Change Pokémon Pic	0101D8CF
+Total Item Number Modifier	01001CD3
+Item Modifier 1st Position	01001DD3
+Item Modifier 2nd Position	01001FD3
+Infinite Quantity 2nd Position	016320D3
+Item Modifier 3rd Position	010021D3
+Infinite Quantity 3rd Position	016322D3
+Item Modifier 4th Position	010023D3
+Infinite Quantity 4th Position	016324D3
+Item Modifier 5th Position	010025D3
+Infinite Quantity 5th Position	016326D3
+Item Modifier 6th Position	010027D3
+Infinite Quantity 6th Position	016328D3
+Item Modifier 7th Position	010029D3
+Infinite Quantity 7th Position	01632AD3
+Item Modifier 8th Position	01002BD3
+Infinite Quantity 8th Position	01632CD3
+Item Modifier 9th Position	01002DD3
+Infinite Quantity 9th Position	01632ED3
+Item Modifier 10th Position	01002FD3
+Infinite Quantity 10th Position	016330D3
+Item Modifier 11th Position	010031D3
+Infinite Quantity 11th Position	016332D3
+Item Modifier 12th Position	010033D3
+Infinite Quantity 12th Position	016334D3
+Item Modifier 13th Position	010035D3
+Infinite Quantity 13th Position	016336D3
+Item Modifier 14th Position	010037D3
+Infinite Quantity 14th Position	016338D3
+Item Modifier 15th Position	010039D3
+Infinite Quantity 15th Position	01633AD3
+Pokémon Modifier	010163D1
+HP Modifier [Larger]	01006BD1
+HP Modifier [Smaller]	01006CD1
+Skill Modifier [1st Position]	010072D1
+Skill Modifier [2nd Position]	010073D1
+Skill Modifier [3rd Position]	010074D1
+Skill Modifier [4th Position]	010075D1
+Trainer ID# Modifier	010076D1+010077D1
+Exp. Modifier	010078D1+010079D1+01007AD1
+Infinite PP [1st Position]	01FF87D1
+Infinite PP [2nd Position]	01FF88D1
+Infinite PP [3rd Position]	01FF89D1
+Infinite PP [4th Position]	01FF8AD1
+Level Modifier	01008BD1
+Max HP Modifier [Larger]	01008CD1
+Max HP Modifier [Smaller]	01008DD1
+Max Attack Modifier [Larger]	01008ED1
+Max Attack Modifier [Smaller]	01008FD1
+Max Defense Modifier [Larger]	010090D1
+Max Defense Modifier [Smaller]	010091D1
+Max Speed Modifier [Larger]	010092D1
+Max Speed Modifier [Smaller]	010093D1
+Max Special Modifier [Larger]	010094D1
+Max Special Modifier [Smaller]	010095D1
+Default Name End [Must Be On]	0150BED2
+Name Mod Slot 1	0100B4D2
+Name Mod Slot 2	0100B5D2
+Name Mod Slot 3	0100B6D2
+Name Mod Slot 4	0100B7D2
+Name Mod Slot 5	0100B8D2
+Name Mod Slot 6	0100B9D2
+Name Mod Slot 7	0100BAD2
+Name Mod Slot 8	0100BBD2
+Name Mod Slot 9	0100BCD2
+Name Mod Slot 10	0100BDD2
+Pokémon Modifier	010164D1
+HP Modifier [Larger]	010097D1
+HP Modifier [Smaller]	010098D1
+Skill Modifier [1st Position]	01009ED1
+Skill Modifier [2nd Position]	01009FD1
+Skill Modifier [3rd Position]	0100A0D1
+Skill Modifier [4th Position]	0100A1D1
+Trainer ID# Modifier	0100A2D1+0100A3D1
+Exp. Modifier	0100A4D1+0100A5D1+0100A6D1
+Infinite PP [1st Position]	01FFB3D1
+Infinite PP [2nd Position]	01FFB4D1
+Infinite PP [3rd Position]	01FFB5D1
+Infinite PP [4th Position]	01FFB6D1
+Level Modifier	0100B7D1
+Max HP Modifier [Larger]	0100B8D1
+Max HP Modifier [Smaller]	0100B9D1
+Max Attack Modifier [Larger]	0100BAD1
+Max Attack Modifier [Smaller]	0100BBD1
+Max Defense Modifier [Larger]	0100BCD1
+Max Defense Modifier [Smaller]	0100BDD1
+Max Speed Modifier [Larger]	0100BED1
+Max Speed Modifier [Smaller]	0100BFD1
+Max Special Modifier [Larger]	0100C0D1
+Max Special Modifier [Smaller]	0100C1D1
+Default Name End [Must Be On]	0150C9D2
+Name Mod Slot 1	0100BFD2
+Name Mod Slot 2	0100C0D2
+Name Mod Slot 3	0100C1D2
+Name Mod Slot 4	0100C2D2
+Name Mod Slot 5	0100C3D2
+Name Mod Slot 6	0100C4D2
+Name Mod Slot 7	0100C5D2
+Name Mod Slot 8	0100C6D2
+Name Mod Slot 9	0100C7D2
+Name Mod Slot 10	0100C8D2
+Pokémon Modifier	010165D1
+HP Modifier [Larger]	0100C3D1
+HP Modifier [Smaller]	0100C4D1
+Skill Modifier [1st Position]	0100CAD1
+Skill Modifier [2nd Position]	0100CBD1
+Skill Modifier [3rd Position]	0100CCD1
+Skill Modifier [4th Position]	0100CDD1
+Trainer ID# Modifier	0100CED1+0100CFD1
+Exp. Modifier	0100D0D1+0100D1D1+0100D2D1
+Infinite PP [1st Position]	01FFDED1
+Infinite PP [2nd Position]	01FFE0D1
+Infinite PP [3rd Position]	01FFE1D1
+Infinite PP [4th Position]	01FFE2D1
+Level Modifier	0100E3D1
+Max HP Modifier [Larger]	0100E4D1
+Max HP Modifier [Smaller]	0100E5D1
+Max Attack Modifier [Larger]	0100E6D1
+Max Attack Modifier [Smaller]	0100E7D1
+Max Defense Modifier [Larger]	0100E8D1
+Max Defense Modifier [Smaller]	0100E9D1
+Max Speed Modifier [Larger]	0100EAD1
+Max Speed Modifier [Smaller]	0100EBD1
+Max Special Modifier [Larger]	0100ECD1
+Max Special Modifier [Smaller]	0100EDD1
+Default Name End [Must Be On]	0150D4D2
+Name Mod Slot 1	0100CAD2
+Name Mod Slot 2	0100CBD2
+Name Mod Slot 3	0100CCD2
+Name Mod Slot 4	0100CDD2
+Name Mod Slot 5	0100CED2
+Name Mod Slot 6	0100CFD2
+Name Mod Slot 7	0100D0D2
+Name Mod Slot 8	0100D1D2
+Name Mod Slot 9	0100D2D2
+Name Mod Slot 10	0100D3D2
+Pokémon Modifier	010166D1
+HP Modifier [Larger]	0100EFD1
+HP Modifier [Smaller]	0100F0D1
+Skill Modifier [1st Position]	0100F6D1
+Skill Modifier [2nd Position]	0100F7D1
+Skill Modifier [3rd Position]	0100F8D1
+Skill Modifier [4th Position]	0100F9D1
+Trainer ID# Modifier	0100FAD1+0100FBD1
+Exp. Modifier	0100FCD1+0100FDD1+0100FED1
+Infinite PP [1st Position]	01FF0BD2
+Infinite PP [2nd Position]	01FF0CD2
+Infinite PP [3rd Position]	01FF0DD2
+Infinite PP [4th Position]	01FF0ED2
+Level Modifier	01000FD2
+Max HP Modifier [Larger]	010010D2
+Max HP Modifier [Smaller]	010011D2
+Max Attack Modifier [Larger]	010012D2
+Max Attack Modifier [Smaller]	010013D2
+Max Defense Modifier [Larger]	010014D2
+Max Defense Modifier [Smaller]	010015D2
+Max Speed Modifier [Larger]	010016D2
+Max Speed Modifier [Smaller]	010017D2
+Max Special Modifier [Larger]	010018D2
+Max Special Modifier [Smaller]	010019D2
+Default Name End [Must Be On]	0150DFD2
+Name Mod Slot 1	0100D5D2
+Name Mod Slot 2	0100D6D2
+Name Mod Slot 3	0100D7D2
+Name Mod Slot 4	0100D8D2
+Name Mod Slot 5	0100D9D2
+Name Mod Slot 6	0100DAD2
+Name Mod Slot 7	0100DBD2
+Name Mod Slot 8	0100DCD2
+Name Mod Slot 9	0100DDD2
+Name Mod Slot 10	0100DED2
+Pokémon Modifier	010167D1
+HP Modifier [Larger]	01001BD2
+HP Modifier [Smaller]	01001CD2
+Skill Modifier [1st Position]	010022D2
+Skill Modifier [2nd Position]	010023D2
+Skill Modifier [3rd Position]	010024D2
+Skill Modifier [4th Position]	010025D2
+Trainer ID# Modifier	010026D2+010027D2
+Exp. Modifier	010028D2+010029D2+01002AD2
+Infinite PP [1st Position]	01FF37D2
+Infinite PP [2nd Position]	01FF38D2
+Infinite PP [3rd Position]	01FF39D2
+Infinite PP [4th Position]	01FF3AD2
+Level Modifier	01003BD2
+Max HP Modifier [Larger]	01003CD2
+Max HP Modifier [Smaller]	01003DD2
+Max Attack Modifier [Larger]	01003ED2
+Max Attack Modifier [Smaller]	01003FD2
+Max Defense Modifier [Larger]	010040D2
+Max Defense Modifier [Smaller]	010041D2
+Max Speed Modifier [Larger]	010042D2
+Max Speed Modifier [Smaller]	010043D2
+Max Special Modifier [Larger]	010044D2
+Max Special Modifier [Smaller]	010045D2
+Default Name End [Must Be On]	0150EAD2
+Name Mod Slot 1	0100E0D2
+Name Mod Slot 2	0100E1D2
+Name Mod Slot 3	0100E2D2
+Name Mod Slot 4	0100E3D2
+Name Mod Slot 5	0100E4D2
+Name Mod Slot 6	0100E5D2
+Name Mod Slot 7	0100E6D2
+Name Mod Slot 8	0100E7D2
+Name Mod Slot 9	0100E8D2
+Name Mod Slot 10	0100E9D2
+Pokémon Modifier	010168D1
+HP Modifier [Larger]	010047D2
+HP Modifier [Smaller]	010048D2
+Skill Modifier [1st Position]	01004ED2
+Skill Modifier [2nd Position]	01004FD2
+Skill Modifier [3rd Position]	010050D2
+Skill Modifier [4th Position]	010051D2
+Trainer ID# Modifier	010052D2+010053D2
+Exp. Modifier	010054D2+010055D2+010056D2
+Infinite PP [1st Position]	01FF63D2
+Infinite PP [2nd Position]	01FF64D2
+Infinite PP [3rd Position]	01FF65D2
+Infinite PP [4th Position]	01FF66D2
+Level Modifier	010067D2
+Max HP Modifier [Larger]	010068D2
+Max HP Modifier [Smaller]	010069D2
+Max Attack Modifier [Larger]	01006AD2
+Max Attack Modifier [Smaller]	01006BD2
+Max Defense Modifier [Larger]	01006CD2
+Max Defense Modifier [Smaller]	01006DD2
+Max Speed Modifier [Larger]	01006ED2
+Max Speed Modifier [Smaller]	01006FD2
+Max Special Modifier [Larger]	010070D2
+Max Special Modifier [Smaller]	010071D2
+Default Name End [Must Be On]	0150F5D2
+Name Mod Slot 1	0100EBD2
+Name Mod Slot 2	0100ECD2
+Name Mod Slot 3	0100EDD2
+Name Mod Slot 4	0100EED2
+Name Mod Slot 5	0100EFD2
+Name Mod Slot 6	0100F0D2
+Name Mod Slot 7	0100F1D2
+Name Mod Slot 8	0100F2D2
+Name Mod Slot 9	0100F3D2
+Name Mod Slot 10	0100F4D2
+Infinite HP (In Battle)	01FF15D0
+Infinite PP (1st Position)	01282CD0
+Infinite PP (2nd Position)	01282DD0
+Infinite Quantity 1st Position	01631ED3
+Infinite Health	010015D0
+Enemy Pokémon Are Always Affected By Burn & Sleep	0115E8CF
+Weird Glitch In Music	011367C0
+Different Music In The Background	016906C0
+Buy Surfboard At Poké Mart	01077CCF
+1st Slot	0100ECCF
+Fight Any Trainer	0100D7CF

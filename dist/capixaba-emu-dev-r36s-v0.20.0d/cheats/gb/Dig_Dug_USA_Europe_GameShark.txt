@@ -1,0 +1,4 @@
+Infinite Lives	010396C4
+Door Always Open On New Dig Dug Mode	0103CFC1
+1 Hit To Blow Up Bomb On Bosses	0100EDC1
+Enemy Auto-Levitate Code	016349C4

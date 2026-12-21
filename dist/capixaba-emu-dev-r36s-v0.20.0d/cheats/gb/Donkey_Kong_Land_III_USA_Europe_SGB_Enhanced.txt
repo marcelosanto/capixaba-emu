@@ -1,0 +1,7 @@
+No Enemies In Level	0104D5DE
+Barrels Appear Through Level Randomly	0104F4DE
+Character Stays In Same Position/Acts Normally	0104B4DE
+Invincible	012630DF
+Low Time In Time Trials	0134BAC5
+Fake Infinite Bear, Bonus and DK Coins	019951DF
+Infinite Time - Bonus Round	0115EDC5

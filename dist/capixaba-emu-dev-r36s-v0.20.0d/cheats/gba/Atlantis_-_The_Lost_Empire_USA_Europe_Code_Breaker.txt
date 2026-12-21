@@ -1,0 +1,6 @@
+Have Dynamite	33001A08 0004
+Have Wrench	33001A08 0006
+Infinite Ammo	33001A0C 0009
+Max Gems	83001A10 03E7
+Infinite Continues	33001A18 0009
+Infinite Health	83003890 0064

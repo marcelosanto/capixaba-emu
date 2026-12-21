@@ -1,0 +1,7 @@
+Points Modifier	0100ACC1+0100ADC1
+Maximum Topspeed	010999C2
+Maximum Acceleration	01099AC2
+Maximum Handling	01099BC2
+Maximum Braking	01099CC2
+Infinite Funds	0110ACC1
+Infinite Points (Money)	0127ACC1+010FADC1

@@ -1,0 +1,3 @@
+Infinite Turbo	011A8FDC
+Shoot Backwards	010040DC
+Get Ball, Switch On To Get The Ball. Switch Off After You Shoot	01FFADDC

@@ -1,0 +1,2 @@
+Infinite Health	83000A8A 0014
+Infinite Lives	83005DCC 0009

@@ -1,0 +1,11 @@
+Infinite HP	8201509E 03E7
+Infinite MP	820150A0 03E7
+Infinite Anger Gauge	320150A3 0001
+Infinite/Max Points	820150E4 423F+820150E6 000F
+Infinite Devil Mode (Upon Activation)	320150E9 00FF
+Max Stats	8201514A FFFF+8201514C FFFF+8201514E FFFF+82015150 00FF
+Unlock Time Attack/Endless Modes	320001F6 007F
+Play In Japanese Language!	320001F7 0003
+Play In English Language	320001F7 0000
+Infinite Soul Shards	8201A900 FFFF
+Infinite Anger Points	820150A2 0064

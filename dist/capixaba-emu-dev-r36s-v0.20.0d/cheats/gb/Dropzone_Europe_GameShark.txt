@@ -1,0 +1,2 @@
+Infinite Lives	010377C2
+Infinite Smart Bombs	010378C2

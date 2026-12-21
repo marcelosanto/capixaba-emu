@@ -1,0 +1,2 @@
+Infinite Weapon Bar	3200F41A 0001
+Infinite Health	3200F168 0063

@@ -1,0 +1,5 @@
+Have All Keys	0108B8C8
+Infinite Arrows, Bombs	0108CDC3
+Have Pick-Axe	010881C3
+Infinite Lives	016399C3
+Have Hammer	0180CCC3

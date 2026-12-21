@@ -1,0 +1,5 @@
+Save Anywhere	320096ED 0080
+Have All Jobs (And Unlock Job And Abilites Menus)	8200DF7C FFFF+8200DF7E FFFF
+No Random Battles	3200E32E 0000+3200E334 0000+8200F070 0000
+Never Get Attacked By Gil Turtle In Cave Near Bal	3200F06E 0000
+No Random Battles (Alternative)	3200E1E7 0080

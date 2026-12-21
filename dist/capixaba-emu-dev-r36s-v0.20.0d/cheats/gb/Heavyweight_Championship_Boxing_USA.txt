@@ -1,0 +1,3 @@
+Infinite Stamina	01A72CC8
+Infinite Power-Ups Points	010906C8
+Changes Rhythym of Music	010046DD

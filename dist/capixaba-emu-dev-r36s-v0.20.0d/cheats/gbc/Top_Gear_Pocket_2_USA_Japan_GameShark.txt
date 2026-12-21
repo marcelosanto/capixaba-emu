@@ -1,0 +1,5 @@
+Maximum Top Speed	010999C2
+Maximum Acceleration	01099AC2
+Maximum Handling	01099BC2
+Maximum Braking	01099CC2
+Infinite Funds	0110ACC1

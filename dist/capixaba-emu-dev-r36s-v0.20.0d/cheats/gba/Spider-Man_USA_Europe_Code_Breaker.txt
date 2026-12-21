@@ -1,0 +1,5 @@
+Quick Score Gain	82025F98 FFFF
+Max Score	82025F98 967F+82025F9A 0098
+Infinite Health	82026098 FFFF
+Infinite Lives	8202A588 0063
+Infinite Webbing	82027A40 0063

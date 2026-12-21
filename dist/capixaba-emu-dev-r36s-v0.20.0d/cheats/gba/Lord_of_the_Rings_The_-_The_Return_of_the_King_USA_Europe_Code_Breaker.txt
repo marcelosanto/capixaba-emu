@@ -1,0 +1,17 @@
+Max Exp	83003D78 967F+83003D7A 0098
+Infinite HP	83003D7C 270F
+Max HP	83003CD0 270F
+Infinite Spirit Points	83003D7E 03E7
+Max Spirit Points	83003CD2 03E7
+Infinite Jewels	83003D84 FFFF
+Max Enemies Killed	83003D86 FFFF
+Infinite Skill Points	33003D9E 0063
+Infinite Stats Points	33003D9D 0063
+Max Melee Armor	83003CBE 03E7
+Max Missle Armor	83003CC0 03E7
+Max Healing Herbs	33003DAA 0099
+Full Ent Water	33003DA9 00FD
+Have Mithril Whetstone	33003DA8 0007
+Have All Runes	83003D8E FFFF
+Have All Artifacts	33005823 00FF
+Have All Bonus Maps	3300581C 00FF+3300581F 00FF

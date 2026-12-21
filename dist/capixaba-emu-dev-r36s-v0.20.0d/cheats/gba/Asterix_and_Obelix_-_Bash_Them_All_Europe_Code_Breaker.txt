@@ -1,0 +1,7 @@
+Asterix & Cleopatra Infinite Lives	8200B0D2 0005
+Asterix & Cleopatra Infinite Health	8200B0BC 2800
+Asterix & Cleopatra Always Have Club	8200B0D6 0001
+Asterix & Obelix Codes Infinite Lives	8300037A 0005
+Asterix & Obelix Codes Infinite Health	8300033C 3000
+Asterix & Obelix Codes Infinite Time	83001531 0600
+Asterix & Obelix Codes Auto Sprint (Olympics)	83000100 0300

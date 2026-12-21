@@ -1,0 +1,6 @@
+Hyper Velocity	0180FBDC
+Infinite Weapon	019995D1
+Invincibility	0101FADC
+Infinite Energy	010047DC
+Infinite Time	013B7BD1
+Infinite Lives	010AB6D1

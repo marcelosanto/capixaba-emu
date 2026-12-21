@@ -1,0 +1,5 @@
+Infinite Turns	0105D5C4
+Infinite Moves	0105DDC4
+Kill One Roach To Beat The Level	01014FC1
+Infinite Stomp	01093DC1
+Infinite Flyswat	01093EC1

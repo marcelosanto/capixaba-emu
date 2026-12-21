@@ -1,0 +1,45 @@
+Unlimited Time	019961DA
+No Enemies	01FF00D1
+Enemies Fall From The Sky And Run Away	016313D1
+Infinite Continues	010902C0
+Unlimited Lives	010315DA
+Music Modifier	0100E8DF
+Score Modifier For Digits 1 &amp; 2 [00-99]	0100A2C0
+Score Modifier For Digits 3 &amp; 4 [00-99]	0100A1C0
+Score Modifier For Digits 5 &amp; 6 [00-99]	0100A0C0
+Invincibility	01F5D3C0
+Mario Slides	011003C2
+Always Have Star	01ECD3C0
+First Item Modifier	01281FC9
+Rest Of The Item Modifier	010076C9
+Automatically At End Of Level	01ECD2C0
+Mid Jump	01070AC2
+Walk On Air/Helium Mario	010107C2
+Walk Backwards	012105C2
+X Position Modifier	010002C2
+Y Position Modifier	010001C2
+Play As Daisy [Don't Collect Power-Ups!]	012203C2
+Walk Upside Down	014105C2
+Play Behide the Scenery	018F04C2
+Mario Doesn't Slide	01030DC2
+Better Rising Code	010609C2
+Can't Run	01010FC2
+Walk Really Fast (Don't Run with B!!)	01020FC2
+White Mario	011004C2
+Wacky Speed Modifier	01040EC2
+Some Sprites Move Reallly Fast	010511D1
+Some Sprites' X/Y Movement Are Reversed	010515D1
+Game Beaten Modifier	0100E1C0
+Part Of Head Floating	01670CC0
+Game Skips Some Music	01FF92DF
+Power-ups Trapped	010298D1
+Can't Get Powerups	010197D1
+Baddies &amp; Some Objects Can Be Moved [Use On/Off]	019613D1
+Music Modifier	0100E8DF
+High Points Modifier (00-99)	0100A1C0
+Score Modifier For Digits 1 & 2 (00-99)	0100A2C0
+Score Modifier For Digits 3 & 4 (00-99)	0100A1C0
+Score Modifier For Digits 5 & 6 (00-99)	0100A0C0
+Character Modifier	012A03C2
+Walk Really Fast	01020FC2
+Wacky Speed Modifier	01040EC2

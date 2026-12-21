@@ -1,0 +1,11 @@
+Unlimited Time	83000BF0 0509
+Unlimited Hearts	33001910 0008
+Max Heart Gauge	33001914 0008
+Max Coins	83000BF8 0909+83000BFA 0909
+Have Upper-Right Gem Piece	33000C07 0001
+Have Lower-Right Gem Piece	33000C08 0001
+Have Upper-Left Gem Piece	33000C09 0001
+Have Lower-Left Gem Piece	33000C0A 0001
+Have Compact Disc	33000C0B 0001
+Access Debug Room And Then Enter The Level	33000003 0002
+Palette Swap For Debug Room	35000000 00F4+35000001 00CD

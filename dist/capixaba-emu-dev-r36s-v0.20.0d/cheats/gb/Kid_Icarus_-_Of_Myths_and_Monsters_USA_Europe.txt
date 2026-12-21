@@ -1,0 +1,24 @@
+Super Strength	01FE48C0
+Level Modifier	010065C0
+Resist Curse	010079C0
+All Equipment	010180C0+010181C0+010182C0
+Get Fire Arrow	01017DC0
+Invincibility	011056C0
+Infinite Life	010946C0
+Have Magic Bow Weapon	01027EC0
+Have Shield Orbs Weapon	01037FC0
+Shop 1st Item Slot Modifier	0100A8C2
+Infinite Hammers (99 Is Maximum)	0199AFC2
+Infinite Keys (9 Is Maximum)	0109B0C2
+Full Barrels (9 Is Maximum)	0109AEC2
+Enable Barrel	0101B2C2
+Always Have Pencil?	0101B3C2
+Always Have Torch/Compass	0101B4C2
+Always Have Map	0101B5C2
+Always Have A Credit Card (For The Black Market Shops)	0101B6C2
+Infinite Hammer Time (Regular Enemies Are Hammer Items - From Collecting Harp Item)	010477C0
+Infinite Timer For Hammer Time	01FF6BC1
+Current Weapon Modifier	01017DC0
+Turn Music Off	01014DC0
+Turn Music On	01004DC0
+Always Flashing Invincible	01FF56C0

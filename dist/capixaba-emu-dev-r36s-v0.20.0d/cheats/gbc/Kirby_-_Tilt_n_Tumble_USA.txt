@@ -1,0 +1,3 @@
+Infinite Lives	016392C1
+Have All Recovered Stars	016393C1
+Stop Timer	010936C1

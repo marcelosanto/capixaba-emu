@@ -1,0 +1,5 @@
+Infinite Health	82000C50 0404
+Infinite Potions	82000DDA 6363
+Max Potions	82000DDC 6363
+Quick Score Gain	32001330 00FF
+Max Score	82001330 869F+82001332 0001

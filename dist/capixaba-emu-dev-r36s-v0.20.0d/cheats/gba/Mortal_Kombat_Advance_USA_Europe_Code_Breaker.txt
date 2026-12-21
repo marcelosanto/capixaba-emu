@@ -1,0 +1,36 @@
+Infinite Health P1	32000020 0028
+No Health P1	32000020 0000
+Infinite Health P2	32000088 0028
+No Health P2	32000088 0000
+Infinite Time	320001AC 0063
+P1 Never Wins	32000029 0000
+P2 Never Wins	32000091 0000
+P1 Always Rain	3202F6A8 0000
+P1 Always Reptile	3202F6A8 0001
+P1 Always Stryker	3202F6A8 0002
+P1 Always Jax	3202F6A8 0003
+P1 Always Night Wolf	3202F6A8 0004
+P1 Always Jade	3202F6A8 0005
+P1 Always Noob Saibot	3202F6A8 0006
+P1 Always Sonya	3202F6A8 0007
+P1 Always Kano	3202F6A8 0008
+P1 Always Mileena	3202F6A8 0009
+P1 Always Ermac	3202F6A8 000A
+P1 Always Sub Zero	3202F6A8 000B
+P1 Always Sub Zero (Unmasked)	3202F6A8 000C
+P1 Always Kung Lao	3202F6A8 000D
+P1 Always Sektor	3202F6A8 000E
+P1 Always Kitana	3202F6A8 000F
+P1 Always Human Smoke	3202F6A8 0010
+P1 Always Scorpion	3202F6A8 0011
+P1 Always Cyrax	3202F6A8 0012
+P1 Always Kabal	3202F6A8 0013
+P1 Always Sindel	3202F6A8 0014
+P1 Always Smoke	3202F6A8 0015
+P1 Always Liu Kang	3202F6A8 0016
+P1 Always Shang Tsung	3202F6A8 0017
+P1 Always Motaro	3202F6A8 0018
+P1 Always Shao Kahn	3202F6A8 0019
+Hidden Character Always Human Smoke	320001A8 0001
+Hidden Character Always Motaro	320001A8 0002
+Hidden Character Always Shao Kahn	320001A8 0003

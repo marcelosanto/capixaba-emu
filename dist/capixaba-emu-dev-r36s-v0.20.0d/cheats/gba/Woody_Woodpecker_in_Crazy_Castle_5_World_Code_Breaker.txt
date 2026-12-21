@@ -1,0 +1,4 @@
+Have 8 Keys	320001C0 0008
+Infinite Lives	320001CD 0009
+Infinite Health	320001CE 0006
+Have All Worlds Open	320001D5 003F

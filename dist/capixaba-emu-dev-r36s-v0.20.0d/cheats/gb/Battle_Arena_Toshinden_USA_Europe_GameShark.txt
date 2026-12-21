@@ -1,0 +1,4 @@
+Player 1 Infinite Health	014797C0
+Player 2 Infinite Health	014797C1
+Player 1 Is Invisible	010401C0
+Player 2 Is Invisible	010401C1

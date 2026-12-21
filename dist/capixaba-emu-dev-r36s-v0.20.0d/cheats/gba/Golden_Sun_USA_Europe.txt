@@ -1,0 +1,8 @@
+Infinite Money	82000250 E0FF+82000252 05F5
+Max Luck (Requires Equipping/Removing an item on each character to take effect)	3200051E 0080+3200066A 0080+320007B6 0080+32000902 0080+32000A4E 0080+32000B9A 0080+32000CE6 0080
+2000 Experience Per Battle	82030580 07D0
+9,999,999 Experience Per Battle	82030580 967F+82030582 0098
+No Random Battles (Scripted Encounters Still Happen)	3200047A 0000
+Infinite Summons	32000257 00FF
+Always Have Two Turns in Battle (Only Works After Gaining Access To Djinn)	32000644 0004+32000790 0004+320008DC 0004+32000A28 0004
+Take Less DMG In Battle	3200062B 00FF+32000777 00FF+320008C3 00FF+32000A0F 00FF

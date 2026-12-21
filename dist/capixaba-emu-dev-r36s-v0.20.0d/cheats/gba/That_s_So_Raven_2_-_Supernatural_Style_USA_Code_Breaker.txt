@@ -1,0 +1,4 @@
+Max Cash	82015548 270F
+Max/Infinite Health	320176C4 0006+32015502 0006
+Max/Infinite Transformation Bar	82015544 06FF
+Max/Infinite Pies	32015529 00F2

@@ -1,0 +1,5 @@
+Walk Through Walls	830008C8 0010
+Infinite Money	830043BC FFFF
+Max Money	830043BC E0FF+830043BE 05F5
+Max Passes	330041C0 00C8
+Infinite Shields	33001679 0005

@@ -1,0 +1,15 @@
+No Random Battles	320003F4 0000
+Unlimited Zenny	82000284 FFFF
+Player 1 Unlimited HP	320066D0 0064
+Unlimited Ice Blocks	320002D1 0006
+Unlimited Battery Power	320003D5 0010
+Enemy 1 No HP	32006790 0000
+Enemy 2 No HP	32006850 0000
+Enemy 3 No HP	32006910 0000
+Max Attack	32000224 0004
+Max Rapid	32000225 0004
+Max Charge	32000226 0004
+Time 0 For Delete	82003730 0000
+Custom Bar Always Full	3200374F 00FF
+During Battle Take No Damage	320075F0 00FF
+Max Zenny	82000284 E0FF+82000286 05F5

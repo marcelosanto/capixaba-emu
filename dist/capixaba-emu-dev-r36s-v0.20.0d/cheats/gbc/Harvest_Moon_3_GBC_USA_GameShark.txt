@@ -1,0 +1,24 @@
+65535 Gold	01FF05D4+01FF06D4
+Unlimited Turnip Seeds	016064D5
+Unlimited Potato Seeds	016065D5
+Unlimited Asperagus Seeds	016066D5
+Unlimited Tomato Seeds	016067D5
+Unlimited Corn Seeds	016068D5
+Unlimited Watermelon Seeds	016069D5
+Unlimited Eggplant Seeds	01606AD5
+Unlimited Peanut Seeds	01606BD5
+Unlimited Sweet Potato Seeds	01606CD5
+Unlimited Rice Seeds	01606DD5
+Unlimited Stardust Seeds	01606FD5
+Unlimited Cherry Flower Seeds	016070D5
+Unlimited Primerose Seeds	016071D5
+Unlimited Moonlight Seeds	016072D5
+Unlimited S.Star Seeds	016073D5
+Unlimited Comet Seeds	016074D5
+Unlimited Full Moon Seeds	016075D5
+Unlimited S.Dream Seeds	016076D5
+Lv.3 Sickle	01025FD5
+Lv.3 Hoe	010260D5
+Lv.3 Axe	010261D5
+Lv.3 Hammer	010262D5
+Lv.3 Watering can	010263D5

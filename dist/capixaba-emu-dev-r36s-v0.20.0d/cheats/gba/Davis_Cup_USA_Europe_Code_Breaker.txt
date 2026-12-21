@@ -1,0 +1,4 @@
+P1 Score Always 40 (Score Once To Win)	33002141 0003
+P1 Always Scores 0	33002141 0000
+P2 Score Always 40 (Score Once To Win)	33002142 0003
+P2 Always Scores 0	33002142 0000

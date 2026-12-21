@@ -1,0 +1,5 @@
+Infinite Lives	01036ECA
+Infinite Energy	01036FCA
+Invincibility	010A59D4
+Max Attack	010371CA
+Exit Always Open	010370CA

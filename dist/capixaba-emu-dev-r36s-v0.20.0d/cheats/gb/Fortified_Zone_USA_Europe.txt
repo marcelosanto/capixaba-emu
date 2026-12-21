@@ -1,0 +1,5 @@
+Infinite Lives	01030DC1
+Nfinite Energy [Boy]	01080DC1
+Invincibility [Boy]	01020ED4
+Infinite Energy [Girl]	01082DC1
+Invincibility [Girl]	01020FD4

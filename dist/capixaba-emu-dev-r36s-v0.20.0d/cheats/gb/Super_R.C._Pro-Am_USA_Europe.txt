@@ -1,0 +1,11 @@
+Max Engine in 1 Race	012897DA+0104B2DA
+Have Best Tires	0104B3DA
+Have Best Battery	0104B1DA
+Have Best Engine	0104B2DA
+Infinite Weapon	0163B0DA
+FAKE Speed Modifier	010075DA
+Come In At Least Third	011129DB
+Level Skip	01FF2CDE
+Your Car Is Invisible	01F00CDE
+All Other Cars Invisible	01FF19DE
+Other Car Off To The Side	01001BDE

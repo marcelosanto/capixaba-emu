@@ -1,0 +1,2 @@
+Player Can't Score	33002708 0000
+CUP Can't Score	33002709 0000

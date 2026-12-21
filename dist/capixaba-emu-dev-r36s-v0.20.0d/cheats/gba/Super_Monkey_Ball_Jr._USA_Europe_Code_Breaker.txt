@@ -1,0 +1,10 @@
+Stop Timer	330019F0 0005
+Infinite Lives	32002ADC 0004
+Loads Of Play Points	82002C4C E0FF+82002C4E 05F5
+Infinite Contiues	32002C58 00FF
+Unlock Monkey Fight	32002C51 0001
+Unlock Monkey Bowling	32002C52 0001
+Unlock Monkey Golf	32002C53 0001
+Unlock Golf Course B	32002C55 0001
+Unlock Master Stages	32002C56 0001
+Unlock Credits	32002C57 0001

@@ -1,0 +1,7 @@
+Infinite Health	012730C0
+Infinite 1st Weapon Ammo	010104DB
+Infinite 6-YYY Ammo	010F10DB
+Spider Boss 1-Hit Kills!	010054D5
+Infinite Shotgun Ammo	010F52DB+010F10DB
+Always Fire Disrupter	011022DB
+Infinite Health First Person View	012500D9+012580D7

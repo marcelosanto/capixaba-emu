@@ -1,0 +1,7 @@
+Infinite Lives	010381DE
+Infinite Health	01C05BC0
+Invincibility	012B57C0
+Infinite Health in Sailor V Minigame	010303D6
+Infinite Tries in Card Minigame	01008AD3
+Infinite Time in Fix The Picture Minigame	014F1CD6
+Infinite Tries in Trivia Minigame	010111D6

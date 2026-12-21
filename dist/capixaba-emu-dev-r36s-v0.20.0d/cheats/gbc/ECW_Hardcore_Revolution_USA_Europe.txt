@@ -1,0 +1,11 @@
+Infinite Health P1	01A886C4
+Infinite Special P1	01A885C4
+Infinite Time Out Of Ring P1	010143DA
+Time Limit Modifier [00-05]	01000BD9
+Difficulty Modifier	010006D9
+Music Modifier	010007D9
+Sound Effects Modifier	010008D9
+No Spirit Bar P2	010085C5
+No Energy Bar P2	010086C5
+P1 Character Modifier	010001C4+010064C4+010067C4+01000ADA+010073DA
+P2 Character Modifier	010001C5+010064C5+010067C5+01000BDA+010074DA

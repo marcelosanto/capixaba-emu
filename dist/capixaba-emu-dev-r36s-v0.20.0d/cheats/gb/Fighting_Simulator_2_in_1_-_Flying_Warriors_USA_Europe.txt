@@ -1,0 +1,8 @@
+Infinite Lives	0103A0C2
+Infinite Energy	0180A2C2
+Infinite Time	01160AC2
+Freeze Time	012B0AC2
+Infinite Energy	01FFA3C2
+Invincibility	018012C3
+Bosses Die In 1 Hit	0100ACC2
+Infinite Magic Water	0109BDC2

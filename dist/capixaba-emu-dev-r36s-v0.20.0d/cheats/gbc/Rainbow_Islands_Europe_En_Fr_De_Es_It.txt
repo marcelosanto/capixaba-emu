@@ -1,0 +1,4 @@
+Invincibility	010ACBC1
+Special Modifier	010F76C1
+Ability Modifier	0101B7C1
+Pick Up One Diamond To Complete The Set	017F71C1

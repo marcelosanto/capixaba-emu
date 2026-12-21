@@ -1,0 +1,3 @@
+Infinite Energy Main Hero	010301CD
+Zero Energy Main Opponent	010062CD
+Lots Of Money After Battle	01998BC4

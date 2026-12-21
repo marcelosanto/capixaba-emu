@@ -1,0 +1,2 @@
+Infinite Health	33006E05 00FF
+Infinite Special	33006E0B 00FF

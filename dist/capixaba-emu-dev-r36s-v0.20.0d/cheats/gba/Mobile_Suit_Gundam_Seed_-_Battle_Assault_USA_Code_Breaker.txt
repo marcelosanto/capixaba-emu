@@ -1,0 +1,9 @@
+Infinite HP P1	3300053F 003B
+Infinite PS P1	33000541 0029
+No PS P2	330005A5 0000
+Infinite Truster Power P1	33000543 001D
+No Trust Power P2	330005A7 0000
+Unlock Very Hard Mode	33000515 00FF
+Infinite Time (Time Limit Mode)	83007618 4650
+No Time For Time Trials Mode	83007618 0000
+Have All Characters Unlocked/Cleared	83007638 FFFF

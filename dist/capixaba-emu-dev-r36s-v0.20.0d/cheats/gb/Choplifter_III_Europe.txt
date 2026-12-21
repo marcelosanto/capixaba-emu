@@ -1,0 +1,3 @@
+Infinite Lives	01046BD1
+Infinite energy	01F06ED1
+Win Level Now	01FF6FD1

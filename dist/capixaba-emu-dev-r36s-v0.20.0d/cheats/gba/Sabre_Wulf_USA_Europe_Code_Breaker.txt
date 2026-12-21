@@ -1,0 +1,10 @@
+Max Gold Coins	830002A4 270F
+Max Gold	8300029E 270F
+Max Silver	830002A0 270F
+Max Bronze	830002A2 270F
+Have Complete Sabre Wulf Madalion	330002C3 00FF
+Have All Equipment & Infinite Armor	330002C2 00FF
+Unlock Orchids Menu	330002CA 0001
+Unlock Photographs	330002CB 0001
+Have All Photographs & Orchids	330002CD 00FF+830002CE FFFF
+Low Game Time	83000298 0000

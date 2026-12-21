@@ -1,0 +1,4 @@
+Infinite Lives	0103B2D0
+Infinite Health	0104B3D0
+Invincibility	012A0AD0
+Infinite Time in Sailor V Minigame	010A62D0

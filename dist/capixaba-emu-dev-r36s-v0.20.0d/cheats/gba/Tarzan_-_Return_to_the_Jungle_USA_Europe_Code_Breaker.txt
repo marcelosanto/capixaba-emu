@@ -1,0 +1,6 @@
+Infinite Health	32001F4E 0004
+Infinite Lives	32005F84 0063
+Infinite Oxygen	3200477E 0000
+Infinite Spears	32002110 0063
+Stop Timer	32002732 0010
+Unlock All Movies	32036E6D 003E

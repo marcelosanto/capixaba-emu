@@ -1,0 +1,14 @@
+Infinite Lives	010288C8
+Infinite Lives (Alternate Code)	010388C8
+Ice Skate Shooting	01020CC0
+Running In Place While Shooting (Switch Off To Continue)	013A16C0
+No Enemies Except For Boats (Switch Off To Get Weaponry & At The End Of Each Stage To Continue)	010000C1
+Makes Some Soldiers Hard To Kill	01FF07C5
+This Code Keeps You From Going The Opposite Direction (Switch Off To Go Opposite Direction)	01B015C0
+Stuck In The Middle & Can't Go Anywhere (Switch Off To Go Either Way)	014D16C0
+Allow More Bullets On Screen	01FF81C8
+Jungle Sounds (Boulder's Dropping)	010200C1
+You Will Start Floating Up When You Start Game	019009C0
+Invincible	010129C0
+Sound Menu	0101C9DE
+Have Rapid Fire	010023C0

@@ -1,0 +1,7 @@
+Infinite Ammo (Normal Gun)	830018BC 270F
+Infinite Lives	83002B0C 0119
+Infinite Health	83000010 0064
+Infinite Ammo (Blaster)	830018F4 0064
+Infinite Oxygen	83006630 0063
+Strong Snot Cord	83003F10 0012
+Infinite Turbo (Andy Asteroid)	8300335C 0001

@@ -1,0 +1,7 @@
+Infinite Wheat	010970D8
+Infinite Blue Med	010971D8
+Infinite Herb	010972D8
+Infinite Barley	010973D8
+Infinite Red Med	010974D8
+Infinite MRCL NU	010975D8
+Infinite Coin	01637AD8

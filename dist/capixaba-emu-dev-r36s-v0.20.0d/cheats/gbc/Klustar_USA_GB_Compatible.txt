@@ -1,0 +1,6 @@
+Count Is Always At 999	0199A9C0+0109AAC0
+Max Score	0199ADC0+0199AEC0+0199AFC0
+Level Modifier	0100A4C0
+1st 2 Digits Score Modifier	0100ADC0
+2nd 2 Digits Score Modifier	0100AEC0
+3rd 2 Digits Score Modifier	0100AFC0

@@ -1,0 +1,5 @@
+Always Place 1st	01012EC1
+Maximum Topspeed	010999C2
+Maximum Acceleration	01099AC2
+Maximum Handling	01099BC2
+Maximum Braking	01099CC2

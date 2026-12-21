@@ -1,0 +1,5 @@
+Choose Your Character	0100A5C0
+No Continues Used	010058CF
+Opponent Never Gains Power	0100EDC1
+0 Speed	0100BAC0
+FMV	0100A0C0

@@ -1,0 +1,9 @@
+Infinite Health	33004340 0014
+Infinite Lives	33004C30 0009
+Infinite Continues	33004318 0009
+Max Power Bar	33004E28 000C
+Invinsible	3300434C 001B
+Quick Score Gain	83004288 FFFF
+Max Score	83004288 967F+8300428A 0098
+Have All Levels Unlocked	8200022C 0FFF
+Have All Moves Learned	32000228 007B

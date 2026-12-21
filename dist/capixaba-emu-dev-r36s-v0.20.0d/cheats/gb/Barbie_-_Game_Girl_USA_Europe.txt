@@ -1,0 +1,4 @@
+Infinite Time	016316C2
+Infinite Lives	01031DC2
+Infinite Energy	010591DD
+Level Modifier	010094DD

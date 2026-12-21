@@ -1,0 +1,5 @@
+Infinite LP	82018FE4 1F40
+Always Start First	3202036E 0000
+Direct Attacks=5000	8201816E 1388
+Opponents Direct Attack does Zero	82018162 0000
+Free Ritual	32017B21 0000

@@ -1,0 +1,6 @@
+Instant Win	3202320E 0004
+Unlock Donkey	32027CE8 0001
+Unlock Wolf	32027CE9 0001
+Unlock Robin Hood	32027CEA 0001
+Unlock Prince Farquad	32027CEB 0001
+Unlock All Characters	82027CE8 0101+82027CEA 0101

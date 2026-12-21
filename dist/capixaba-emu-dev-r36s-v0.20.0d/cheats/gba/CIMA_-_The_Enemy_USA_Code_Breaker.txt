@@ -1,0 +1,4 @@
+Max Brown Jewels	3201FF84 0063
+Max Blue Jewels	3201FF85 0063
+Max Red Jewels	3201FF86 0063
+Max White Jewels	3201FF87 0063

@@ -1,0 +1,7 @@
+Infinite Lives	010946C3
+Infinite Weapon	010545C3
+Invincibility	010230C3+010441C5
+Never Have Pepper Spray	010045C3
+Infinite Pepper Spray	01FF45C3
+Infinite lives	01FF46C3
+Different Music	0100FBC1

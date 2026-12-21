@@ -1,0 +1,8 @@
+Infinite Energy	010B98C9
+Invincible	010699C9
+Infinite Boomerangs/Food	010594C9
+Throw 3 Boomerangs At A Time	01000FC7
+Infinite Health (Alternate)	016398C9
+Music OFF	010001D1
+Max Score	01FF8FC9
+Infinite Boomerangs (Alternate)	019A94C9

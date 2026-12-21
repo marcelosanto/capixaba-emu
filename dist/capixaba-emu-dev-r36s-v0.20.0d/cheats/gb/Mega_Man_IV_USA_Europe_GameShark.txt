@@ -1,0 +1,8 @@
+Infinite Energy	0198AEDE
+Infinite Lives	010034DF
+Fire A Constant Stream of Fully Charged Mega Buster Shots!	01FF5ED7
+Infinite Weapon Power	01002EC2
+Infinite P-Chips	01033EDF+01E73DDF
+Debug Menu!	011A0ADF
+Infinite Lives	010034DF
+Infinite Energy	0198AEDE

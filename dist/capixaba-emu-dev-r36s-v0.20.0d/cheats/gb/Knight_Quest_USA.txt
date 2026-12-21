@@ -1,0 +1,4 @@
+Unlimited Gold	01FF28C4
+Infinite Health	0114C0C1
+Max Gold	01FF29C4
+Enemies Have Zero Energy	0100C4C1+0100C5C1

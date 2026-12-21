@@ -1,0 +1,5 @@
+Infinite Lives	32000098 0063
+Infinite Mask	8200009C 0003
+Infinite Health (Flying Stages)	83003F44 0064
+Have Special Moves	32000026 00F0
+Timer Off	820000BC 0000

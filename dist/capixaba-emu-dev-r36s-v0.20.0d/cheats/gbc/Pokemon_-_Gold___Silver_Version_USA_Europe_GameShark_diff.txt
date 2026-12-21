@@ -1,0 +1,10 @@
+Auto-Kill PokÃÂ©mon	010000D1
+999 Attack All PokÃÂ©mon	010331D0+01E732D0
+999 Defense All PokÃÂ©mon	010333D0+01E734D0
+999 Speed All PokÃÂ©mon	010335D0+01E736D0
+999 SPCL.ATK All PokÃÂ©mon	010337D0+01E738D0
+999 SPCL.DEF All PokÃÂ©mon	010339D0+01E73AD0
+Infinite PP 1st Move	010513CB
+Infinite PP 2nd Move	010B15CB
+Infinite PP 3rd Move	012716CB
+Infinite PP 4th Move	010417CB

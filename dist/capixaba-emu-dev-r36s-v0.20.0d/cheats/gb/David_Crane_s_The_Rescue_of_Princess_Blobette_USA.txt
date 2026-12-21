@@ -1,0 +1,15 @@
+Infinite Licorice	010957C2
+Infinite Strawberry	010959C2
+Infinite Coconut	01095BC2
+Infinite Cola	01095DC2
+Infinite Banana	01095FC2
+Infinite Apple	010961C2
+Infinite Lime	010963C2
+Infinite Vanilla	010965C2
+Infinite Tangerine	010967C2
+Infinite Root Beer	010969C2
+Infinite Honey	01096BC2
+Infinite Ketchup	01096DC2
+Infinite Punch	01096FC2
+Infinite Mint	010971C2
+Infinite Lives	0105E0C1

@@ -1,0 +1,4 @@
+Infinite Sunflower Seeds	8201D0C2 03E7
+Infinite Acorns	8201D0C4 03E7
+Infinite Rocks	8201D0C6 03E7
+Have All Items	83002184 FFFF+83002186 FFFF+83002188 07FF

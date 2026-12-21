@@ -1,0 +1,3 @@
+Infinite Health	0108E1C5
+Automatically Finish Level	0108E0C5
+Have Key	010100C6

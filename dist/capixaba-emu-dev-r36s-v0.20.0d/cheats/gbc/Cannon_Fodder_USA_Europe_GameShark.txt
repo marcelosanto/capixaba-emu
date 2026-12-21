@@ -1,0 +1,3 @@
+Infinite Soldiers	015AEEC1
+Infinite Grenades	01042FCE
+Infinite Rockets	010430CE

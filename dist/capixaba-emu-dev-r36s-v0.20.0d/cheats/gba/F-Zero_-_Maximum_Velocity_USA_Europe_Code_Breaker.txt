@@ -1,0 +1,2 @@
+Have All Vehicles	32008957 00FF
+Infinite Lives	33002B6A 0004

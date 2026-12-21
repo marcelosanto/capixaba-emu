@@ -1,0 +1,13 @@
+Max Life	010408D0
+Max Fun	010409D0
+Max IQ	01040CD0
+Max Body	01040AD0
+Max Deed	01040BD0
+Crap # Modifier [1]	01000ED0
+Body Stats Modifier	01000AD0
+Deed Stats Modifier	01000BD0
+Fun Stats Modifier	010009D0
+Life Stats Modifier	010008D0
+I.Q. Stats Modifier	01000CD0
+Lbs Stats Modifier	010007D0
+Age Stats Modifier	010006D0

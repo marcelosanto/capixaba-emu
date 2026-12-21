@@ -1,0 +1,4 @@
+P1 gewinnt immer	010A4CC2
+P2 verliert immer	01004DC2
+P1 verliert immer	01004CC2
+P2 gewinnt immer	010A4DC2

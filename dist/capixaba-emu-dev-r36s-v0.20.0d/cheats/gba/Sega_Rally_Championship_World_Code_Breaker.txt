@@ -1,0 +1,6 @@
+Always Win Championship	33002A4B 0001
+Infinite Checkpoint Time	830005D8 02EE
+Infinite RP	83000604 C350
+Low Total Time	830005CE 0000
+Access All Cups (In Shop)	330005C4 0005
+All Extras Bought	830005B0 FFFF+830005B2 FFFF+830005B4 FFFF

@@ -1,0 +1,6 @@
+Always Have 0 Shots (Perfect Score)	32000936 0000
+Max Score	8200052E FF99
+Max Exp	83002610 270F
+Go To Level 99 With No Exp Usage	83002614 6C15+83002618 6C15
+Infinite Power Shots	320009D4 0063+320313B2 0063
+Infinite Mulligans	320009D6 0063

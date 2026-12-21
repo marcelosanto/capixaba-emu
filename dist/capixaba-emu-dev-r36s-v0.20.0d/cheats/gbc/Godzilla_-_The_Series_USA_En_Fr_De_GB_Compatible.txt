@@ -1,0 +1,3 @@
+Infinite Health	01155DDD
+Infinite Guard	01325BDD
+No Guard	01005BDD

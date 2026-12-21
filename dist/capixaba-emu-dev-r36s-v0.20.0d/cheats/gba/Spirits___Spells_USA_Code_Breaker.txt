@@ -1,0 +1,6 @@
+Invincible	83000924 0101
+Max/Infinite Stars (Health)	33000874 00FF
+Infinite Lives	33000875 00FF
+Max Souls Found	33000876 00FF
+Max Food Found	33000877 00FF
+Infinite Double Jumps	33000935 0008

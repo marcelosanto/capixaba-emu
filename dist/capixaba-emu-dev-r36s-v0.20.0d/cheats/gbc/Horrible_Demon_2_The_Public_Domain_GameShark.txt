@@ -1,0 +1,3 @@
+Infinite HP	01FF61C1
+Infinite GP	01FF57C1
+No Random Battles	010023C1

@@ -1,0 +1,8 @@
+Invincible	82008A9A 00FF
+Infinite HP	82008A94 270F
+Maximum HP	82001132 270F
+Full Custom Bar	82004F0C 4000
+Infinite Zenny	82008A60 C350
+No Random Battles	82009082 0000
+Cheap Chip Trader	82009B28 0009
+99MB Regular Mem	32000DD7 0063

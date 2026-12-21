@@ -1,0 +1,4 @@
+Infinite Lives	010961C9
+Infinite Continues	010952C4
+Infinite HP	01FF39DD
+Infinite Pow	01FF07DD

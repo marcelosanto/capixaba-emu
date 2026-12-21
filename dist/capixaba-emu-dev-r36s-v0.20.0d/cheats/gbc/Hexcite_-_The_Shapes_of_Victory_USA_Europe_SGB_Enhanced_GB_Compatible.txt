@@ -1,0 +1,7 @@
+Inf Hexagons P1	0109BDD7
+Inf Large Dia. P1	0109C2D7
+Inf Large Tri. P1	0109C1D7
+Inf Small Dia. P1	0109BFD7
+Inf Small Tri. P1	0109BED7
+Inf Trapezoids P1	0109C0D7
+Max Score	01FFFED7

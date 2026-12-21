@@ -1,0 +1,10 @@
+Infinite Health	010400C9
+Max Items Slot 1	016315C9
+Max Items Slot 2	016316C9
+Max Items Slot 3	016317C9
+Max Items Slot 4	016318C9
+Max Items Slot 5	016319C9
+Max Items Slot 6	01631AC9
+Invincibility	0105F2C9
+Have 11 Paws	010B07C9
+All Paws Collected When You Pick Up One	010807C9

@@ -1,0 +1,14 @@
+Infinite Health [Left Side]	01FF07C1
+Fire Element Modifier	01000EC1
+Water Element Modifier	010010C1
+Wind Element Modifier	01000FC1
+Earth Element Modifier	010011C1
+Infinite Magic	01FF03C1
+Elements Never Decrease &amp; Max Movement [In Battle]	01FF09C1
+Room Modifier	010043C1
+Max Spirit Gems	01FF38C1
+Disable HP %	01013AC1
+Disable MP%	01013BC1
+Disable Agility%	01013CC1
+Disable Defense%	01013DC1
+Disable Element%	01013EC1

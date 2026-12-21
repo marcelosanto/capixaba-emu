@@ -1,0 +1,10 @@
+Infinite Health	01FFADDF
+Infinite Bull's Eye Rockets	01FFB6DF
+Infinite Sky Hammer Mortar	01FFB7DF
+Infinite Interceptor Missles	01FFB5DF
+Infinite Bruiser Cannon	01FFB4DF
+Infinite Special	01FFB8DF
+Have Interceptor Missles &amp; Sky Hammer Mortar	010AAFDF
+Have Bull's Eye Rockets &amp; Always Locked On To Target	010AB2DF
+Have Special	010AA3DF
+Radar Jammer Always On	010ABDDF

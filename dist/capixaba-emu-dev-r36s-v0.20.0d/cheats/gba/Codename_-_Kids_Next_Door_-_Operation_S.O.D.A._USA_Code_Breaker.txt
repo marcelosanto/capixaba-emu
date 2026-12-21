@@ -1,0 +1,3 @@
+Infinite Health	320277CC 0063
+Gain 1 Life For Max lives	820044B4 0063
+Collect 1 Bottle Cap For 1 Life	820044BC 0032

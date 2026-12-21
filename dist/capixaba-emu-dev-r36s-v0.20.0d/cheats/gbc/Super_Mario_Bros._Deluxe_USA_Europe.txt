@@ -1,0 +1,43 @@
+Mario Doesn't Get Hurt	01FFF3C1
+Always Stay Big	0101C5C1
+Always Have Fire	0101AFC1
+Super Jump	01AA05C2+010004C2+010006C2
+Score Modifier	01007CC1
+Character Select	010083C3
+Stop Timer	01897DC1
+Fly	0102C1C1
+Stage Modifier	0100EFC1
+Coin Modifier	0100F2C1
+Always Be Small Mario With Fire	0109C1C1
+Infinite Time	01907DC1
+Color Of Attire Modifier	0100AFC1
+All Pictures	01FF29C4+01FF2AC4+01FF2CC4
+All Challange Levels	01FF8EC1+01FF8FC1+01FF90C1+01FF91C1
+Enable Boo Vs. You	010392C1
+Get Yoshi Egg	016393C1
+Have All Red Coins	011F0AD3
+Always Have Fire Power	0101CEC1
+Jump Modifier	0101C7C1
+Slide Instead Of Run	0101C6C1
+Ghost Can't Move	01002DD0
+No Slide	0118FFC1
+Jump High	015F00C2
+Far Slide	01FFFDC1
+Ghost Mode	0110D5C1
+One Hit Death	0100D5C1
+Invincible	0101DBC1
+Shell Stomps 1-Ups + Enemy Stomp Equals 8000 Points	010DDEC1
+10-Coin Boxes Never Run Out	01116CC2
+Behind Scenery	0101E3C1
+Stop Time	010081C1
+Level Modifier	01220FD0
+Modify Number Of Wins In Boo Vs. You Mode	01008FC3
+Modify Number Of Losses In Boo Vs. You Mode	010090C3
+Cursor X Coord (Calendar)	01005DD9
+Cursor Y Coord (Calendar)	01005ED9
+New Date Icon	01006ED9
+Caption Style (Toads in Toybox)	0100DFC4
+Level	010063C1
+Mario Image	010003C2
+Music Codes	01626FC3
+Have Star Power (Rev B)	01FFDAC1+01FFDBC1

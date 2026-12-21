@@ -1,0 +1,4 @@
+Infinite Lives	010411D1
+Infinite Shield	01096DD2
+Infinite Time	011252D2
+Infinite Bomb Disarm time on Saboteur mission	010E5CD2

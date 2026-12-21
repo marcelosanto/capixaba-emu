@@ -1,0 +1,6 @@
+Infinite Health	32000410 0005
+Infinite Lives	32000B08 0009
+Invincible	82000428 FFFF+8200042A FFFF
+Unlock All Pictures	32000B0C 00FF
+Unlock All Movies	32000B00 00FF
+Infinite Item	32014181 0001

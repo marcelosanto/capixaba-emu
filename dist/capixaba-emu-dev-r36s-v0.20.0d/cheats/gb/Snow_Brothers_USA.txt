@@ -1,0 +1,3 @@
+Invincibility	01059DC6
+Infinite Lives	010999C6
+Invincible	01019CC6

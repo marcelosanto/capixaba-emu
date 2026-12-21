@@ -1,0 +1,9 @@
+Guns Never Overheat	330030F8 0000
+Infinite Fuel	830030F2 270F
+Infinite Lives	33004548 0009
+Infinite M-61	83003148 03E7
+Take No Damage	330031F9 0000
+All Planes Destroyed	33003464 0000
+Infinite Aim 9	8300314A 03E7
+Infinite Aim 7	8300314C 03E7
+Infinite Aim 54	8300314E 03E7

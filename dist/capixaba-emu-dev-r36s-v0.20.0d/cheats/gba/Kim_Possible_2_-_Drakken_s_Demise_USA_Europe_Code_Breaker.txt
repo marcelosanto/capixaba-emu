@@ -1,0 +1,6 @@
+150 Collectibles	32011442 0096
+25 Enemies Defeated	32011443 0019
+Max Score	82011410 03E7
+Infinite Health	3201144B 0005
+Infinite Lives	32011444 0009
+Infinite Time (When You're Rufus)	32011418 003C

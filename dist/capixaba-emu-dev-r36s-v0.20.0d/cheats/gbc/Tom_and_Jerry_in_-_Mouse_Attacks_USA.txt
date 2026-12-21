@@ -1,0 +1,4 @@
+Infinite Items	010930C0+010931C0+010932C0+010933C0
+Max Pickup	016339C0
+Infinite Lives	016348C0
+Infinite Health	0105B1C1

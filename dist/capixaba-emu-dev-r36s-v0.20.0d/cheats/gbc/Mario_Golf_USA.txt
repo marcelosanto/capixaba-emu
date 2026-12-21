@@ -1,0 +1,14 @@
+Always Under Par	0100A0C8
+Infinite Hitting Power	0106A8C8
+Time Modifier [Small]	010030C8
+Time Modifier [Large]	010031C8
+Exp. Modifier [Small]	010026C8
+Exp. Modifier [Medium]	010027C8
+Exp. Modifier [Large]	010028C8
+Character Modifier	010010C8
+Level Modifier	010012C8
+Height Modifier	01001CC8
+Shot Modifier	01001DC8
+Narrow/Wide	01001EC8
+Poor/Good	01001FC8
+Opponent Always Gives Up After 1st Shot	010FE0C8

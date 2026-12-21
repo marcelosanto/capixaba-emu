@@ -1,0 +1,4 @@
+Max Coins	0199C6C8
+Max Energy Bar	0105C4C8
+Infinite Lives	0105C3C8
+Unlimited Bat Flying Time	0163A2CB

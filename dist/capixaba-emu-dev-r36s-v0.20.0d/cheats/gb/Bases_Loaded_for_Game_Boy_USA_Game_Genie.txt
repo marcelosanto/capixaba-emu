@@ -1,0 +1,4 @@
+The Pitch Result Displays "Ball" If It's A Ball, As Normal, But "Sballe" If It's A Strike	010249C1
+Everything You Throw Is A Strike	010146C4
+Everything Thrown Is A Ball, Similar To Above	010046C4
+Whether The Pitch Is A Strike Or Ball, The Sound Will Always Be As If It Was A Ball (There's A Sound Effect When A Ball Is Thrown)	013E02DD

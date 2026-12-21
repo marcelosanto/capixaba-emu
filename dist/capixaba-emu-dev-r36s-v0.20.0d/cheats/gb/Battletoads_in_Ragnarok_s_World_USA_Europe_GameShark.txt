@@ -1,0 +1,3 @@
+Infinite Lives	01050EC6
+Infinite Energy	013F0DC6
+Invincible	014031C6

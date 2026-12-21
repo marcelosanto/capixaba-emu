@@ -1,0 +1,12 @@
+Defense Up	01FFA3C2
+Infinite Gold	01FF14C2
+Infinite Hp	01FF06C2
+Infinite Mp	01FF0AC2
+Speed Up	01FFA5C2
+Strength Up	01FFA1C2
+Lots of Experience Points	01FF12C2
+Infinite HP - Outside Battle	01E706C2+010307C2
+Infinite HP - In Battle	01E706D0+010307D0
+Infinite MP - Outside Battle	01E70AC2+01030BC2
+Infinite MP - In Battle	01E70AD0+01030BD0
+Infinite Money	013F14C2+014215C2+010F16C2

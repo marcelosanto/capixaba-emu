@@ -1,0 +1,30 @@
+Infinite Wood	01FF80CB
+Infinite Mercury	01FF81CB
+Infinite Ore	01FF82CB
+Infinite Sulfur	01FF83CB
+Infinite Crystal	01FF84CB
+Infinite Gems	01FF85CB
+Infinite Money	01FF86CB+01FF87CB
+Month Modifier	010012CA
+Week Modifier	010011CA
+Day Modifier	010010CA
+Max Units Slot 1	01FFECCA
+Max Units Slot 2	01FFFACA
+Max Units Slot 3	01FF08CB
+Max Units Slot 4	01FF16CB
+Max Units Slot 5	01FF24CB
+No Units Slot 1	0100ECCA
+No Units Slot 2	0100FACA
+No Units Slot 3	010008CB
+No Units Slot 4	010016CB
+No Units Slot 5	010024CB
+Max Units Slot 1	01FF32CB
+Max Units Slot 2	01FF40CB
+Max Units Slot 3	01FF5ECB
+Max Units Slot 4	01FF6CCB
+Max Units Slot 5	01FF6ACB
+No Units Slot 1	010032CB
+No Units Slot 2	010040CB
+No Units Slot 3	01005ECB
+No Units Slot 4	01006CCB
+No Units Slot 5	01006ACB

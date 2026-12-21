@@ -1,0 +1,2 @@
+Infinite Health	01036BC1
+Infinite Silver Coins	01632EC2

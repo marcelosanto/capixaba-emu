@@ -1,0 +1,2 @@
+Infinite Lives	0103F4D3
+Infinite Health	0105F4D3

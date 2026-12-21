@@ -1,0 +1,3 @@
+Instant Win Player 1	3200A02A 0000
+Infinite Magic Player 1	32009E5A 0030+32009E5C 0030
+Glitchy Infinite Health	32009E4C 0040+82009E4E 4040

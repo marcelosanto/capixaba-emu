@@ -1,0 +1,6 @@
+Invincible	8300507C FFFF
+Infinite Hazelnuts	330029F4 0063
+Have All Golden Hazelnuts	83002A08 FFFF
+Unlock All Levels	83004D84 FFFF
+Have Rock	33004D88 0001
+Have Walnut	83004D8C 0001

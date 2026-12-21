@@ -1,0 +1,2 @@
+P1 Automatically Wins A Match (Serve First)	010405C2
+Opponent (2P/CPU) Never Scores	010004C2

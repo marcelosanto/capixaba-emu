@@ -1,0 +1,3 @@
+Infinite Health	0104B6D9
+Infinite Time (Seconds)	0109CED9
+Infinite Lives	0109B5D9

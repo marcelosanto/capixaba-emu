@@ -1,0 +1,4 @@
+Always Place 1st	83001EC4 0000
+Pole Position	830010E0 0000
+Unlock Hidden Cars	83007098 FFFF
+Unlock Hidden Tracks	830070A0 01FF

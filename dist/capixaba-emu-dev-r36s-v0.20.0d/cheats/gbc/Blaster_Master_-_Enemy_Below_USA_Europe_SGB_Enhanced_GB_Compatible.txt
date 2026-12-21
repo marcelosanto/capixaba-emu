@@ -1,0 +1,8 @@
+Infinite POW Meter [Vehicle]	014024C1
+Infinite POW Meter [Jason]	014025C1
+Infinite HOV Meter [Vehicle]	014026C1
+Infinite Gun Meter [Jason]	014027C1
+Infinite Homing Missile	016328C1
+Infinite Thunderbolt	016329C1
+Infinite 3-Way Missile	01632AC1
+All Vehicle Upgrades	01FF06C1+01FF07C1

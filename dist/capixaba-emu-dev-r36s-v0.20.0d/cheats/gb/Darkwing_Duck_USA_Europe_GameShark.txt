@@ -1,0 +1,5 @@
+Infinite Gas Gun Ammo	016307C9
+Infinite Lives	010B05C9
+Infinite Bonus Game Time	011E79C9
+Infinite 3/4 Health	010404C9
+Infinite Lives	016405C9

@@ -1,0 +1,3 @@
+Unlock All Games	32001780 0007
+Have 99 Points	32002662 0063
+Infinite Chances	3200171C 0006

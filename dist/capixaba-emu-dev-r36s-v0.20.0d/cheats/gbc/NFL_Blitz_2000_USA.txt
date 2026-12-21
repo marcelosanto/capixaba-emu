@@ -1,0 +1,4 @@
+Always Have 1st Down	01014DC5
+Always Have 4th Down	01044DC5
+Score Modifier Team 1	010028C6
+Score Modifier Team 2	010004C7

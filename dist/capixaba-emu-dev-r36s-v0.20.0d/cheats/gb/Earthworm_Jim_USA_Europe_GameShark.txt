@@ -1,0 +1,4 @@
+Infinite Lives	010AD6C1
+Infinite Energy	0164D7C1
+Infinite Plasma Shots	01E893C1
+Infinite Big Blasts	010396C1

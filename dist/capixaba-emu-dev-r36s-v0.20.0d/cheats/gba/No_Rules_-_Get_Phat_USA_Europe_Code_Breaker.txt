@@ -1,0 +1,8 @@
+Infinite Lives	33004014 0009
+Quick Score Gain	83004010 FFFF
+Max Score	83004010 423F+83004012 000F
+Have 10 Tires	33004026 000A
+Infinite Red Shots	3300401A 000A
+Infinite Blue Shots	3300401C 000A
+Always Have Shield	33004024 0001
+Always Have Freeze	33004024 0002

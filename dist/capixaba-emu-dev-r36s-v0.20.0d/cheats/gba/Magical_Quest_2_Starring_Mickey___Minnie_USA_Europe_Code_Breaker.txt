@@ -1,0 +1,2 @@
+Infinite Hearts	320008EA 000A
+Max Lives	32000985 0009

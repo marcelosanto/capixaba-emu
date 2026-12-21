@@ -1,0 +1,5 @@
+Strikes Modifier	010056CA
+Balls Modifier	010055CA
+Outs Modifier	010057CA
+Away Team Score Modifier	010052CA
+Home Team Score Modifier	010051CA

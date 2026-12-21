@@ -1,0 +1,4 @@
+Score Modifier	01003EC8+01003FC8
+Max Score	01FF3EC8+01FF3FC8
+Stop Timer	01011EC8
+Have All Cans	0105D4C7

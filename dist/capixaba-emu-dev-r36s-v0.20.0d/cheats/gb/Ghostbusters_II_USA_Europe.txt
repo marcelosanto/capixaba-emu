@@ -1,0 +1,6 @@
+Win Now	0100B1CA
+Freeze Time	01293BD9
+Invincibility	010249C8+010248C8
+Infinite Energy	0104DED9+0104DFD9
+Infinite Health Ghostbuster 1	0104DED9
+Infinite Health Ghostbuster 2	0104DFD9

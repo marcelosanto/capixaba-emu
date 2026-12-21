@@ -1,0 +1,6 @@
+Team 1 Scores 100	83001840 0064
+Team 1 Scores 0	83001840 0000
+Team 2 Scores 100	8300187C 0064
+Team 2 Scores 0	8300187C 0000
+Always 1st Down	83001820 0001
+Always 4th Down	83001820 0004

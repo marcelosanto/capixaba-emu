@@ -1,0 +1,3 @@
+Unlock All Modes	320064E8 00FF
+Unlock All Fighters	320064E9 00FF
+Unlock All Game Options	82006500 FFFF+82006502 FFFF

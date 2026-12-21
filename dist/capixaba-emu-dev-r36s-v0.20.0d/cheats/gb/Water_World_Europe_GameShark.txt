@@ -1,0 +1,2 @@
+Infinite Missiles	0105F1D8
+Infinite Lives	0104F2D8

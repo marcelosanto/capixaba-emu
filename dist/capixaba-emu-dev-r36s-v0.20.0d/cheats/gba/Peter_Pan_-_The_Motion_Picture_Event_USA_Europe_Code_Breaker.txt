@@ -1,0 +1,4 @@
+Infinite Lives	33004AF0 0007
+Infinite Health	33004B1C 0050
+Max Health	33004AE8 0050
+Always Have 99 Coins	33001568 0063

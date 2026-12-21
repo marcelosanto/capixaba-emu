@@ -1,0 +1,12 @@
+Infinite Lives	0109C9C1
+Debug Menu Load Screen	010152C1
+Debug Menu Screen (0-F)	010153C1
+Lives You Start With (0-63 Hexidecimal) (From Debug)	0100C9C1
+No. of Stars (0-63 Hexidecimal) (From Debug)	010036C2
+Bonus (0-4) (From Debug)	0100A2C0
+Start On Level (0-4) (From Debug)	0100A3C0
+Ending (0-2) (From Debug)	0100A4C0
+Press B To Have Spark Ball	0111F1DF
+Press B To Have Flame Ball	0121F1DF
+Press B To Have Needle Ball	0131F1DF
+Press B To Have Rock Ball	0141F1DF

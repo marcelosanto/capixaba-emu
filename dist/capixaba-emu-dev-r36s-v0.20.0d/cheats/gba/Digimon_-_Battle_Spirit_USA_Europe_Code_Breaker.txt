@@ -1,0 +1,5 @@
+250 Points	32011776 00FA
+Stop Timer	83004500 1C4A
+Infinite Health	32011774 0008
+Infinite Power	8201177A 0600
+Unlock All Characters	33002329 00FF

@@ -1,0 +1,84 @@
+1st Slot Infinite HP [In Battle]	01FFA3DB
+1st Slot Infinite MP [In Battle]	01FFC3DB
+1st Slot Max Attack [In Battle]	01FFE3DB
+2nd Slot Infinite HP [In Battle]	01FFA5DB
+2nd Slot Infinite MP [In Battle]	01FFC5DB
+2nd Slot Max Attack [In Battle]	01FFE5DB
+3rd Slot Infinite HP [In Battle]	01FFA7DB
+3rd Slot Infinite MP [In Battle]	01FFC7DB
+3rd Slot Max Attack [In Battle]	01FFE7DB
+Infinite Money	01FF4BCA+01FF4CCA
+Max Attack	01FF43CC
+Max Defense	01FF45CC
+Max Agility	01FF47CC
+Max Intelligence	01FF49CC
+No Wildness	01004BCC
+Max Attack	01FF19CB
+Max Defense	01FF1BCB
+Max Agility	01FF1DCB
+Max Intelligence	01FF1FCB
+No Wildness	010021CB
+Max Attack	01FFD8CC
+Max Defense	01FFDACC
+Max Agility	01FFDCCC
+Max Intelligence	01FFDECC
+No Wildness	0100E0CC
+Max Attack	01FF97CE
+Max Defense	01FF99CE
+Max Agility	01FF9BCE
+Max Intelligence	01FF9DCE
+No Wildness	01009FCE
+Max Attack	01FF02CE
+Max Defense	01FF04CE
+Max Agility	01FF06CE
+Max Intelligence	01FF08CE
+No Wildness	01000ACE
+Max Attack	01FF6DCD
+Max Defense	01FF6FCD
+Max Agility	01FF71CD
+Max Intelligence	01FF73CD
+No Wildness	010075CD
+Max Attack	01FF56D0
+Max Defense	01FF58D0
+Max Agility	01FF5AD0
+No Wildness	01005ED0
+Max Attack	01FF80D1
+Max Defense	01FF82D1
+Max Agility	01FF84D1
+Max Intelligence	01FF86D1
+No Wildness	010088D1
+Max Attack	01FF15D2
+Max Defense	01FF17D2
+Max Agility	01FF19D2
+Max Intelligence	01FF1BD2
+No Wildness	01001DD2
+Monster Points On Treasure Bags	010187C2
+Slot 1	010151CA
+Slot 2	010052CA
+Slot 3	010053CA
+Slot 4	010054CA
+Slot 5	010055CA
+Slot 6	010056CA
+Slot 7	010057CA
+Slot 8	010058CA
+Slot 9	010059CA
+Slot 10	01005ACA
+Slot 11	01015BCA
+Slot 12	01005CCA
+Slot 13	01005DCA
+Slot 14	01005ECA
+Slot 15	01005FCA
+Slot 16	010060CA
+Slot 17	010061CA
+Slot 18	010062CA
+Slot 19	010063CA
+Slot 20	010064CA
+Max Exp [Slib]	01FF0ECB+01FF0FCB
+Teach Slib Blazemore	0101EACA
+Monster Farm Modifier [Slot 1]	0100CACA
+Enemy Slot 1 Modifier	010103DA
+Enemy Slot 2 Modifier	010105DA
+Enemy Slot 3 Modifier	01C907DA
+Turn 1st Monster Into A Female	0101CCCA
+Turn 1st Monster Into A Male	0102CCCA
+Max Intelligence	01FF5CD0

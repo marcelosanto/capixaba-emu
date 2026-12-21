@@ -1,0 +1,7 @@
+Infinite Energy	011489CA
+Infinite Bullets	010FC0C3
+Infinite Shotgun Ammo	0109C1C3
+Infinite Machine Gun Ammo	0115C2C3
+Infinite Grenades	0109C3C3
+Infinite Landmines	0109C4C3
+Have All Weapons	011ECBC3

@@ -1,0 +1,2 @@
+Infinite Health	013F18CC
+Infinite Ammo For First Selected Item	01FF9EC3+010ACDCB

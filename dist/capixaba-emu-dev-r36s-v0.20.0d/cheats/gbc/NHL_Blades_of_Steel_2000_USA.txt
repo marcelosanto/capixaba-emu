@@ -1,0 +1,2 @@
+Home Team Score Modifier	010052CA
+Away Team Score Modifier	010050CA

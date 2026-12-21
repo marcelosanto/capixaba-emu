@@ -1,0 +1,3 @@
+Infinite Lives	010962D7
+Infinite Time	01FFF0D7
+All Diamonds Recollected	0100C9D7

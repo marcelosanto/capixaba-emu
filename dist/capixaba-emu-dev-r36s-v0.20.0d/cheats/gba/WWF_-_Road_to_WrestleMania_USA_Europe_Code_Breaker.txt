@@ -1,0 +1,25 @@
+Infinite Time	83002ADC FFFF
+P1 Max Stamina Bar (Left)	33001840 0003
+P1 No Stamina Bar (Left)	33001840 0000
+P1 Max Stamina Bar (Right)	3300183E 0003
+P1 No Stamina Bar (Right)	3300183E 0000
+P1 Max Special Bar	3300183D 0003
+P1 No Special Bar	3300183D 0000
+P2 Max Stamina Bar (Left)	33001980 0003
+P2 No Stamina Bar (Left)	33001980 0000
+P2 Max Stamina Bar (Right)	3300197E 0003
+P2 No Stamina Bar (Right)	3300197E 0000
+P2 Max Special Bar	3300197D 0003
+P2 No Special Bar	3300197D 0000
+P3 Max Stamina Bar (Left)	33001AC0 0003
+P3 No Stamina Bar (Left)	33001AC0 0000
+P3 Max Stamina Bar (Right)	33001ABE 0003
+P3 No Stamina Bar (Right)	33001ABE 0000
+P3 Max Special Bar	33001ABD 0003
+P3 No Special Bar	33001ABD 0000
+P4 Max Stamina Bar (Left)	33001980 0003
+P4 No Stamina Bar (Left)	33001980 0000
+P4 Max Stamina Bar (Right)	3300197E 0003
+P4 No Stamina Bar (Right)	3300197E 0000
+P4 Max Special Bar	3300197D 0003
+P4 No Special Bar	3300197D 0000

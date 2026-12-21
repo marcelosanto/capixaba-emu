@@ -1,0 +1,3 @@
+Infinite Health	0103C3DE
+Infinite Time	0130A4DE
+Infinite Lives	010363DC

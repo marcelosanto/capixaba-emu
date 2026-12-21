@@ -1,0 +1,10 @@
+Infinite Energy	012F98C4
+Infinite Lives	010499C4
+Super Strength	0100DAC5
+Always have a weapon	010230C5
+Enemy 2 Dies on 1st Knockdown	010013C6
+Enemy 1 Always Has a Weapon	0102EFC5
+Enemy 2 Always Has a Weapon	010228C6
+Enemy Modifier (both enemies)	010037C6
+Stage Modifier	010050C6
+Weapons disapper when they hit the ground	01013CC5

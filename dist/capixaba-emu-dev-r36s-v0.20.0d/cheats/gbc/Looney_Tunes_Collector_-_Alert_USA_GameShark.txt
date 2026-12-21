@@ -1,0 +1,9 @@
+Infinite Health	010661C8
+Infinite Carrots	016368C8
+Infinite Gold	01E785C8+010386C8
+Max Ammo	01636CC8
+Max Maps	01636AC8
+Max Radar	01636EC8
+Max Palm Oil	016370C8
+Max Dyn-a-mite	016372C8
+Max Worms	016374C8

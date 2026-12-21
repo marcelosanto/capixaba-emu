@@ -1,0 +1,16 @@
+Item Modifier Slot 1	0101ABD5
+Infinite Item Slot 1	0163ACD5
+Pokeball Modifier Slot 1	0100F0D5
+Infinite Pokeball Slot 1	0163F1D5
+TM Modifier Slot 1	01008ED5
+Infinite TM Slot 1	01638FD5
+Bunny Mode	010102C3
+Wobble Mode	010106C3
+Catch Pokemon 152-251 (97-FB)	01F9F8DF
+HM Modifier Slot 1	0101A3D5
+HM Modifier Slot 2	0101A4D5
+HM Modifier Slot 3	0101A5D5
+HM Modifier Slot 4	0101A6D5
+HM Modifier Slot 5	0101A7D5
+HM Modifier Slot 6	0101A8D5
+HM Modifier Slot 7	0101A9D5

@@ -1,0 +1,5 @@
+Infinite Knifes	0109A3C5
+Infinite Keys	0109A4C5
+Infinite Bombs	0109A5C5
+Infinite Hearts	0109A6C5
+Infinite Bottles	0109A7C5

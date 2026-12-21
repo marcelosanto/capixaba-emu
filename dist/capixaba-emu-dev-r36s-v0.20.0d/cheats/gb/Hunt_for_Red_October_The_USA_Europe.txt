@@ -1,0 +1,6 @@
+Infinite Energy	016333DC
+Infinite Torpedoes	010330DC
+Infinite Shield	010331DC
+Infinite Lives	010332DC
+Infinite Energy	017833DC
+Infinite Lives	010232DC

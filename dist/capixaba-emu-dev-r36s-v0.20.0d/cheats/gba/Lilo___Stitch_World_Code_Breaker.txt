@@ -1,0 +1,6 @@
+Infinite Lives	32001140 0063
+Quick Score Gain	82000A58 FFFF
+Max Score	82000A58 423F+82000A5A 000F
+Fighter Takes No Damage	3200D814 000F
+Unlock All Movies	32000E70 00FF
+Unlock All Pictures	32001144 00FF

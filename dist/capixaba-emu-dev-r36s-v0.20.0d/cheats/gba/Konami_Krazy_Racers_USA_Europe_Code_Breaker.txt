@@ -1,0 +1,20 @@
+Max Coins P1	8201BFC2 03E7
+Max Money (Shop)	8201BE68 03E7
+Have All Rumors (Romor Billboard)	8201BDBC FFFF
+Start On S Class License Tests	8201BE5C 0002
+All License Tests Complete	3201BDBA 00FF
+Have Red Missile	830001B4 7003
+Always Max Weapon Power	330001B6 0003
+Always Place 1st	330001B8 0000
+P1 Always Goemon	3201BCEA 0000
+P1 Always Pastel	3201BCEA 0001
+P1 Always Nyami	3201BCEA 0002
+P1 Always Ninja	3201BCEA 0003
+P1 Always Pawapuro-Kun	3201BCEA 0004
+P1 Always Takosuke	3201BCEA 0005
+P1 Always Dracula	3201BCEA 0006
+P1 Always Moai	3201BCEA 0007
+P1 Always Ebisumaru	3201BCEA 0008
+P1 Always King	3201BCEA 0009
+P1 Always Vic Viper	3201BCEA 000A
+P1 Always Bear Tank	3201BCEA 000B

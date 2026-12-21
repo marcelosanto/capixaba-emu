@@ -1,0 +1,10 @@
+Infinite Lives	01636EDC
+Enable Key Display	01016DDC
+Have Key 1	010165DC
+Have Key 2	010166DC
+Have Key 3	010167DC
+Have Key 4	010168DC
+Have Key 5	010169DC
+Have Key 6	01016ADC
+Have Key 7	01016BDC
+Have Key 8	01016CDC

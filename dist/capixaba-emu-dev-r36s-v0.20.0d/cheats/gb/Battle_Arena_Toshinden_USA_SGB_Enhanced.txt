@@ -1,0 +1,20 @@
+Infinite Energy	014897C0
+Defeat Computer In 1 Hit	010197C1
+Time Modifier	0100DBC9
+Play As Gaia	010500C0
+Play As Uranus	010600C0
+Play As Sho	010000C0
+Play As Gaia 2	010B00C0
+P1 Infinite Health	010401C0
+Infinite Ring Out	01FF81C8
+Player 1 Infinite Health	014797C0
+Player 2 Infinite Health	014797C1
+Player 1 Rounds Won Modifier	0100F2C9
+Player 2 Rounds Won Modifier	0100F3C9
+Ring-Out Modifier	010081C8
+Timer Modifier	010080C8
+Player 1 Is Invisible	010401C0
+Player 2 Is Invisible	010401C1
+Player 1 Character Modifier	010000C0
+Player 2 Character Modifier	010000C1
+Unlock All Characters	0102A9DB

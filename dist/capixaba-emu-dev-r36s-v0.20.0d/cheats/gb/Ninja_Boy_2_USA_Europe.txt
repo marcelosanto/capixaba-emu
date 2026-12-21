@@ -1,0 +1,9 @@
+Infinite Hp	01FF03C8
+Max Cash	010986C0
+Quick Level Up	010789C0
+Automatically Win Battles	0100D5C0
+Max Attack	01638DC0
+Max Defense	01638EC0
+Max Energy	01648FC0
+Infinite Health	010303C8
+Infinite Might Ball Attacks	010BBDC0

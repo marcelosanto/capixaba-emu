@@ -1,0 +1,7 @@
+Infinite Money	82021DD0 FFFF
+Max Money	82021DD0 E0FF+82021DD2 05F5
+Infinite Sacrifices	32024200 0003
+Max Trunk Capacity	82021C1C FFFE
+Infinite Life Points P1	82024258 FFFE
+Max Duelist Level	82021C20 270F
+Max Deck Capacity	82021C1C 423F+82021C1E 000F
