@@ -24,7 +24,7 @@
         android:maxSdkVersion="29" />
 
     <application
-        android:label="Capixaba eframe"
+        android:label="Capixaba Emu"
         android:enableOnBackInvokedCallback="true"
         android:requestLegacyExternalStorage="true"
         android:theme="@android:style/Theme.NoTitleBar.Fullscreen">

@@ -290,7 +290,9 @@ pub(crate) fn verify_state<'a>(data: &'a [u8], rom_fingerprint: u64, magic: &[u8
 
 mod profile;
 pub use profile::CoreProfile;
-pub(crate) use profile::{read_sysinfo, DMA, PPU, SOUND, TIMERS};
+#[cfg(feature = "frontend")]
+pub(crate) use profile::read_sysinfo;
+pub(crate) use profile::{DMA, PPU, SOUND, TIMERS};
 
 /// Escrita atômica (temporário + rename + sync), compartilhada
 /// entre o frontend SDL e os módulos públicos (cheats).
@@ -320,7 +322,7 @@ pub(crate) fn rename_replace(from: &Path, to: &Path) -> io::Result<()> {
     }
 }
 
-pub(crate) fn write_atomic(path: &Path, data: &[u8]) -> io::Result<()> {
+pub fn write_atomic(path: &Path, data: &[u8]) -> io::Result<()> {
     let mut name = path.as_os_str().to_owned();
     name.push(format!(".{}.tmp", std::process::id()));
     let tmp = PathBuf::from(name);

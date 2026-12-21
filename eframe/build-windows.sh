@@ -23,10 +23,10 @@ export CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER=x86_64-w64-mingw32-gcc
 # CRT estática: o .exe roda sem DLLs do mingw ao lado.
 export RUSTFLAGS="${RUSTFLAGS:-} -C target-feature=+crt-static"
 
-versao=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+versao=$(sed -n 's/^version = "\(.*\)"/\1/p' ../Cargo.toml | head -1 | tr -d '-')
 nome="capixaba-eframe-teste-v$versao-windows-x86_64"
 
-cargo build --release --bin capixaba-eframe-teste --target "$target"
+cargo build --locked --release --bin capixaba-eframe-teste --target "$target"
 
 rm -rf "target/$nome" "$nome.zip"
 mkdir -p "target/$nome/roms"

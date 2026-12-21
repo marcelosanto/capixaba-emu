@@ -1,5 +1,12 @@
 # Novidades do Capixaba Emu
 
+## 0.20.0d — 2026-12-21
+
+- Linux, Windows e Android usam a interface eframe nos pacotes de distribuição.
+- O diagnóstico do R36S registra a política e os limites de frequência da CPU.
+- A interface eframe protege a gravação local de saves, backups e estados e mantém a bateria atual ao voltar no tempo.
+- O banco de cheats acompanha o APK e pode ser encontrado no pacote portátil e no AppImage.
+
 ## 0.20.0c — 2026-12-21
 
 - Desempenho no R36S: busca de instruções ARM e leitura de dados mais rápidas nos jogos pesados

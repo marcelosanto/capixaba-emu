@@ -1,5 +1,5 @@
 #!/bin/sh
-# AppImage Linux x86_64 (task 91 parcial): binário + SDL2 embutida
+# AppImage Linux x86_64 (task 91 parcial): binário eframe
 # num arquivo único, sem instalar. Uso:
 #   sh scripts/build-appimage.sh <versao> <binario> [saida]
 # Gera <saida>/capixaba-emu-v<versao>-x86_64.AppImage.
@@ -39,31 +39,6 @@ if [ ! -s cheats/indice.txt ] && [ "${CAPIXABA_SEM_BANCO:-}" != "1" ]; then
 fi
 if [ -d cheats ]; then
     cp -r cheats "$appdir/usr/share/capixaba-emu/"
-fi
-
-# SDL2 embutida + dependências diretas dela que não são do núcleo
-# da glibc (o resto — X11/Wayland/ALSA/Pulse — é do sistema, como
-# em qualquer AppImage de jogo).
-sdl_lib=${SDL2_LIB:-}
-if [ -z "$sdl_lib" ]; then
-    for cand in /usr/lib/x86_64-linux-gnu/libSDL2-2.0.so.0 \
-                /usr/lib64/libSDL2-2.0.so.0 /usr/lib/libSDL2-2.0.so.0; do
-        [ -f "$cand" ] && sdl_lib=$cand && break
-    done
-fi
-[ -n "$sdl_lib" ] && [ -f "$sdl_lib" ] || {
-    echo "libSDL2-2.0.so.0 não achada (defina SDL2_LIB)." >&2; exit 1; }
-cp -L "$sdl_lib" "$appdir/usr/lib/libSDL2-2.0.so.0"
-if command -v ldd >/dev/null 2>&1; then
-    ldd "$sdl_lib" | awk '/=> \// {print $3}' | while read -r dep; do
-        case "$(basename "$dep")" in
-            libc.so*|libm.so*|libdl.so*|libpthread.so*|librt.so*|ld-linux*|libresolv.so*)
-                ;;
-            *)
-                [ -f "$dep" ] && cp -L "$dep" "$appdir/usr/lib/" || true
-                ;;
-        esac
-    done
 fi
 
 cat > "$appdir/AppRun" <<'EOF'

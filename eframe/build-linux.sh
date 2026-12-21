@@ -10,10 +10,10 @@ set -eu
 cd "$(dirname "$0")"
 export PATH="$HOME/.cargo/bin:$PATH"
 
-versao=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+versao=$(sed -n 's/^version = "\(.*\)"/\1/p' ../Cargo.toml | head -1 | tr -d '-')
 nome="capixaba-eframe-teste-v$versao-linux-x86_64"
 
-cargo build --release --bin capixaba-eframe-teste
+cargo build --locked --release --bin capixaba-eframe-teste
 
 rm -rf "target/$nome" "$nome.zip"
 mkdir -p "target/$nome/roms"

@@ -22,7 +22,7 @@ case "$alvo" in
     pc) target=$(rustc -vV | sed -n 's/^host: //p'); profile=release ;;
     *) echo "Uso: sh scripts/build-dev.sh r36s|pc [saida]" >&2; exit 2 ;;
 esac
-versao=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+versao=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1 | tr -d '-')
 saida=${2:-"target/dev/capixaba-emu-dev-$alvo-v$versao"}
 mkdir -p "$saida"
 

@@ -50,7 +50,17 @@ entry = f"## {display} — {date.today().isoformat()}\n\n" + "".join(
     f"- {n.strip()}\n" for n in args.notas
 )
 replacement = match[0].replace(current, version)
+eframe_lock = root / "eframe/Cargo.lock"
+eframe_text = eframe_lock.read_text(encoding="utf8")
+eframe_manifest = root / "eframe/Cargo.toml"
+eframe_source = eframe_manifest.read_text(encoding="utf8")
+frontend = match[0].replace("capixaba-emu", "capixaba-eframe-teste")
+new_frontend = frontend.replace(current, version)
+if match[0] not in eframe_text or frontend not in eframe_text or frontend not in eframe_source:
+    parser.error("confira a versão do core em eframe/Cargo.lock")
 for path, before, after in (
+    (eframe_manifest, eframe_source, eframe_source.replace(frontend, new_frontend, 1)),
+    (eframe_lock, eframe_text, eframe_text.replace(match[0], replacement, 1).replace(frontend, new_frontend, 1)),
     (gradle, android, updated),
     (manifest, source, source.replace(match[0], replacement, 1)),
     (lock, locked, locked.replace(match[0], replacement, 1)),

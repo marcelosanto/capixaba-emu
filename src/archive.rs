@@ -248,6 +248,7 @@ const DIST_EXTRA: [u32; 30] = [
 /// Inflate de um fluxo zlib (cabeçalho de 2 bytes + deflate +
 /// Adler-32), reusado pelo decodificador PNG das skins/capas
 /// (task 92). `expected` é o tamanho exato esperado.
+#[cfg(feature = "frontend")]
 pub(crate) fn inflate_zlib(data: &[u8], expected: usize) -> Option<Vec<u8>> {
     if data.len() < 6 {
         return None;

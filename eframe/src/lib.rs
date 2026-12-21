@@ -12,6 +12,9 @@
 //! MainActivity Java + JNI, ver src/saf.rs); pasta do app é
 //! fallback e o navegador caseiro ficou só como alternativa.
 
+mod persistencia;
+#[cfg(target_os = "android")]
+mod banco_android;
 use ajustes::{Ajustes, Escala, FiltroTextura, Frameskip, Moldura, SkinBotoes, Tema, TipoDirecional};
 use capixaba_emu::cheats::CheatEntry;
 use capixaba_emu::color::{apply_ghosting, filter_pixels, upscale2x, ColorLut};
@@ -1105,14 +1108,7 @@ impl App {
         if let Some(pai) = caminho.parent() {
             let _ = std::fs::create_dir_all(pai);
         }
-        let mut tmp_name = caminho.as_os_str().to_owned();
-        tmp_name.push(format!(".{}.tmp", std::process::id()));
-        let tmp = PathBuf::from(tmp_name);
-        let ok = std::fs::write(&tmp, &dados)
-            .and_then(|_| std::fs::rename(&tmp, &caminho))
-            .is_ok();
-        if !ok {
-            let _ = std::fs::remove_file(&tmp);
+        if capixaba_emu::write_atomic(&caminho, &dados).is_err() {
             self.avisar(format!("Não consegui salvar o estado no slot {slot}"));
             return;
         }
@@ -1152,15 +1148,11 @@ impl App {
         };
         let Some(s) = self.sessao.as_mut() else { return };
         gravar_save(s, true);
-        let bateria = (!s.sys.save_ram().is_empty()).then(|| s.sys.save_ram().to_vec());
-        if !s.sys.load_state(&dados) {
+        if !persistencia::restaurar(s.sys.as_mut(), &dados) {
             self.avisar(
                 "Estado inválido ou de outra ROM — nada foi carregado",
             );
             return;
-        }
-        if let Some(bytes) = bateria {
-            s.sys.load_save_ram(&bytes);
         }
         s.sys.set_input(Input::default());
         s.sys.run_frame();
@@ -1370,12 +1362,8 @@ impl App {
             return false;
         };
         s.rewind_bytes -= estado.len();
-        let bateria = (!s.sys.save_ram().is_empty()).then(|| s.sys.save_ram().to_vec());
-        if !s.sys.load_state(&estado) {
+        if !persistencia::restaurar(s.sys.as_mut(), &estado) {
             return false;
-        }
-        if let Some(bytes) = bateria {
-            s.sys.load_save_ram(&bytes);
         }
         s.sys.set_input(Input::default());
         s.sys.run_frame();
@@ -1709,11 +1697,7 @@ fn abrir_sessao(rom: &RomInfo, cache_dir: &Path, cfg: &Ajustes) -> Result<Sessao
         candidatos.sort();
         if let Some((_, slot, caminho)) = candidatos.last() {
             if let Ok(dados) = std::fs::read(caminho) {
-                let bateria = (!sys.save_ram().is_empty()).then(|| sys.save_ram().to_vec());
-                if sys.load_state(&dados) {
-                    if let Some(bytes) = bateria {
-                        sys.load_save_ram(&bytes);
-                    }
+                if persistencia::restaurar(sys.as_mut(), &dados) {
                     aviso = format!("Estado {slot} carregado ao iniciar");
                 } else if aviso.is_empty() {
                     aviso = "Estado guardado inválido — início normal".into();
@@ -1813,7 +1797,16 @@ fn carregar_cheats(
             dirs.push(pai.join("cheats"));
         }
     }
-    for entry in cheats::load_bank_from(&dirs, rom_bytes, kind, &rom.path) {
+    #[cfg(not(target_os = "android"))]
+    dirs.extend(cheats::bank_dirs(&rom.path));
+    let banco = cheats::load_bank_from(&dirs, rom_bytes, kind, &rom.path);
+    #[cfg(target_os = "android")]
+    let banco = if banco.is_empty() {
+        banco_android::buscar(rom_bytes, kind, &rom.path)
+    } else {
+        banco
+    };
+    for entry in banco {
         let codes: Vec<&str> = entry.codes.iter().map(String::as_str).collect();
         if sys.configure_cheats(&codes) {
             lista.push(entry);
@@ -1895,23 +1888,19 @@ fn gravar_save(s: &mut Sessao, forcado: bool) {
             return;
         }
         let bak = s.rom_path.with_extension("sav.bak");
-        if std::fs::copy(&sav, &bak).is_err() {
+        if std::fs::read(&sav)
+            .and_then(|bytes| capixaba_emu::write_atomic(&bak, &bytes))
+            .is_err()
+        {
             s.aviso = "não consegui fazer backup do save; gravação adiada".into();
             return;
         }
     }
-    let mut tmp_name = sav.as_os_str().to_owned();
-    tmp_name.push(format!(".{}.tmp", std::process::id()));
-    let tmp = PathBuf::from(tmp_name);
     let dados = atual.to_vec();
-    let ok = std::fs::write(&tmp, &dados)
-        .and_then(|_| std::fs::rename(&tmp, &sav))
-        .is_ok();
-    if ok {
+    if capixaba_emu::write_atomic(&sav, &dados).is_ok() {
         s.save_baseline = dados;
         s.ultimo_save = Instant::now();
     } else {
-        let _ = std::fs::remove_file(&tmp);
         s.aviso = "falha ao gravar o save".into();
     }
 }
@@ -3499,8 +3488,8 @@ impl App {
             linhas_controle }),
             ("⚙", "Sistema", {
                 let mut linhas = vec![
-                    Linha::Info { rotulo: "capixaba-emu  •  versão 0.9.0",
-                        desc: "GB/GBC/GBA, save com backup".into() },
+                    Linha::Info { rotulo: "Capixaba Emu",
+                        desc: format!("Versão {} • GB/GBC/GBA, save com backup", capixaba_emu::VERSION) },
                     Linha::Info { rotulo: "Onde ficam os ajustes",
                         desc: "No app: configuracoes.txt e config-por-jogo/".into() },
                     Linha::Acao { rotulo: "Restaurar configurações padrão",

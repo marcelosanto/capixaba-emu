@@ -6,6 +6,7 @@
 //! CPU/barramento/IRQ são separados por contadores de ciclos (51):
 //! o frontend reparte o resíduo do core proporcionalmente aos ciclos
 //! de barramento e de entrada de IRQ registrados aqui.
+#[cfg(any(feature = "frontend", test))]
 use std::path::Path;
 use std::time::Instant;
 
@@ -15,17 +16,36 @@ use std::time::Instant;
 /// quadro. Sem sysfs (PC sem bateria, Android, Windows) os campos
 /// ficam None e as colunas do CSV saem vazias.
 #[derive(Default, Clone, Copy, Debug, PartialEq)]
+#[cfg(any(feature = "frontend", test))]
 pub struct SysInfo {
     pub bateria_pct: Option<u8>,
     pub temperatura_c: Option<f32>,
     pub cpu_mhz: Option<u32>,
 }
 
+#[cfg(any(feature = "frontend", test))]
 fn read_trim(path: &Path) -> Option<String> {
     std::fs::read_to_string(path).ok().map(|s| s.trim().to_owned())
 }
 
+/// Política do cluster do R36S. Somente leitura, uma amostra por bloco de LOG.
+#[cfg(any(feature = "frontend", test))]
+pub fn cpu_policy_csv(root: &Path) -> String {
+    let cpu = root.join("sys/devices/system/cpu");
+    let field = |key: &str| {
+        read_trim(&cpu.join("cpu0/cpufreq").join(key))
+            .or_else(|| read_trim(&cpu.join("cpufreq/policy0").join(key)))
+    };
+    let mhz = |key| field(key).and_then(|s| s.parse::<u32>().ok())
+        .map(|khz| (khz / 1000).to_string()).unwrap_or_default();
+    let governor = field("scaling_governor")
+        .filter(|g| g.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-'))
+        .unwrap_or_default();
+    format!("{governor},{},{},{}", mhz("scaling_min_freq"), mhz("scaling_max_freq"), mhz("cpuinfo_max_freq"))
+}
+
 /// Lê de `root` ("/" no aparelho; diretório falso nos testes).
+#[cfg(any(feature = "frontend", test))]
 pub fn read_sysinfo(root: &Path) -> SysInfo {
     SysInfo {
         bateria_pct: read_battery(root),
@@ -34,6 +54,7 @@ pub fn read_sysinfo(root: &Path) -> SysInfo {
     }
 }
 
+#[cfg(any(feature = "frontend", test))]
 fn read_battery(root: &Path) -> Option<u8> {
     // /sys/class/power_supply/<nome>/{type,capacity}: prefere
     // type=Battery; aceita qualquer capacity válido como reserva
@@ -56,6 +77,7 @@ fn read_battery(root: &Path) -> Option<u8> {
     fallback
 }
 
+#[cfg(any(feature = "frontend", test))]
 fn read_temperature(root: &Path) -> Option<f32> {
     // /sys/class/thermal/thermal_zone*/temp em miligraus. Prefere
     // zona de CPU/SoC pelo type; senão a maior leitura plausível
@@ -83,6 +105,7 @@ fn read_temperature(root: &Path) -> Option<f32> {
     best
 }
 
+#[cfg(any(feature = "frontend", test))]
 fn read_cpu_mhz(root: &Path) -> Option<u32> {
     // scaling_cur_freq em kHz, por CPU; vale a maior (cluster
     // ativo). Sem cpufreq (VM, Android restrito) fica vazio.
@@ -222,6 +245,12 @@ mod tests {
         mk("sys/devices/system/cpu/cpu1/cpufreq/scaling_cur_freq", "600000\n");
         mk("sys/devices/system/cpu/cpufreq/policy0/scaling_cur_freq", "9999000\n");
 
+        assert_eq!(cpu_policy_csv(&root), ",,,");
+        mk("sys/devices/system/cpu/cpufreq/policy0/scaling_governor", "schedutil\n");
+        mk("sys/devices/system/cpu/cpu0/cpufreq/scaling_min_freq", "600000");
+        mk("sys/devices/system/cpu/cpu0/cpufreq/scaling_max_freq", "600000");
+        mk("sys/devices/system/cpu/cpu0/cpufreq/cpuinfo_max_freq", "1416000");
+        assert_eq!(cpu_policy_csv(&root), "schedutil,600,600,1416");
         let info = read_sysinfo(&root);
         assert_eq!(info.bateria_pct, Some(73));
         assert_eq!(info.temperatura_c, Some(58.181));

@@ -1,7 +1,7 @@
 #!/bin/sh
 # Empacota os zips da release (usado pelo GitHub Actions e localmente).
-# Uso: sh scripts/empacotar-release.sh <versao> <bin-r36s|-> <bin-pc|-> [saida] [bin-windows|-] [SDL2.dll]
-# Gera os zips R36S, PC Linux e/ou Windows (portátil, SDL2.dll junto)
+# Uso: sh scripts/empacotar-release.sh <versao> <bin-r36s|-> <bin-pc|-> [saida] [bin-windows|-]
+# Gera os zips R36S, PC Linux e/ou Windows
 # com SHA-256 impresso no fim.
 # Não exige cheats/ nem docs/ commitados: se o banco de cheats não
 # estiver gerado, tenta gerar (scripts/gerar-banco-cheats.sh; no
@@ -15,7 +15,6 @@ bin_r36s=${2:--}
 bin_pc=${3:--}
 out=${4:-dist}
 bin_windows=${5:--}
-sdl2_dll=${6:-}
 mkdir -p "$out"
 out=$(cd "$out" && pwd)
 tmp=$(mktemp -d)
@@ -29,6 +28,7 @@ fi
 
 zip_dir() {
     # zip_dir <pasta> <arquivo.zip> (a partir de $tmp)
+    rm -f "$2" # Evita manter entradas obsoletas ao recriar o ZIP.
     if command -v zip >/dev/null 2>&1; then
         (cd "$tmp" && zip -qr "$2" "$1")
     else
@@ -70,6 +70,7 @@ if [ "$bin_pc" != "-" ]; then
     dir="$tmp/capixaba-emu-pc"
     mkdir -p "$dir"
     cp "$bin_pc" "$dir/capixaba-emu"
+    mkdir -p "$dir/roms"
     cp README.md LICENSE novidades.md "$dir/"
     copiar_cheats "$dir"
     if [ -d docs ]; then
@@ -85,9 +86,7 @@ if [ "$bin_windows" != "-" ]; then
     dir="$tmp/capixaba-emu-windows"
     mkdir -p "$dir"
     cp "$bin_windows" "$dir/capixaba-emu.exe"
-    [ -n "$sdl2_dll" ] && [ -f "$sdl2_dll" ] || {
-        echo "SDL2.dll não informada/achada: $sdl2_dll" >&2; exit 1; }
-    cp "$sdl2_dll" "$dir/SDL2.dll"
+    mkdir -p "$dir/roms"
     cp README.md LICENSE novidades.md "$dir/"
     copiar_cheats "$dir"
     if [ -d docs ]; then

@@ -2,9 +2,9 @@ name: CI
 
 on:
     push:
-        branches: [main]
+        branches: [main, dev]
     pull_request:
-        branches: [main]
+        branches: [main, dev]
 
 jobs:
     test:
@@ -20,6 +20,19 @@ jobs:
               run: cargo test --release
             - name: Clippy
               run: cargo clippy --release --all-targets -- -D warnings
+
+    build-linux:
+        runs-on: ubuntu-latest
+        steps:
+            - uses: actions/checkout@v4
+            - uses: dtolnay/rust-toolchain@stable
+            - name: Dependências do desktop eframe
+              run: sudo apt-get update && sudo apt-get install -y libasound2-dev libudev-dev libx11-dev libxi-dev libxrandr-dev libxcursor-dev libxkbcommon-dev zip
+            - name: Testes do frontend eframe
+              run: cargo test --manifest-path eframe/Cargo.toml --locked --release --lib
+            - name: Compilar e validar executável eframe
+              shell: bash
+              run: sh scripts/build-desktop.sh
 
     build-aarch64:
         runs-on: ubuntu-24.04-arm
@@ -41,23 +54,15 @@ jobs:
         steps:
             - uses: actions/checkout@v4
             - uses: dtolnay/rust-toolchain@stable
-            - name: Baixar SDL2 (pacote devel VC)
-              shell: pwsh
-              run: |
-                  $version = "2.30.11"
-                  Invoke-WebRequest "https://github.com/libsdl-org/SDL/releases/download/release-$version/SDL2-devel-$version-VC.zip" -OutFile sdl2.zip
-                  Expand-Archive sdl2.zip -DestinationPath sdl2
-                  $lib = (Resolve-Path "sdl2/SDL2-$version/lib/x64").Path
-                  "SDL2_LIB_DIR=$lib" | Out-File -FilePath $env:GITHUB_ENV -Append
-                  $lib | Out-File -FilePath $env:GITHUB_PATH -Append
-            - name: Build e testes Windows
-              run: |
-                  cargo test --release
-                  cargo build --release
+            - name: Testes do frontend eframe
+              run: cargo test --manifest-path eframe/Cargo.toml --locked --release --lib
+            - name: Compilar e validar executável eframe
+              shell: bash
+              run: sh scripts/build-desktop.sh
             - uses: actions/upload-artifact@v4
               with:
                   name: capixaba-emu-windows
-                  path: target/release/capixaba-emu.exe
+                  path: eframe/target/release/capixaba-emu.exe
                   if-no-files-found: error
 
     build-android:
@@ -71,16 +76,16 @@ jobs:
             - uses: dtolnay/rust-toolchain@stable
               with:
                   targets: aarch64-linux-android
-            - name: Instalar NDK e CMake
+            - name: Instalar NDK e SDK
               run: |
                   yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
-                      "ndk;26.3.11579264" "cmake;3.22.1" "platforms;android-34" "build-tools;34.0.0"
-            - name: Gerar banco de cheats (libretro-database)
+                      "ndk;26.3.11579264" "platforms;android-34" "build-tools;34.0.0"
+            - name: Gerar banco de cheats (Android)
               run: sh scripts/gerar-banco-cheats.sh
             - name: Build APK debug (Android, task 89)
               run: sh scripts/build-android.sh
             - uses: actions/upload-artifact@v4
               with:
                   name: capixaba-emu-android-debug
-                  path: android/app/build/outputs/apk/debug/app-debug.apk
+                  path: eframe/target/capixaba-emu-debug.apk
                   if-no-files-found: error
