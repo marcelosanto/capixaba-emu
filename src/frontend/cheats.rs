@@ -278,5 +278,5 @@ pub fn save_enabled(rom_path: &Path, cheats: &[CheatEntry]) -> std::io::Result<(
             Err(e) => Err(e),
         };
     }
-    super::storage::write_atomic(&path, names.join("\n").as_bytes())
+    crate::write_atomic(&path, names.join("\n").as_bytes())
 }

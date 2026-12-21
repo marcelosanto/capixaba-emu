@@ -427,13 +427,9 @@ pub struct Bus {
     /// Cache de paleta já convertida pra RGB888 (task 09).
     pub(super) palette_cache: Box<[u32; 512]>,
     pub(super) rtc: Rtc,
-    /// Cache de instruções pré-decodificadas + blocos (tasks 44/48):
-    /// direct-mapped por PC+estado, guarda opcode e classe decodificada.
-    /// ROM é imutável; EWRAM/IWRAM invalidam por geração de sub-região
-    /// (16 fatias cada), então escrita na pilha não derruba código em
-    /// outra fatia nem o cache da ROM. O custo de fetch (WAITCNT/
-    /// prefetch) continua cobrado exatamente como antes em cada busca.
-    pub(super) icache: Box<[ICacheEntry; ICACHE_SIZE]>,
+    /// Gerações por sub-região de RAM (tasks 44/48): mantidas como
+    /// registro de escrita; o fetch ARM/Thumb lê direto desde
+    /// 21/12, sem icache pra invalidar.
     pub(super) ewram_gen: [u32; 16],
     pub(super) iwram_gen: [u32; 16],
     /// Lista de OBJ ativos parseada uma vez por mudança de OAM (task 50).
@@ -481,18 +477,6 @@ pub(super) struct ReadPage {
 pub(super) const READ_PAGE_SLOW: ReadPage =
     ReadPage { ptr: 0, mask: 0, cost: 1, cost32: 1, kind: 0 };
 
-/// Entrada do cache de instruções: tag = PC com bit0 = Thumb.
-#[derive(Clone, Copy)]
-pub(super) struct ICacheEntry {
-    pub(super) tag: u32,
-    pub(super) op: u32,
-    pub(super) gen: u32,
-    // 0.19.5 (item 2): sem campo kind — a classe (ARM cond<<3|grupo,
-    // Thumb hi nibble) deriva do opcode em 2 shifts, e a entrada cai
-    // de 16 pra 12 bytes (cache inteiro 64 -> 48 KiB, cabe melhor no
-    // L1/L2 do Cortex-A35 com 64-78 mil buscas Thumb/quadro).
-}
-
 /// Classes Thumb por bits 15-8: 0 shift/add-sub, 1 imediato8,
 /// 2 ALU reg, 3 hi-reg/BX, 4 LDR literal, 5 load/store reg,
 /// 6 load/store imediato, 7 halfword imediato, 8 SP relativo,
@@ -516,9 +500,6 @@ pub(super) const THUMB_LUT: [u8; 256] = [
     13, 13, 13, 13, 13, 13, 13, 13, 14, 14, 14, 14, 14, 14, 14, 14,
     15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15,
 ];
-
-pub(super) const ICACHE_SIZE: usize = 4096;
-pub(super) const ICACHE_EMPTY: ICacheEntry = ICacheEntry { tag: u32::MAX, op: 0, gen: 0 };
 
 /// OBJ já parseado pra scanline (task 50): evita reler/redecodificar os
 /// 128 atributos a cada uma das 160 linhas quando a OAM não mudou.
@@ -603,7 +584,6 @@ impl Bus {
             sram_cost: 4,
             prefetch_on: false,
             irq_pending_cached: false,
-            icache: Box::new([ICACHE_EMPTY; ICACHE_SIZE]),
             ewram_gen: [0; 16],
             iwram_gen: [0; 16],
             obj_list: Vec::new(),
@@ -813,6 +793,7 @@ impl Bus {
         self.access_cycles += cost;
         self.last_access = addr;
         if self.profile.enabled {
+            std::hint::cold_path();
             if width == 2 { self.profile.fetch_thumb += 1; } else { self.profile.fetch_arm += 1; }
             self.profile.count_region(addr, 1);
             self.profile.bus_accesses += 1;
@@ -915,69 +896,6 @@ impl Bus {
         }
     }
 
-    #[inline]
-    pub(super) fn icache_index(tag: u32) -> usize {
-        ((tag >> 1) ^ (tag >> 13)) as usize & (ICACHE_SIZE - 1)
-    }
-
-    /// Busca com cache pré-decodificado (tasks 44/48). O custo de
-    /// barramento já foi cobrado por charge_fetch antes da consulta;
-    /// o cache só evita reler e redecodificar o opcode. Em miss em
-    /// região cacheável, pré-busca o bloco sequencial seguinte
-    /// (4 instruções) sem cobrar nada — a cobrança acontece na busca
-    /// de cada uma, exatamente como sem cache.
-    #[inline(always)]
-    pub(super) fn fetch_cached(&mut self, addr: u32, thumb: bool) -> Option<(u32, u8)> {
-        // 0.18.4: geração direto por região, sem Option/match geral.
-        let gen = match addr >> 24 {
-            0x02 => self.ewram_gen[((addr >> 14) & 0xF) as usize],
-            0x03 => self.iwram_gen[((addr >> 11) & 0xF) as usize],
-            0x08..=0x0C if !(0x0800_00C4..=0x0800_00C9).contains(&addr) => 0,
-            0x00 if addr < 0x4000 => 0,
-            _ => return None,
-        };
-        let tag = addr | thumb as u32;
-        let entry = self.icache[Self::icache_index(tag)];
-        if entry.tag == tag && entry.gen == gen {
-            if self.profile.enabled { self.profile.cache_hits += 1; }
-            return Some((entry.op, Self::decode_kind(entry.op, thumb)));
-        }
-        if self.profile.enabled { self.profile.cache_misses += 1; }
-        Some(self.fill_code(addr, thumb, gen))
-    }
-
-    // Uma única validação para até quatro instruções. A fatia termina
-    // antes da próxima geração de RAM, do GPIO ou do fim físico da ROM.
-    fn fill_code(&mut self, addr: u32, thumb: bool, gen: u32) -> (u32, u8) {
-        let width = if thumb { 2 } else { 4 };
-        let a = addr as usize;
-        let bytes = match addr >> 24 {
-            2 => &self.ewram[a & 0x3ffff..((a & 0x3c000) + 0x4000)],
-            3 => &self.iwram[a & 0x7fff..((a & 0x7800) + 0x800)],
-            8..=12 => {
-                let off = a & 0x1ff_ffff;
-                let end = if addr < 0x0800_00c4 { 0xc4 } else { 0x200_0000 };
-                self.rom.get(off..end.min(self.rom.len())).unwrap_or_default()
-            }
-            _ => &[][..],
-        };
-        let tag = addr | thumb as u32;
-        if bytes.len() < width {
-            // BIOS ou leitura parcial fora da ROM: preservar o caminho geral.
-            let op = if thumb { self.read16_inner(addr) as u32 } else { self.read32_inner(addr) };
-            return self.store_code(tag, op, gen);
-        }
-        let mut first = (0, 0);
-        for (i, chunk) in bytes.chunks_exact(width).take(4).enumerate() {
-            let op = if thumb { read_u16_at(chunk, 0) as u32 } else { read_u32_at(chunk, 0) };
-            let t = tag + (i * width) as u32;
-            let kind = Self::decode_kind(op, thumb);
-            self.icache[Self::icache_index(t)] = ICacheEntry { tag: t, op, gen };
-            if i == 0 { first = (op, kind); }
-        }
-        first
-    }
-
     pub(super) fn refresh_read_pages(&mut self) {
         let direct = |ptr: *const u8, mask: u32, cost: u8, cost32: u8| ReadPage {
             ptr: ptr as usize, mask, cost, cost32, kind: 1,
@@ -998,24 +916,6 @@ impl Bus {
             };
         }
         self.read_pages = pages;
-    }
-
-    #[inline]
-    fn decode_kind(op: u32, thumb: bool) -> u8 {
-        if thumb {
-            // LUT de 256 classes (0.19.6): bits 15-8 decidem a
-            // classe fina (ALU/hi-reg/LDR literal/push-pop/BL...)
-            // sem os guards aninhados do match por nibble.
-            THUMB_LUT[(op >> 8) as usize & 0xFF]
-        } else {
-            (((op >> 28) << 3) | ((op >> 25) & 7)) as u8
-        }
-    }
-
-    fn store_code(&mut self, tag: u32, op: u32, gen: u32) -> (u32, u8) {
-        let kind = Self::decode_kind(op, tag & 1 != 0);
-        self.icache[Self::icache_index(tag)] = ICacheEntry { tag, op, gen };
-        (op, kind)
     }
 
     /// Busca Thumb direta: o índice da LUT já é o byte alto da instrução.
@@ -1046,10 +946,24 @@ impl Bus {
     pub fn fetch32_decoded(&mut self, addr: u32) -> (u32, u8) {
         let addr = addr & !3;
         self.charge_fetch(addr, 4);
-        if let Some(hit) = self.fetch_cached(addr, false) {
-            return hit;
-        }
-        let op = self.read32_inner(addr);
+        // Direto nas regiões quentes (logs 21/12: FF6 executa ARM em
+        // IWRAM, HP/Lodis em gamepak): sem hash/consulta ao icache de
+        // 48 KiB por instrução, igual ao fetch Thumb. A cobrança de
+        // WAITCNT/prefetch continua em charge_fetch, e código
+        // reescrito em RAM vale na hora (sem invalidação).
+        let op = match addr >> 24 {
+            0x03 => read_u32_at(&*self.iwram, addr as usize & 0x7ffc),
+            0x02 => read_u32_at(&*self.ewram, addr as usize & 0x3_fffc),
+            0x08..=0x0C if addr != 0x0800_00C4 => {
+                let off = addr as usize & 0x01ff_fffc;
+                if off + 4 <= self.rom.len() {
+                    read_u32_at(&self.rom, off)
+                } else {
+                    0xffff_ffff
+                }
+            }
+            _ => self.read32_inner(addr),
+        };
         (op, (((op >> 28) << 3) | ((op >> 25) & 7)) as u8)
     }
 
@@ -1132,6 +1046,27 @@ impl Bus {
     #[inline(always)]
     pub fn read16(&mut self, addr: u32) -> u16 {
         let addr = addr & !1;
+        // Regiões quentes diretas (21/12): IWRAM/EWRAM/gamepak sem
+        // carregar a página nem desviar por kind. Custo idêntico.
+        match addr >> 24 {
+            0x03 => {
+                self.account(addr, 1, false);
+                return read_u16_at(&*self.iwram, addr as usize & 0x7ffe);
+            }
+            0x02 => {
+                self.account(addr, 3, false);
+                return read_u16_at(&*self.ewram, addr as usize & 0x3_fffe);
+            }
+            0x08..=0x0C if !(0x0800_00C4..=0x0800_00C8).contains(&addr) => {
+                let cost = self.rom_cost(addr, 2);
+                self.account(addr, cost, true);
+                let off = addr as usize & 0x01ff_fffe;
+                return if off + 2 <= self.rom.len() {
+                    read_u16_at(&self.rom, off)
+                } else { 0xFFFF };
+            }
+            _ => {}
+        }
         if addr >> 24 < 16 {
             let page = self.read_pages[(addr >> 24) as usize];
             if page.kind == 1 {
@@ -1198,6 +1133,25 @@ impl Bus {
     #[inline(always)]
     pub fn read32(&mut self, addr: u32) -> u32 {
         let addr = addr & !3;
+        match addr >> 24 {
+            0x03 => {
+                self.account(addr, 1, false);
+                return read_u32_at(&*self.iwram, addr as usize & 0x7ffc);
+            }
+            0x02 => {
+                self.account(addr, 6, false);
+                return read_u32_at(&*self.ewram, addr as usize & 0x3_fffc);
+            }
+            0x08..=0x0C if addr != 0x0800_00C4 => {
+                let cost = self.rom_cost(addr, 4);
+                self.account(addr, cost, true);
+                let off = addr as usize & 0x01ff_fffc;
+                return if off + 4 <= self.rom.len() {
+                    read_u32_at(&self.rom, off)
+                } else { 0xFFFF_FFFF };
+            }
+            _ => {}
+        }
         if addr >> 24 < 16 {
             let page = self.read_pages[(addr >> 24) as usize];
             if page.kind == 1 {

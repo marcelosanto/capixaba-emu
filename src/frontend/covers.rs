@@ -341,9 +341,16 @@ fn ranked(
 }
 
 pub fn https_fetch(url: &str) -> Option<Vec<u8>> {
-    #[cfg(target_os = "android")]
+    #[cfg(all(target_os = "android", feature = "frontend"))]
     {
         android_https::fetch(url)
+    }
+    #[cfg(all(target_os = "android", not(feature = "frontend")))]
+    {
+        // Sem SDL/Java (ex.: eframe): quem chama injeta o
+        // próprio fetcher via CoverManager::with_fetcher.
+        let _ = url;
+        None
     }
     #[cfg(not(target_os = "android"))]
     {
@@ -405,7 +412,7 @@ fn https_fetch_external(url: &str) -> Option<Vec<u8>> {
 /// na mão: o SDL guarda o JNIEnv em TLS e a próxima chamada
 /// na mesma thread reusaria env de thread desanexada,
 /// abortando o app (crash da 0.19.7 ao baixar capas).
-#[cfg(target_os = "android")]
+#[cfg(all(target_os = "android", feature = "frontend"))]
 mod android_https {
     use std::ffi::CString;
     use std::os::raw::{c_char, c_int, c_void};
@@ -642,21 +649,63 @@ mod android_https {
 
 /// Prepara o HTTPS das capas no Android (chamado do SDL_main,
 /// onde o classloader é o do app).
-#[cfg(target_os = "android")]
+#[cfg(all(target_os = "android", feature = "frontend"))]
 pub fn android_init() {
     android_https::init();
 }
 
 /// Estado do caminho HTTPS pra diagnóstico (capas.log).
 pub fn https_status() -> &'static str {
-    #[cfg(target_os = "android")]
+    #[cfg(all(target_os = "android", feature = "frontend"))]
     {
         android_https::status()
+    }
+    #[cfg(all(target_os = "android", not(feature = "frontend")))]
+    {
+        "fetcher externo"
     }
     #[cfg(not(target_os = "android"))]
     {
         "https via curl/wget"
     }
+}
+
+
+/// Validação mínima da capa baixada (PNG/JPEG/BMP/PPM) sem
+/// depender do decodificador do frontend SDL.
+fn parece_imagem(b: &[u8]) -> bool {
+    b.len() <= 16 * 1024 * 1024
+        && (b.starts_with(&[0x89, b'P', b'N', b'G'])
+            || b.starts_with(&[0xFF, 0xD8])
+            || b.starts_with(b"BM")
+            || b.starts_with(b"P6"))
+}
+
+/// Grava a capa via temporário + rename, sem nunca apagar uma
+/// capa já existente no destino.
+fn write_cover_atomic(dest: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    use std::io::Write as _;
+    if dest.exists() {
+        return Ok(());
+    }
+    let mut name = dest.as_os_str().to_owned();
+    name.push(format!(".{}.tmp", std::process::id()));
+    let tmp = PathBuf::from(name);
+    let result = (|| {
+        let mut f = std::fs::File::create(&tmp)?;
+        f.write_all(bytes)?;
+        f.sync_all()?;
+        drop(f);
+        if dest.exists() {
+            let _ = std::fs::remove_file(&tmp);
+            return Ok(());
+        }
+        std::fs::rename(&tmp, dest)
+    })();
+    if result.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    result
 }
 
 fn download_with(cache_dir: &Path, rom: &Path, fetch: &Fetcher, catalogs: &Catalogs) -> bool {
@@ -726,7 +775,7 @@ fn download_with(cache_dir: &Path, rom: &Path, fetch: &Fetcher, catalogs: &Catal
             let bytes = [github_cover_url(repo, &name), cover_url(system_dir, &name)]
                 .iter()
                 .find_map(|base| {
-                    fetch(base).filter(|b| super::browser::decode_cover_bytes(b).is_some())
+                    fetch(base).filter(|b| parece_imagem(b))
                 });
             let Some(bytes) = bytes else {
                 continue;
@@ -736,7 +785,7 @@ fn download_with(cache_dir: &Path, rom: &Path, fetch: &Fetcher, catalogs: &Catal
                 return false;
             }
             let dest = dir.join(format!("{}.png", cache_key(&title)));
-            if super::storage::write_atomic(&dest, &bytes).is_ok() {
+            if write_cover_atomic(&dest, &bytes).is_ok() {
                 log(&format!("OK {name} -> {}", dest.display()));
                 return true;
             }
@@ -825,6 +874,118 @@ impl CoverManager {
     pub fn downloading(&self, rom: &Path) -> bool {
         self.in_flight.contains(rom)
     }
+
+    /// Buscador manual por nome compartilhando fetcher,
+    /// catálogos e cache deste gerenciador.
+    pub fn searcher(&self) -> CoverSearcher {
+        CoverSearcher {
+            cache_dir: self.cache_dir.clone(),
+            fetch: self.fetch.clone(),
+            catalogs: self.catalogs.clone(),
+        }
+    }
+}
+
+/// Candidato de capa pra busca manual por nome (fluxo GBA
+/// Forge: automático não achou, a pessoa digita e escolhe).
+#[derive(Clone, Debug)]
+pub struct CoverCandidate {
+    pub name: String,
+    pub system_dir: String,
+    pub sub: String,
+    pub repo: String,
+}
+
+/// Buscador clonável (thread própria na UI): compartilha
+/// fetcher, catálogos e cache com o CoverManager.
+#[derive(Clone)]
+pub struct CoverSearcher {
+    cache_dir: PathBuf,
+    fetch: Fetcher,
+    catalogs: Arc<Catalogs>,
+}
+
+impl CoverSearcher {
+    /// Busca no catálogo No-Intro do sistema da ROM nomes que
+    /// contêm todas as palavras da consulta (sem acento/caixa).
+    /// Bloqueante (baixa o índice na primeira vez): chamar fora
+    /// da thread de desenho.
+    pub fn search(&self, rom: &Path, query: &str) -> Vec<CoverCandidate> {
+        let palavras: Vec<String> = query
+            .split_whitespace()
+            .map(normalized)
+            .filter(|w| !w.is_empty())
+            .collect();
+        if palavras.is_empty() {
+            return Vec::new();
+        }
+        let consulta = normalized(query);
+        let mut achados: Vec<(u8, usize, CoverCandidate)> = Vec::new();
+        for &(system_dir, sub, repo) in systems_for(rom) {
+            let entries = self.catalogs.get(system_dir, sub, &self.fetch);
+            let mut vistos: HashSet<String> = HashSet::new();
+            for (_, name) in entries.iter() {
+                let base = name.split(" (").next().unwrap_or(name);
+                let chave = normalized(base);
+                if !palavras.iter().all(|w| chave.contains(w.as_str())) {
+                    continue;
+                }
+                let safe: String = name
+                    .chars()
+                    .map(|c| if "&*/:`<>?\\|".contains(c) { '_' } else { c })
+                    .collect();
+                if !vistos.insert(safe.clone()) {
+                    continue;
+                }
+                let prioridade = if chave == consulta {
+                    0
+                } else if chave.starts_with(&consulta) {
+                    1
+                } else {
+                    2
+                };
+                achados.push((prioridade, name.len(), CoverCandidate {
+                    name: safe,
+                    system_dir: system_dir.to_string(),
+                    sub: sub.to_string(),
+                    repo: repo.to_string(),
+                }));
+            }
+        }
+        achados.sort_by_key(|a| (a.0, a.1));
+        achados.truncate(24);
+        achados.into_iter().map(|a| a.2).collect()
+    }
+
+    /// Baixa a imagem do candidato (espelho GitHub, depois
+    /// libretro). Bloqueante: fora da thread de desenho.
+    pub fn fetch_candidate(&self, cand: &CoverCandidate) -> Option<Vec<u8>> {
+        [github_cover_url(&cand.repo, &cand.name), cover_url(&cand.system_dir, &cand.name)]
+            .iter()
+            .find_map(|url| (self.fetch)(url).filter(|b| parece_imagem(b)))
+    }
+
+    /// Salva a capa escolhida no cache associada à ROM.
+    /// Nunca apaga nem sobrescreve capa já existente no
+    /// destino: se já houver uma, ela fica.
+    pub fn save_chosen(&self, rom: &Path, cand: &CoverCandidate, bytes: &[u8]) -> bool {
+        if !parece_imagem(bytes) {
+            return false;
+        }
+        let Some(file_name) = rom.file_name().map(|n| n.to_string_lossy().into_owned()) else {
+            return false;
+        };
+        let title = clean_title(&file_name);
+        if title.is_empty() {
+            return false;
+        }
+        let dir = self.cache_dir.join(&cand.sub);
+        if std::fs::create_dir_all(&dir).is_err() {
+            return false;
+        }
+        let dest = dir.join(format!("{}.png", cache_key(&title)));
+        write_cover_atomic(&dest, bytes).is_ok() && dest.is_file()
+    }
 }
 
 #[cfg(test)]
@@ -895,7 +1056,7 @@ mod tests {
         let dir = temp_dir("mock");
         let rom = dir.join("The Hobbit (BR).gba");
         let png = png_1x1();
-        assert!(crate::frontend::browser::decode_cover_bytes(&png).is_some());
+        assert!(parece_imagem(&png));
         let fetch: Fetcher = std::sync::Arc::new(move |url: &str| {
             url.contains("Hobbit%2C%20The%20%28USA%29")
                 .then(|| png.clone())
@@ -1011,6 +1172,37 @@ mod tests {
         }
         assert_eq!(done, vec![(rom.clone(), true)]);
         assert!(cached_path(&dir, &rom).is_some());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn busca_manual_por_nome_e_escolha() {
+        let dir = temp_dir("busca-manual");
+        let rom = dir.join("jogo-desconhecido.gba");
+        let dat = concat!(
+            "rom ( name \"Legend of Zelda, The - The Minish Cap (USA).gba\" crc 12345678 )\n",
+            "rom ( name \"Legend of Zelda, The - A Link to the Past (USA).gba\" crc 23456789 )\n",
+            "rom ( name \"Metroid Fusion (USA).gba\" crc 3456789A )\n",
+        );
+        let png = png_1x1();
+        let fetch: Fetcher = std::sync::Arc::new(move |url: &str| {
+            if url.ends_with(".dat") {
+                Some(dat.as_bytes().to_vec())
+            } else {
+                Some(png.clone())
+            }
+        });
+        let manager = CoverManager::with_fetcher(dir.clone(), fetch);
+        let searcher = manager.searcher();
+        let achados = searcher.search(&rom, "zelda minish");
+        assert_eq!(achados.len(), 1);
+        assert!(achados[0].name.contains("Minish Cap"));
+        let bytes = searcher.fetch_candidate(&achados[0]).unwrap();
+        assert!(searcher.save_chosen(&rom, &achados[0], &bytes));
+        let dest = cached_path(&dir, &rom).expect("capa escolhida no cache");
+        // Escolher de novo nunca sobrescreve a existente.
+        assert!(searcher.save_chosen(&rom, &achados[0], &bytes));
+        assert_eq!(std::fs::read(&dest).unwrap(), bytes);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

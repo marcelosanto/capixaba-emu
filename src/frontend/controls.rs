@@ -258,7 +258,7 @@ impl App {
             self.touch_layout_key = key;
             let dst = self.dst_rect_in(logical_w, logical_h);
             self.touch_zones = touch::layout_profile_game_bottom(
-                logical_w, logical_h, &profile, dst.y + dst.h,
+                logical_w, logical_h, &profile, dst.y + dst.h + 54,
             );
             if rotated && !self.touch_fingers.is_empty() {
                 self.touch_fingers.clear();
@@ -283,6 +283,7 @@ impl App {
             skin_generation: self.skin_generation,
             editing: self.touch_edit,
             edit_selected: self.touch_edit_selected.index(),
+            menu_open: self.menu_open,
         };
         let prev = self.touch_drawn_key;
         if prev == Some(key) {
@@ -298,7 +299,8 @@ impl App {
                 && prev.visible == key.visible
                 && prev.skin_generation == key.skin_generation
                 && prev.editing == key.editing
-                && prev.edit_selected == key.edit_selected;
+                && prev.edit_selected == key.edit_selected
+                && prev.menu_open == key.menu_open;
             if only_pressed && self.touch_visible {
                 let changed = prev.pressed_mask ^ key.pressed_mask;
                 let mut dirty: Option<touch::Rect> = None;

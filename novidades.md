@@ -1,5 +1,20 @@
 # Novidades do Capixaba Emu
 
+## 0.20.0c — 2026-12-21
+
+- Desempenho no R36S: busca de instruções ARM e leitura de dados mais rápidas nos jogos pesados
+- Frameskip automático ligado por padrão para jogos pesados
+- Novo visual desktop e Android em eframe integrado à fonte (SDL só no R36S)
+
+## 0.20.0b — 2026-12-21
+
+- Corrige tela e menu no retrato e moderniza o visual mobile
+
+## 0.20.0a — 2026-12-21
+
+- Biblioteca mobile em grade com capas, continuar último jogo, favoritos e busca
+- Botões touch maiores no Android, retrato estilo console com tela embutida perto dos controles
+
 ## 0.20.0 — 2026-12-20
 
 - Versão 0.20 com suporte a Android: modo retrato e paisagem, controles touch com temas, capas automáticas e controles físicos.

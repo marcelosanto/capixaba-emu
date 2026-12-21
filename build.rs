@@ -3,6 +3,11 @@
 use std::path::Path;
 
 fn main() {
+    // Só o frontend SDL precisa linkar SDL2; quem consome só o
+    // core (ex.: frontend eframe) compila sem a lib.
+    if std::env::var_os("CARGO_FEATURE_FRONTEND").is_none() {
+        return;
+    }
     // Cross-compile (ex.: x86_64 -> aarch64 R36S): não usar SDL2 do host.
     // Aponte SDL2_STUB_DIR para um stub aarch64 libSDL2-2.0.so.0 (só para
     // linkar); em runtime vale a SDL2 do aparelho.

@@ -34,17 +34,24 @@ fn archive_ext(path: &Path) -> Option<String> {
 
 /// Carrega a ROM de um caminho comum ou compactado.
 pub fn load(path: &Path) -> Result<LoadedRom, String> {
-    let Some(ext) = archive_ext(path) else {
-        let bytes = std::fs::read(path)
-            .map_err(|e| format!("não consegui ler {}: {e}", path.display()))?;
-        return Ok(LoadedRom { bytes: bytes.into() });
-    };
     let data = std::fs::read(path)
         .map_err(|e| format!("não consegui ler {}: {e}", path.display()))?;
+    load_bytes(&data, path)
+}
+
+/// Carrega a ROM de bytes já lidos (ex.: SAF/ContentResolver no
+/// Android, onde não existe caminho de arquivo). `path` só serve
+/// pra extensão (.zip/.7z) e mensagens; nada é lido do disco,
+/// exceto o fallback externo de 7z no desktop, que exige arquivo
+/// real — sem ele, 7z com coder não suportado falha com erro.
+pub fn load_bytes(data: &[u8], path: &Path) -> Result<LoadedRom, String> {
+    let Some(ext) = archive_ext(path) else {
+        return Ok(LoadedRom { bytes: data.to_vec().into() });
+    };
     let (_name, bytes) = if ext == "zip" {
-        extract_zip(&data)?
+        extract_zip(data)?
     } else {
-        extract_7z(&data, path)?
+        extract_7z(data, path)?
     };
     if bytes.len() > MAX_ROM_BYTES {
         return Err(format!("ROM dentro do arquivo é grande demais ({} bytes)", bytes.len()));

@@ -11,7 +11,103 @@
 //! vez por (tamanho de destino, intensidades) e composta pela GPU
 //! sobre o jogo: custo de CPU ~0 por quadro.
 
-use super::config::{ColorProfile, Settings};
+/// Perfil de cor do LCD original (antes vivia em
+/// frontend/config.rs; mudou pra cá pra o módulo ser
+/// compartilhado com o frontend eframe sem arrastar o SDL —
+/// config.rs re-exporta, comportamento igual).
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum ColorProfile {
+    #[default]
+    Desligada,
+    Gba,
+    Gbc,
+}
+
+impl ColorProfile {
+    pub fn cycle(self, dir: i32) -> Self {
+        let all = [Self::Desligada, Self::Gba, Self::Gbc];
+        let i = all.iter().position(|&s| s == self).unwrap_or(0) as i32;
+        all[(i + dir).rem_euclid(3) as usize]
+    }
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Desligada => "Desligada",
+            Self::Gba => "GBA",
+            Self::Gbc => "GBC",
+        }
+    }
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Desligada => "desligada",
+            Self::Gba => "gba",
+            Self::Gbc => "gbc",
+        }
+    }
+    pub fn parse(s: &str) -> Option<Self> {
+        match s {
+            "desligada" => Some(Self::Desligada),
+            "gba" => Some(Self::Gba),
+            "gbc" => Some(Self::Gbc),
+            _ => None,
+        }
+    }
+}
+
+/// Filtro de escala 2x por software (task 78): roda no
+/// framebuffer nativo com saída reutilizada; desligado = GPU
+/// escala a textura nativa (custo zero de CPU).
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum UpscaleMode {
+    #[default]
+    Desligado,
+    Xbr2,
+    Hqx2,
+}
+impl UpscaleMode {
+    pub fn cycle(self, dir: i32) -> Self {
+        let all = [Self::Desligado, Self::Xbr2, Self::Hqx2];
+        let i = all.iter().position(|&m| m == self).unwrap_or(0) as i32;
+        all[(i + dir).rem_euclid(3) as usize]
+    }
+    pub fn label(self) -> &'static str {
+        match self { Self::Desligado => "Desligado", Self::Xbr2 => "xBR 2x", Self::Hqx2 => "hq2x" }
+    }
+    pub fn key(self) -> &'static str {
+        match self { Self::Desligado => "desligado", Self::Xbr2 => "xbr", Self::Hqx2 => "hqx" }
+    }
+    pub fn parse(s: &str) -> Option<Self> {
+        match s { "desligado" => Some(Self::Desligado), "xbr" => Some(Self::Xbr2), "hqx" => Some(Self::Hqx2), _ => None }
+    }
+}
+
+/// Parâmetros da LUT de cor (o que o frontend SDL guarda no
+/// Settings e o eframe guarda nas configurações dele).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct ColorParams {
+    pub profile: ColorProfile,
+    /// Saturação em % (50..=150).
+    pub saturation: u8,
+    /// Brilho em % (50..=150).
+    pub brightness: u8,
+    /// Contraste em % (50..=150).
+    pub contrast: u8,
+    /// Gamma x10 (6..=16, 10 = 1.0).
+    pub gamma_x10: u8,
+}
+
+impl Default for ColorParams {
+    fn default() -> Self {
+        Self { profile: ColorProfile::Desligada, saturation: 100,
+               brightness: 100, contrast: 100, gamma_x10: 10 }
+    }
+}
+
+impl ColorParams {
+    /// Algum ajuste fora do neutro (vale montar a LUT)?
+    pub fn active(&self) -> bool {
+        *self != Self::default()
+    }
+}
 
 pub struct ColorLut {
     table: Box<[u32; 32768]>,
@@ -22,11 +118,11 @@ fn clamp255(v: f32) -> u32 {
 }
 
 impl ColorLut {
-    pub fn build(s: &Settings) -> Self {
+    pub fn build(s: &ColorParams) -> Self {
         // Matrizes aproximadas do LCD original: o painel do GBA/GBC
         // escurece e mistura os canais; o perfil compensa a imagem
         // crua (que em monitor parece lavada) na direção do painel.
-        let (matrix, profile_gamma): ([[f32; 3]; 3], f32) = match s.color_profile {
+        let (matrix, profile_gamma): ([[f32; 3]; 3], f32) = match s.profile {
             ColorProfile::Desligada => ([[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], 1.0),
             ColorProfile::Gba => (
                 [[0.86, 0.10, 0.04], [0.08, 0.84, 0.08], [0.02, 0.10, 0.88]],
@@ -121,8 +217,6 @@ pub fn filter_pixels(
     }
     px
 }
-
-use super::config::UpscaleMode;
 
 fn blend_px(a: u32, b: u32, b_pct: u32) -> u32 {
     let a_pct = 100 - b_pct;

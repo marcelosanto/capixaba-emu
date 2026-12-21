@@ -373,6 +373,9 @@ pub(super) struct Sdl {
     /// Camada dos botões touch no canvas lógico dinâmico
     /// (painéis laterais/inferior fora do jogo, task 89).
     pub(super) touch_texture: *mut c_void,
+    /// Textura da biblioteca (640xH; retrato usa altura cheia).
+    pub(super) browser_texture: *mut c_void,
+    pub(super) browser_size: (usize, usize),
     pub(super) logical: (i32, i32),
     /// Último tamanho da janela visto: rotação/resize reaplica
     /// o logical size (viewport do SDL recalcula) mesmo quando
@@ -487,6 +490,7 @@ impl Sdl {
             );
             let mut sdl = Self {
                 window, renderer, game_texture, overlay_texture, touch_texture,
+                browser_texture: std::ptr::null_mut(), browser_size: (0, 0),
                 logical: (SCREEN_W as i32, SCREEN_H as i32),
                 last_window: (0, 0),
                 filter_texture: std::ptr::null_mut(),
@@ -807,24 +811,41 @@ impl Sdl {
         touch::origin(self.logical.0, self.logical.1)
     }
 
-    /// Apresenta só o canvas 640x480 (navegador de ROMs, task 68).
-    pub(super) fn present_browser(&self, canvas: &[u32]) {
+    /// Apresenta a biblioteca (640xH): retrato ocupa a altura
+    /// lógica inteira; paisagem centra os 640. Só reenvia a
+    /// textura quando o desenho mudou (dirty).
+    pub(super) fn present_browser(&mut self, canvas: &[u32], w: usize, h: usize, dirty: bool) {
         unsafe {
-            // Canvas do navegador é opaco (alfa 0): sem blend.
-            SDL_SetTextureBlendMode(self.overlay_texture, 0);
-            SDL_UpdateTexture(
-                self.overlay_texture, std::ptr::null(),
-                canvas.as_ptr() as *const c_void, (SCREEN_W * 4) as c_int,
-            );
+            if self.browser_texture.is_null() || self.browser_size != (w, h) {
+                if !self.browser_texture.is_null() {
+                    SDL_DestroyTexture(self.browser_texture);
+                }
+                self.browser_texture = SDL_CreateTexture(
+                    self.renderer, SDL_PIXELFORMAT_ARGB8888,
+                    SDL_TEXTUREACCESS_STREAMING, w as c_int, h as c_int,
+                );
+                if !self.browser_texture.is_null() {
+                    SDL_SetTextureBlendMode(self.browser_texture, 0);
+                    SDL_SetTextureScaleMode(self.browser_texture, 1);
+                }
+                self.browser_size = (w, h);
+            }
+            if dirty && !self.browser_texture.is_null() {
+                SDL_UpdateTexture(
+                    self.browser_texture, std::ptr::null(),
+                    canvas.as_ptr() as *const c_void, (w * 4) as c_int,
+                );
+            }
             SDL_RenderClear(self.renderer);
             let (ox, oy) = self.origin();
-            let dst = SdlRect { x: ox, y: oy, w: SCREEN_W as c_int, h: SCREEN_H as c_int };
-            SDL_RenderCopy(
-                self.renderer, self.overlay_texture,
-                std::ptr::null(), &dst as *const SdlRect as *const c_void,
-            );
+            let dst = SdlRect { x: ox, y: oy, w: w as c_int, h: h as c_int };
+            if !self.browser_texture.is_null() {
+                SDL_RenderCopy(
+                    self.renderer, self.browser_texture,
+                    std::ptr::null(), &dst as *const SdlRect as *const c_void,
+                );
+            }
             SDL_RenderPresent(self.renderer);
-            SDL_SetTextureBlendMode(self.overlay_texture, 1); // volta pro overlay do jogo
         }
     }
 
@@ -914,6 +935,7 @@ impl Drop for Sdl {
             if !self.game_texture.is_null() { SDL_DestroyTexture(self.game_texture); }
             if !self.overlay_texture.is_null() { SDL_DestroyTexture(self.overlay_texture); }
             if !self.touch_texture.is_null() { SDL_DestroyTexture(self.touch_texture); }
+            if !self.browser_texture.is_null() { SDL_DestroyTexture(self.browser_texture); }
             if !self.filter_texture.is_null() { SDL_DestroyTexture(self.filter_texture); }
             if !self.renderer.is_null() { SDL_DestroyRenderer(self.renderer); }
             if !self.window.is_null() { SDL_DestroyWindow(self.window); }

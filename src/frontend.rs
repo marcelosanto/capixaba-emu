@@ -27,11 +27,10 @@
 //!   (`<rom>.cfg`) ou no global, conforme a aba Sistema.
 
 mod browser;
-mod covers;
+use crate::covers;
 mod jpeg;
 mod canvas;
-mod cheats;
-mod color;
+use crate::{cheats, color};
 mod config;
 mod controls;
 mod menu_draw;
@@ -173,7 +172,7 @@ impl Default for PlayOptions {
             screenshot: None,
             fit_screen: false,
             perf_log: None,
-            frameskip: Frameskip::Off,
+            frameskip: Frameskip::Auto,
             frameskip_set: false,
             config_dir: None,
             start_dir: None,
@@ -252,6 +251,7 @@ struct TouchDrawnKey {
     skin_generation: u64,
     editing: bool,
     edit_selected: usize,
+    menu_open: bool,
 }
 
 struct App {
@@ -404,7 +404,7 @@ impl App {
         if hardcore && settings.speed == 0 {
             settings.speed = 1; // câmera lenta é bloqueada (task 84)
         }
-        let lut = settings.color_active().then(|| ColorLut::build(&settings));
+        let lut = settings.color_active().then(|| ColorLut::build(&settings.color_params()));
         // Cheats (task 70): banco por código/CRC/nome + manual
         // `.cheats` ao lado da ROM, que sobrescreve o banco em
         // nome igual. Cada entrada é validada pelo core; código
@@ -1327,7 +1327,7 @@ impl App {
     }
 
     fn refresh_lut(&mut self) {
-        self.lut = self.settings.color_active().then(|| ColorLut::build(&self.settings));
+        self.lut = self.settings.color_active().then(|| ColorLut::build(&self.settings.color_params()));
     }
 
     fn menu_adjust(&mut self, dir: i32) {

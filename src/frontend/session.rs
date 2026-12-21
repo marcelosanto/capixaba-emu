@@ -163,30 +163,187 @@ pub(super) fn session(
     }
 }
 
-/// Toque/clique no navegador (coordenada lógica): botão Voltar,
-/// abas trocam o modo, linha seleciona e toque de novo abre.
-/// Devolve (ROM escolhida, sair).
-pub(super) fn browser_tap(browser: &mut Browser, x: i32, y: i32) -> (Option<PathBuf>, bool) {
-    if (36..120).contains(&x) && (22..52).contains(&y) {
+// ---------- Biblioteca em grade (design mobile 0.20.0a) ----------
+// Estilo GBA Forge: cards com capa em grade ocupando a tela
+// (retrato usa a altura lógica inteira, sem vazio embaixo),
+// continuar último jogo, favoritos com estrela no card, busca
+// em pílula e tema escuro turquesa. Capas decodificadas uma
+// vez, reduzidas a miniatura e cacheadas (LRU); o canvas só
+// redesenha quando a assinatura muda — nada aloca por quadro
+// no caminho parado.
+
+pub(super) const GRID_COLS: usize = 4;
+pub(super) const CARD_W: i32 = 146;
+pub(super) const CARD_H: i32 = 156;
+pub(super) const CARD_GAP: i32 = 10;
+pub(super) const GRID_X: i32 = 13;
+pub(super) const GRID_Y: i32 = 152;
+
+pub(super) fn card_h_for(canvas_h: i32) -> i32 {
+    // Paisagem/R36S (480): card compacto pra 2 linhas de grade;
+    // retrato alto: card grande estilo GBA Forge.
+    if canvas_h <= 520 { 132 } else { CARD_H }
+}
+pub(super) fn grid_rows(canvas_h: i32) -> usize {
+    (((canvas_h - GRID_Y - if canvas_h > 700 { 108 } else { 36 }) / (card_h_for(canvas_h) + CARD_GAP)).max(1)) as usize
+}
+pub(super) fn grid_visible(canvas_h: i32) -> usize {
+    GRID_COLS * grid_rows(canvas_h)
+}
+pub(super) fn grid_start(selected: usize, visible: usize) -> usize {
+    selected.checked_div(visible).map_or(0, |p| p * visible)
+}
+pub(super) fn card_rect(slot: usize, canvas_h: i32) -> (i32, i32) {
+    let col = (slot % GRID_COLS) as i32;
+    let row = (slot / GRID_COLS) as i32;
+    (GRID_X + col * (CARD_W + CARD_GAP),
+     GRID_Y + row * (card_h_for(canvas_h) + CARD_GAP))
+}
+
+/// Cache de miniaturas de capa: decodifica 1x, reduz pra
+/// no máximo 144x104 e guarda até 48 (LRU simples).
+pub(super) struct CoverCache {
+    map: std::collections::HashMap<PathBuf, Option<browser::Cover>>,
+    order: std::collections::VecDeque<PathBuf>,
+    pub(super) version: u64,
+}
+impl CoverCache {
+    pub(super) fn new() -> Self {
+        Self { map: Default::default(), order: Default::default(), version: 0 }
+    }
+    pub(super) fn invalidate(&mut self, rom: &Path) {
+        if self.map.remove(rom).is_some() {
+            self.version += 1;
+        }
+    }
+    pub(super) fn get(&mut self, rom: &Path, cache_dir: &Path) -> Option<&browser::Cover> {
+        if !self.map.contains_key(rom) {
+            let decoded = browser::cover_path(rom)
+                .or_else(|| covers::cached_path(cache_dir, rom))
+                .and_then(|p| browser::decode_cover(&p))
+                .map(|(w, h, px)| thumb_cover(w, h, &px, 144, 104));
+            self.map.insert(rom.to_path_buf(), decoded);
+            self.order.push_back(rom.to_path_buf());
+            while self.order.len() > 48 {
+                if let Some(old) = self.order.pop_front() {
+                    self.map.remove(&old);
+                }
+            }
+            self.version += 1;
+        }
+        self.map.get(rom).and_then(|c| c.as_ref())
+    }
+}
+
+/// Reduz capa pra miniatura (amostragem simples, 1x no cache).
+pub(super) fn thumb_cover(w: usize, h: usize, px: &[u32], max_w: usize, max_h: usize) -> browser::Cover {
+    if w <= max_w && h <= max_h {
+        return (w, h, px.to_vec());
+    }
+    let scale = (max_w as f32 / w as f32).min(max_h as f32 / h as f32);
+    let (tw, th) = (((w as f32 * scale) as usize).max(1), ((h as f32 * scale) as usize).max(1));
+    let mut out = Vec::with_capacity(tw * th);
+    for y in 0..th {
+        let sy = (y * h / th).min(h - 1);
+        for x in 0..tw {
+            let sx = (x * w / tw).min(w - 1);
+            out.push(px[sy * w + sx]);
+        }
+    }
+    (tw, th, out)
+}
+
+/// Assinatura do estado visível da biblioteca: redesenha só
+/// quando muda (seleção/modo/busca/capas/mensagem/altura).
+pub(super) fn browser_signature(
+    browser: &Browser,
+    canvas_h: i32,
+    cover_version: u64,
+    baixar_capas: bool,
+    downloading: bool,
+) -> u64 {
+    let mut h = 0xcbf2_9ce4_8422_2325u64;
+    let mut mix = |v: u64| { h ^= v; h = h.wrapping_mul(0x0000_0100_0000_01b3); };
+    mix(browser.mode as u64);
+    mix(browser.selected as u64);
+    mix(browser.entries.len() as u64);
+    mix(canvas_h as u64);
+    mix(cover_version);
+    mix(baixar_capas as u64);
+    mix(downloading as u64);
+    mix(browser.library.favorites.len() as u64);
+    mix(browser.library.recents.len() as u64);
+    for text in [&browser.query, &browser.message] {
+        for b in text.bytes() { mix(u64::from(b)); }
+        mix(0xff);
+    }
+    if let Some(dir) = &browser.dir {
+        for b in dir.to_string_lossy().bytes() { mix(u64::from(b)); }
+    }
+    if let Some(first) = browser.entries.first() {
+        for b in first.name.bytes() { mix(u64::from(b)); }
+    }
+    if let Some(last) = browser.entries.last() {
+        for b in last.name.bytes() { mix(u64::from(b)); }
+    }
+    h
+}
+
+/// Toque/clique na biblioteca em grade (coordenada do canvas
+/// 640xH): Voltar, continuar, abas, busca limpa, estrela
+/// favorita, card seleciona e toque de novo abre.
+pub(super) fn browser_tap(
+    browser: &mut Browser,
+    x: i32,
+    y: i32,
+    canvas_h: i32,
+) -> (Option<PathBuf>, bool) {
+    if (13..125).contains(&x) && (8..58).contains(&y) {
         return (None, !browser.back());
     }
-    if (62..90).contains(&y) && (150..490).contains(&x) {
+    // Continuar último jogo.
+    if (13..627).contains(&x) && (60..114).contains(&y) {
+        if let Some(last) = browser.library.recents.first().filter(|p| p.exists()) {
+            return (Some(last.clone()), false);
+        }
+    }
+    // Abas.
+    if (114..152).contains(&y) {
+        let tabs = [(13, 110), (131, 132), (271, 142)];
         let modes = [BrowserMode::Pastas, BrowserMode::Recentes, BrowserMode::Favoritos];
-        browser.set_mode(modes[((x - 150) / 114).clamp(0, 2) as usize]);
-    } else if (40..412).contains(&x) && y >= 119 {
-        let row = ((y - 119) / 26) as usize;
-        if row < 12 {
-            let start = browser
-                .selected
-                .saturating_sub(11)
-                .min(browser.entries.len().saturating_sub(12));
-            let idx = start + row;
-            if idx < browser.entries.len() {
-                if idx == browser.selected {
-                    return (browser.activate(), false);
-                }
-                browser.selected = idx;
+        for (i, (tx, tw)) in tabs.iter().enumerate() {
+            if x >= *tx && x < tx + tw {
+                browser.set_mode(modes[i]);
+                return (None, false);
             }
+        }
+        // Pílula de busca: toque limpa a busca.
+        if (421..627).contains(&x) && !browser.query.is_empty() {
+            browser.query.clear();
+            browser.selected = 0;
+            browser.refresh();
+            return (None, false);
+        }
+    }
+    // Grade de cards.
+    let visible = grid_visible(canvas_h);
+    let start = grid_start(browser.selected, visible);
+    for slot in 0..visible {
+        let idx = start + slot;
+        if idx >= browser.entries.len() { break; }
+        let (cx, cy) = card_rect(slot, canvas_h);
+        if x >= cx && x < cx + CARD_W && y >= cy && y < cy + card_h_for(canvas_h) {
+            // Estrela no canto do card favorita sem abrir.
+            if x >= cx + CARD_W - 40 && y < cy + 40 && !browser.entries[idx].is_dir {
+                browser.selected = idx;
+                browser.toggle_favorite_selected();
+                return (None, false);
+            }
+            if idx == browser.selected {
+                return (browser.activate(), false);
+            }
+            browser.selected = idx;
+            return (None, false);
         }
     }
     (None, false)
@@ -213,7 +370,8 @@ pub(super) fn run_browser(
     let mut axis_x = 0i16;
     let mut axis_y = 0i16;
     // Capa decodificada só quando a seleção muda.
-    let mut cover_cache: Option<(PathBuf, Option<browser::Cover>)> = None;
+    let mut cover_cache = CoverCache::new();
+    let mut last_sig: Option<u64> = None;
     // Baixar capas: cache ao lado da biblioteca (Android/SAF: as
     // ROMs vivem na pasta do app, então o cache acompanha).
     let global_cfg = lib_path.with_file_name("capixaba-emu.cfg");
@@ -246,10 +404,10 @@ pub(super) fn run_browser(
                                 quit = true;
                             }
                         }
-                        1073741906 => browser.move_selection(-1), // cima
-                        1073741905 => browser.move_selection(1),  // baixo
-                        1073741904 => browser.move_selection(-12), // esquerda: página
-                        1073741903 => browser.move_selection(12),  // direita: página
+                        1073741906 => browser.move_selection(-(GRID_COLS as i32)), // cima
+                        1073741905 => browser.move_selection(GRID_COLS as i32),  // baixo
+                        1073741904 => browser.move_selection(-1), // esquerda
+                        1073741903 => browser.move_selection(1),  // direita
                         1073741898 => browser.selected = 0,        // Home
                         1073741901 => browser.move_selection(i32::MAX / 2), // End
                         13 => chosen = browser.activate(),          // Enter
@@ -290,10 +448,10 @@ pub(super) fn run_browser(
                     }
                 }
                 EV_CONTROLLER_BUTTONDOWN => match event[12] {
-                    11 => browser.move_selection(-1),
-                    12 => browser.move_selection(1),
-                    13 => browser.move_selection(-12),
-                    14 => browser.move_selection(12),
+                    11 => browser.move_selection(-(GRID_COLS as i32)),
+                    12 => browser.move_selection(GRID_COLS as i32),
+                    13 => browser.move_selection(-1),
+                    14 => browser.move_selection(1),
                     0 | 6 => chosen = browser.activate(), // A/Start
                     1 => {
                         if !browser.back() {
@@ -327,10 +485,10 @@ pub(super) fn run_browser(
                     sdl.close_controller_instance(event_which(&event));
                 }
                 EV_JOY_BUTTONDOWN => match event[12] {
-                    11 => browser.move_selection(-1),
-                    12 => browser.move_selection(1),
-                    13 => browser.move_selection(-12),
-                    14 => browser.move_selection(12),
+                    11 => browser.move_selection(-(GRID_COLS as i32)),
+                    12 => browser.move_selection(GRID_COLS as i32),
+                    13 => browser.move_selection(-1),
+                    14 => browser.move_selection(1),
                     0 | 6 => chosen = browser.activate(),
                     1 => {
                         if !browser.back() {
@@ -344,10 +502,10 @@ pub(super) fn run_browser(
                 EV_JOY_HAT => {
                     if event[12] == 0 {
                         match event[13] {
-                            1 => browser.move_selection(-1),
-                            4 => browser.move_selection(1),
-                            8 => browser.move_selection(-12),
-                            2 => browser.move_selection(12),
+                            1 => browser.move_selection(-(GRID_COLS as i32)),
+                            4 => browser.move_selection(GRID_COLS as i32),
+                            8 => browser.move_selection(-1),
+                            2 => browser.move_selection(1),
                             _ => {}
                         }
                     }
@@ -364,7 +522,7 @@ pub(super) fn run_browser(
                     let (_, nx, ny) = finger_event(&event);
                     let (x, y) = sdl.to_logical(nx, ny);
                     let (ox, oy) = sdl.origin();
-                    let (c, q) = browser_tap(&mut browser, x - ox, y - oy);
+                    let (c, q) = browser_tap(&mut browser, x - ox, y - oy, canvas.h as i32);
                     chosen = c;
                     quit = quit || q;
                 }
@@ -372,7 +530,7 @@ pub(super) fn run_browser(
                     if let Some((px, py)) = mouse_event(&event, true) {
                         let (x, y) = sdl.mouse_to_logical(px, py);
                         let (ox, oy) = sdl.origin();
-                        let (c, q) = browser_tap(&mut browser, x - ox, y - oy);
+                        let (c, q) = browser_tap(&mut browser, x - ox, y - oy, canvas.h as i32);
                         chosen = c;
                         quit = quit || q;
                     }
@@ -385,16 +543,16 @@ pub(super) fn run_browser(
         if axis_cooldown > 0 {
             axis_cooldown -= 1;
         } else if axis_y > 16000 {
-            browser.move_selection(1);
+            browser.move_selection(GRID_COLS as i32);
             axis_cooldown = 9;
         } else if axis_y < -16000 {
-            browser.move_selection(-1);
+            browser.move_selection(-(GRID_COLS as i32));
             axis_cooldown = 9;
         } else if axis_x > 16000 {
-            browser.move_selection(12);
+            browser.move_selection(1);
             axis_cooldown = 12;
         } else if axis_x < -16000 {
-            browser.move_selection(-12);
+            browser.move_selection(-1);
             axis_cooldown = 12;
         }
         if let Some(path) = chosen {
@@ -417,12 +575,19 @@ pub(super) fn run_browser(
             if let Some(path) = selected.filter(|path| browser::cover_path(path).is_none()) {
                 cover_manager.request(path);
             }
+            // Grade: pede capas dos cards visíveis (manager limita
+            // a 2 em voo e deduplica; cache local evita repetir).
+            let visible = grid_visible(canvas.h as i32);
+            let start = grid_start(browser.selected, visible);
+            for entry in browser.entries.iter().skip(start).take(visible) {
+                if !entry.is_dir && browser::cover_path(&entry.path).is_none() {
+                    cover_manager.request(&entry.path);
+                }
+            }
         }
         for (rom, ok) in cover_manager.poll() {
-            if selection.as_ref() != Some(&rom) {
-                continue;
-            }
-            cover_cache = None; // redesenha com/sem capa
+            
+            cover_cache.invalidate(&rom); // redesenha com/sem capa
             let nome = rom
                 .file_name()
                 .map(|n| covers::clean_title(&n.to_string_lossy()))
@@ -433,19 +598,40 @@ pub(super) fn run_browser(
                 format!("Sem capa: {nome} (detalhe em capas/capas.log)")
             };
         }
-        sdl.sync_logical();
-        draw_browser(
-            &mut canvas,
-            &browser,
-            &mut cover_cache,
-            cover_manager.cache_dir(),
-            cover_settings.baixar_capas,
-            browser
-                .selected_entry()
-                .map(|e| cover_manager.downloading(&e.path))
-                .unwrap_or(false),
+        let (_lw, lh) = sdl.sync_logical();
+        // Retrato: biblioteca ocupa a altura inteira (sem vazio);
+        // paisagem/R36S: 640x480 clássico.
+        let want_h = if lh > SCREEN_H as i32 { lh as usize } else { SCREEN_H };
+        if canvas.h != want_h {
+            canvas.resize(SCREEN_W, want_h);
+            last_sig = None;
+        }
+        let downloading = browser
+            .selected_entry()
+            .map(|e| cover_manager.downloading(&e.path))
+            .unwrap_or(false);
+        let sig = browser_signature(
+            &browser, canvas.h as i32, cover_cache.version,
+            cover_settings.baixar_capas, downloading,
         );
-        sdl.present_browser(&canvas.px);
+        let dirty = last_sig != Some(sig);
+        if dirty {
+            draw_browser(
+                &mut canvas,
+                &browser,
+                &mut cover_cache,
+                cover_manager.cache_dir(),
+                cover_settings.baixar_capas,
+                downloading,
+            );
+            // Capas novas decodificadas mudam a versão: redesenha
+            // uma vez a mais e estabiliza (sem loop por quadro).
+            last_sig = Some(browser_signature(
+                &browser, canvas.h as i32, cover_cache.version,
+                cover_settings.baixar_capas, downloading,
+            ));
+        }
+        sdl.present_browser(&canvas.px, canvas.w, canvas.h, dirty);
         frames += 1;
         if let Some(max) = opts.max_frames {
             if frames >= max {
@@ -454,7 +640,7 @@ pub(super) fn run_browser(
         }
         if quit {
             if let Some(path) = &opts.screenshot {
-                let mut ppm = format!("P6\n{SCREEN_W} {SCREEN_H}\n255\n").into_bytes();
+                let mut ppm = format!("P6\n{} {}\n255\n", canvas.w, canvas.h).into_bytes();
                 for px in &canvas.px {
                     ppm.extend_from_slice(&[(px >> 16) as u8, (px >> 8) as u8, *px as u8]);
                 }
@@ -488,181 +674,150 @@ pub(super) fn truncate_to_width(text: &str, height: usize, max_w: i32) -> String
     out
 }
 
-/// Tela do navegador no mesmo visual do menu (task 68).
+/// Biblioteca em grade estilo GBA Forge (0.20.0a): header,
+/// continuar, abas+busca, cards com capa/nome/sistema/estrela.
 pub(super) fn draw_browser(
     canvas: &mut Canvas,
     browser: &Browser,
-    cover_cache: &mut Option<(PathBuf, Option<browser::Cover>)>,
+    cover_cache: &mut CoverCache,
     cover_cache_dir: &Path,
     baixar_capas: bool,
     downloading_cover: bool,
 ) {
     canvas.alpha_mode = false;
-    canvas.fill(0x101418);
-    let (x, y, w, h) = (24, 14, 592, 452);
-    canvas.rounded(x, y, w, h, 14, Some((0x14202A, 255)), Some(0x2EC4B6));
-    canvas.text_centered_h(
-        y + 12,
-        28,
-        0xFFFFFF,
-        &format!("CAPIXABA EMU {}", crate::VERSION),
-    );
-    // Botão Voltar tocável/clicável (Android não tem B físico aqui).
-    canvas.rounded(36, 22, 84, 30, 8, Some((0x1D4A44, 255)), Some(0x2EC4B6));
-    canvas.text_h(48, 29, 16, 0xFFFFFF, "< Voltar");
-    // Abas Pastas/Recentes/Favoritos
-    let modes = [BrowserMode::Pastas, BrowserMode::Recentes, BrowserMode::Favoritos];
-    let widths: Vec<i32> = modes
-        .iter()
-        .map(|m| font::text_width(m.label(), 16) as i32 + 24)
-        .collect();
-    let total: i32 = widths.iter().sum::<i32>() + 16;
-    let mut tx = x + (w - total) / 2;
-    for (i, mode) in modes.iter().enumerate() {
-        if *mode == browser.mode {
-            canvas.rounded(tx, y + 48, widths[i], 28, 8, Some((0x1D4A44, 255)), Some(0x2EC4B6));
+    let h = canvas.h as i32;
+    canvas.fill(0x042329);
+    // Faixa turquesa sutil no topo.
+    canvas.rounded(13, 8, 614, 50, 16, Some((0x07333B, 255)), Some(0x146B6B));
+    canvas.rounded(21, 14, 96, 38, 19, Some((0x0A4A52, 255)), None);
+    canvas.text_h(38, 23, 17, 0xFFFFFF, "< Voltar");
+    canvas.text_h(133, 16, 26, 0xD9FFF6, "Biblioteca");
+    canvas.text_right_h(611, 24, 14, 0x7FA8A0, crate::VERSION);
+    // Continuar último jogo / contexto.
+    canvas.rounded(13, 64, 614, 48, 16, Some((0x0A4A52, 255)), Some(0x146B6B));
+    match browser.library.recents.first().filter(|p| p.exists()) {
+        Some(last) => {
+            canvas.text_h(29, 70, 13, 0x1FE8C9, "Continuar jogando");
+            let name = last.file_name().map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            let name = truncate_to_width(&name, 18, 520);
+            canvas.text_h(29, 86, 18, 0xFFFFFF, &name);
+            canvas.text_right_h(611, 76, 22, 0x2EC4B6, ">");
         }
-        let color = if *mode == browser.mode { 0xFFFFFF } else { 0x8FA8AE };
-        let tw = font::text_width(mode.label(), 16) as i32;
-        canvas.text_h(tx + (widths[i] - tw) / 2, y + 53, 16, color, mode.label());
-        tx += widths[i] + 8;
+        None => {
+            let ctx = truncate_to_width(&browser.context_label(), 16, 580);
+            canvas.text_h(29, 78, 16, 0x9AD1C8, &ctx);
+        }
     }
-    let context = truncate_to_width(&browser.context_label(), 15, w - 48);
-    canvas.text_h(x + 24, y + 84, 15, 0x9AD1C8, &context);
-    if !browser.query.is_empty() {
-        let query = format!("Busca: {}", browser.query);
-        canvas.text_right_h(x + w - 24, y + 84, 15, 0x2EC4B6, &query);
+    // Abas + busca.
+    let modes = [BrowserMode::Pastas, BrowserMode::Recentes, BrowserMode::Favoritos];
+    let tabs = [(13, 110), (131, 132), (271, 142)];
+    for (i, mode) in modes.iter().enumerate() {
+        let (tx, tw) = tabs[i];
+        if *mode == browser.mode {
+            canvas.rounded(tx, 118, tw, 32, 16, Some((0x1FE8C9, 255)), None);
+        } else {
+            canvas.rounded(tx, 118, tw, 32, 16, Some((0x07333B, 255)), Some(0x146B6B));
+        }
+        let color = if *mode == browser.mode { 0x042329 } else { 0x9AD1C8 };
+        let label = if *mode == BrowserMode::Pastas { "Todos" } else { mode.label() };
+        let lw = font::text_width(label, 16) as i32;
+        canvas.text_h(tx + (tw - lw) / 2, 125, 16, color, label);
     }
-    // Lista (esquerda) + capa/detalhe (direita)
-    let list_x = x + 16;
-    let list_w = 372;
-    let list_y = y + 108;
-    let row_h = 26;
-    let visible = 12usize;
-    let start = browser
-        .selected
-        .saturating_sub(visible - 1)
-        .min(browser.entries.len().saturating_sub(visible));
+    canvas.rounded(421, 118, 206, 32, 16, Some((0x111C24, 255)), Some(0x22343C));
+    if browser.query.is_empty() {
+        canvas.text_h(437, 125, 16, 0x5F7A80, "Buscar jogo...");
+    } else {
+        let q = truncate_to_width(&browser.query, 16, 150);
+        canvas.text_h(437, 125, 16, 0x2EC4B6, &q);
+        canvas.text_right_h(611, 125, 16, 0xFFD166, "x");
+    }
+    // Grade de cards.
+    let visible = grid_visible(h);
+    let start = grid_start(browser.selected, visible);
     if browser.entries.is_empty() {
         let empty = match browser.mode {
             BrowserMode::Pastas => "Nenhuma ROM nesta pasta",
             BrowserMode::Recentes => "Nenhum jogo aberto ainda",
-            BrowserMode::Favoritos => "Nenhum favorito (X ou F2 favorita)",
+            BrowserMode::Favoritos => "Nenhum favorito (estrela no card)",
         };
-        canvas.text_h(list_x + 12, list_y + 8, 17, 0x8FA8AE, empty);
+        canvas.text_centered_h(GRID_Y + 40, 18, 0x8FA8AE, empty);
     }
-    for (i, entry) in browser.entries.iter().enumerate().skip(start).take(visible) {
-        let iy = list_y + (i - start) as i32 * row_h;
-        let selected = i == browser.selected;
-        if selected {
-            canvas.rounded(list_x, iy - 3, list_w, 25, 7, Some((0x1D4A44, 255)), None);
-            canvas.text_h(list_x + 8, iy, 17, 0x2EC4B6, ">");
-        }
+    for slot in 0..visible {
+        let idx = start + slot;
+        let Some(entry) = browser.entries.get(idx) else { break };
+        let (cx, cy) = card_rect(slot, h);
+        let card_h = card_h_for(h);
+        let selected = idx == browser.selected;
         let favorite = browser.library.is_favorite(&entry.path);
-        let label = if entry.is_dir {
-            format!("[{}]", entry.name)
-        } else {
-            entry.name.clone()
-        };
-        let label = truncate_to_width(&label, 17, list_w - 92);
-        let color = if selected {
-            0xFFFFFF
-        } else if entry.is_dir {
-            0x9AD1C8
-        } else {
-            0xC8D6DA
-        };
-        canvas.text_h(list_x + 28, iy, 17, color, &label);
-        if favorite {
-            canvas.text_h(list_x + list_w - 66, iy, 17, 0xFFD166, "*");
-        }
-        canvas.text_right_h(
-            list_x + list_w - 10,
-            iy,
-            14,
-            0x7FA8A0,
-            entry.system_label(),
-        );
-    }
-    // Painel da capa
-    let (cx, cy, cw, ch) = (x + 404, list_y, 164, 250);
-    canvas.rounded(cx, cy, cw, ch, 10, Some((0x0E181F, 255)), Some(0x27555C));
-    if let Some(entry) = browser.selected_entry() {
-        let cover = if entry.is_dir {
-            None
-        } else {
-            match browser::cover_path(&entry.path)
-                .or_else(|| covers::cached_path(cover_cache_dir, &entry.path))
-            {
-                Some(path) => {
-                    if cover_cache.as_ref().map(|(p, _)| p) != Some(&path) {
-                        let decoded = browser::decode_cover(&path);
-                        *cover_cache = Some((path, decoded));
-                    }
-                    cover_cache.as_ref().and_then(|(_, d)| d.as_ref())
-                }
-                None => None,
-            }
-        };
+        canvas.rounded(cx, cy + 4, CARD_W, card_h, 16, Some((0x000000, 80)), None);
+        canvas.rounded(cx, cy, CARD_W, card_h, 16,
+            Some((if selected { 0x0A4A52 } else { 0x07333B }, 255)),
+            if selected { Some(0x1FE8C9) } else { Some(0x146B6B) });
+        // Capa (crop-fill) ou placeholder com sistema.
+        let (ix, iy, iw, ih) = (cx + 8, cy + 8, CARD_W - 16, card_h - 64);
+        canvas.rounded(ix, iy, iw, ih, 10, Some((0x12222B, 255)), None);
+        let cover = if entry.is_dir { None } else { cover_cache.get(&entry.path, cover_cache_dir) };
         match cover {
-            Some((iw, ih, pixels)) => {
-                let scale = ((cw - 16) as f32 / *iw as f32)
-                    .min((ch - 56) as f32 / *ih as f32);
-                let (dw, dh) = (
-                    (*iw as f32 * scale).max(1.0) as i32,
-                    (*ih as f32 * scale).max(1.0) as i32,
-                );
-                let (ox, oy) = (cx + (cw - dw) / 2, cy + 12);
-                for py in 0..dh {
-                    let sy = (py as usize * ih / dh.max(1) as usize).min(ih - 1);
-                    for px in 0..dw {
-                        let sx = (px as usize * iw / dw.max(1) as usize).min(iw - 1);
-                        let (dx, dy) = (ox + px, oy + py);
-                        if dx >= 0 && dy >= 0 && dx < SCREEN_W as i32 && dy < SCREEN_H as i32 {
-                            canvas.px[dy as usize * SCREEN_W + dx as usize] =
-                                pixels[sy * iw + sx];
+            Some((cw, ch, pixels)) => {
+                // Crop central pra preencher a área do card.
+                let scale = (iw as f32 / *cw as f32).max(ih as f32 / *ch as f32);
+                let sw = ((iw as f32 / scale) as usize).min(*cw).max(1);
+                let sh = ((ih as f32 / scale) as usize).min(*ch).max(1);
+                let (sx0, sy0) = ((cw - sw) / 2, (ch - sh) / 2);
+                for py in 0..ih {
+                    let sy = sy0 + (py as usize * sh / ih as usize).min(sh - 1);
+                    for px in 0..iw {
+                        let sx = sx0 + (px as usize * sw / iw as usize).min(sw - 1);
+                        let (dx, dy) = (ix + px, iy + py);
+                        if dx >= 0 && dy >= 0 && dx < canvas.w as i32 && dy < h {
+                            canvas.px[dy as usize * canvas.w + dx as usize] = pixels[sy * cw + sx];
                         }
                     }
                 }
             }
             None => {
                 let label = if entry.is_dir { "Pasta" } else { entry.system_label() };
-                let tw = font::text_width(label, 30) as i32;
-                canvas.text_h(cx + (cw - tw) / 2, cy + 90, 30, 0x2EC4B6, label);
+                let tw = font::text_width(label, 28) as i32;
+                canvas.text_h(ix + (iw - tw) / 2, iy + 34, 28, 0x2EC4B6, label);
+                if downloading_cover && selected {
+                    canvas.text_centered_h(iy + 68, 13, 0x9AD1C8, "Baixando capa...");
+                }
             }
         }
-        let name = truncate_to_width(&entry.name, 15, cw - 16);
-        let tw = font::text_width(&name, 15) as i32;
-        canvas.text_h(cx + (cw - tw) / 2, cy + ch - 40, 15, 0xDCE8EA, &name);
-        let detail = if downloading_cover {
-            "Baixando capa…"
-        } else if browser.library.is_favorite(&entry.path) {
-            "Favorito"
-        } else {
-            entry.system_label()
-        };
-        let tw = font::text_width(detail, 14) as i32;
-        canvas.text_h(cx + (cw - tw) / 2, cy + ch - 20, 14, 0x7FA8A0, detail);
+        // Estrela de favorito.
+        if !entry.is_dir {
+            canvas.rounded(cx + CARD_W - 38, cy + 8, 30, 30, 15,
+                Some((0x0B1116, 190)), None);
+            canvas.text_h(cx + CARD_W - 30, cy + 13, 19,
+                if favorite { 0xFFD166 } else { 0x5F7A80 }, "*");
+        }
+        // Nome (até 2 linhas) + chip do sistema.
+        let name = entry.name.trim_end_matches(".gba").trim_end_matches(".gbc")
+            .trim_end_matches(".gb").trim_end_matches(".zip").trim_end_matches(".7z");
+        let line1 = truncate_to_width(name, 15, CARD_W - 20);
+        canvas.text_h(cx + 10, cy + card_h - 50, 15, if selected { 0xFFFFFF } else { 0xDCE8EA }, &line1);
+        let chip = if entry.is_dir { "Pasta" } else { entry.system_label() };
+        canvas.rounded(cx + 10, cy + card_h - 26, 54, 18, 9, Some((0x0A4A52, 255)), None);
+        let tw = font::text_width(chip, 12) as i32;
+        canvas.text_h(cx + 10 + (54 - tw) / 2, cy + card_h - 23, 12, 0x9AD1C8, chip);
+        if favorite {
+            canvas.text_right_h(cx + CARD_W - 10, cy + card_h - 24, 13, 0xFFD166, "Favorito");
+        }
     }
-    let count = format!(
-        "{}/{}",
+    // Rodapé.
+    let count = format!("{}/{}",
         if browser.entries.is_empty() { 0 } else { browser.selected + 1 },
-        browser.entries.len()
-    );
-    canvas.text_h(x + 24, y + h - 52, 14, 0x7FA8A0, &count);
+        browser.entries.len());
+    canvas.text_h(13, if h > 700 { h - 92 } else { h - 26 }, 14, 0x7FA8A0, &count);
     if !browser.message.is_empty() {
-        canvas.text_right_h(x + w - 24, y + h - 52, 14, 0xFFD166, &browser.message);
+        let msg = truncate_to_width(&browser.message, 14, 420);
+        canvas.text_right_h(627, if h > 700 { h - 92 } else { h - 26 }, 14, 0xFFD166, &msg);
+    } else {
+        canvas.text_right_h(627, if h > 700 { h - 92 } else { h - 26 }, 13, 0x5F7A80,
+            if baixar_capas { "Toque abre - estrela favorita - F3 capas ligadas" }
+            else { "Toque abre - estrela favorita - F3 capas desligadas" });
     }
-    canvas.text_centered_h(
-        y + h - 28,
-        14,
-        0x7FA8A0,
-        if baixar_capas {
-            "A abre   B volta   X favorita   L/R listas   F3 capas: ligadas"
-        } else {
-            "A abre   B volta   X favorita   L/R listas   F3 capas: desligadas"
-        },
-    );
 }
 
 pub(super) fn run_game(mut app: App, sdl: &mut Sdl, opts: &PlayOptions) -> Result<Outcome, String> {
@@ -1145,4 +1300,34 @@ pub(super) fn run_game(mut app: App, sdl: &mut Sdl, opts: &PlayOptions) -> Resul
         );
     }
     Ok(outcome)
+}
+
+#[cfg(test)]
+mod browser_grid_tests {
+    use super::*;
+
+    #[test]
+    fn grade_retrato_ocupa_altura_e_paisagem_dois_cards() {
+        assert_eq!(grid_rows(480), 2);
+        assert_eq!(grid_visible(480), 8);
+        // Retrato celular alto: muitas linhas, sem vazio embaixo.
+        assert!(grid_rows(1351) >= 6); // nav inferior reserva a base
+        assert_eq!(grid_start(9, 8), 8);
+        assert_eq!(card_rect(0, 480), (GRID_X, GRID_Y));
+        let (x, y) = card_rect(5, 480);
+        assert!(x > GRID_X && y > GRID_Y);
+    }
+
+    #[test]
+    fn miniatura_reduz_e_cache_limita() {
+        let px = vec![0x112233; 512 * 512];
+        let (w, h, out) = thumb_cover(512, 512, &px, 144, 104);
+        assert!(w <= 144 && h <= 104 && out.len() == w * h);
+        let mut cache = CoverCache::new();
+        let dir = std::env::temp_dir();
+        for i in 0..60 {
+            let _ = cache.get(&dir.join(format!("sem-capa-{i}.gba")), &dir);
+        }
+        assert!(cache.map.len() <= 48);
+    }
 }

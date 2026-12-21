@@ -18,7 +18,23 @@
 pub const VERSION: &str = concat!(env!("CARGO_PKG_VERSION_MAJOR"), ".", env!("CARGO_PKG_VERSION_MINOR"), ".",
     env!("CARGO_PKG_VERSION_PATCH"), env!("CARGO_PKG_VERSION_PRE"));
 
+use std::fs::{self, OpenOptions};
+use std::io::{self, Write};
+use std::path::{Path, PathBuf};
+
 pub mod archive;
+/// Capas (catálogo No-Intro + download), compartilhado entre
+/// frontend SDL e eframe; fica em frontend/covers.rs por
+/// história, mas não depende de SDL.
+#[path = "frontend/covers.rs"]
+pub mod covers;
+/// Correção de cor/filtro LCD/ghosting/upscale 2x, compartilhado
+/// entre frontend SDL e eframe (não depende de SDL).
+#[path = "frontend/color.rs"]
+pub mod color;
+/// Banco de cheats/.cht, compartilhado entre SDL e eframe.
+#[path = "frontend/cheats.rs"]
+pub mod cheats;
 pub(crate) mod lzma;
 pub mod apu;
 pub mod font;
@@ -275,3 +291,66 @@ pub(crate) fn verify_state<'a>(data: &'a [u8], rom_fingerprint: u64, magic: &[u8
 mod profile;
 pub use profile::CoreProfile;
 pub(crate) use profile::{read_sysinfo, DMA, PPU, SOUND, TIMERS};
+
+/// Escrita atômica (temporário + rename + sync), compartilhada
+/// entre o frontend SDL e os módulos públicos (cheats).
+/// Rename que substitui o destino. No Unix é o rename comum; no
+/// Windows `fs::rename` falha se o destino existe, então usa
+/// MoveFileExW com REPLACE_EXISTING (atômico no mesmo volume).
+pub(crate) fn rename_replace(from: &Path, to: &Path) -> io::Result<()> {
+    #[cfg(windows)]
+    {
+        use std::os::windows::ffi::OsStrExt;
+        extern "system" {
+            fn MoveFileExW(existing: *const u16, new_name: *const u16, flags: u32) -> i32;
+        }
+        let wide = |p: &Path| -> Vec<u16> {
+            p.as_os_str().encode_wide().chain(std::iter::once(0)).collect()
+        };
+        // MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH
+        let ok = unsafe { MoveFileExW(wide(from).as_ptr(), wide(to).as_ptr(), 0x1 | 0x8) };
+        if ok == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(())
+    }
+    #[cfg(not(windows))]
+    {
+        fs::rename(from, to)
+    }
+}
+
+pub(crate) fn write_atomic(path: &Path, data: &[u8]) -> io::Result<()> {
+    let mut name = path.as_os_str().to_owned();
+    name.push(format!(".{}.tmp", std::process::id()));
+    let tmp = PathBuf::from(name);
+    // Temporário velho do mesmo pid (queda de energia/sessão
+    // anterior) não pode bloquear a gravação pra sempre.
+    let mut file = match OpenOptions::new().write(true).create_new(true).open(&tmp) {
+        Ok(f) => f,
+        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
+            fs::remove_file(&tmp)?;
+            OpenOptions::new().write(true).create_new(true).open(&tmp)?
+        }
+        Err(e) => return Err(e),
+    };
+    let result = (|| {
+        file.write_all(data)?;
+        file.sync_all()?;
+        drop(file);
+        rename_replace(&tmp, path)?;
+        // Sincroniza o diretório pra rename sobreviver a queda de
+        // energia (exFAT do R36S); onde não der, é best-effort.
+        if let Some(dir) = path.parent() {
+            if let Ok(dir) = fs::File::open(dir) {
+                let _ = dir.sync_all();
+            }
+        }
+        Ok(())
+    })();
+    if result.is_err() {
+        let _ = fs::remove_file(&tmp);
+    }
+    result
+}
+

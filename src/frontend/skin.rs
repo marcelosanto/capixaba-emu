@@ -160,7 +160,18 @@ pub fn theme_colors(theme: TouchTheme, kind: Kind, button: TouchButton) -> Butto
     );
     match theme {
         TouchTheme::Capixaba | TouchTheme::Personalizado => {
-            colors(0x14202A, 0x2EC4B6, 0xFFFFFF, 0x2EC4B6, 0x0B2B27)
+            // Concepção 1: fundo #042329, superfície #0A4A52,
+            // destaque #1FE8C9, texto #D9FFF6. A é o botão
+            // turquesa cheio; B/D-pad foscos escuros.
+            if button == TouchButton::A {
+                colors(0x1FE8C9, 0x1FE8C9, 0x042329, 0xD9FFF6, 0x042329)
+            } else if button == TouchButton::B {
+                colors(0x0A4A52, 0x146B6B, 0xD9FFF6, 0x1FE8C9, 0x042329)
+            } else if dpad {
+                colors(0x07333B, 0x146B6B, 0x9AD1C8, 0x0A4A52, 0xD9FFF6)
+            } else {
+                colors(0x0A3A42, 0x146B6B, 0xD9FFF6, 0x1FE8C9, 0x042329)
+            }
         }
         TouchTheme::Classico => {
             // Cinza claro de portátil clássico, A/B vermelhos,

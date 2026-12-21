@@ -118,8 +118,8 @@ fn region_counts_include_block_copies_but_exclude_speculative_reads() {
     assert!(b.copy_block(0x02000000, 0x03000000, 4, 4, false));
     let p = &b.profile;
     assert_eq!((p.fetch_arm, p.fetch_thumb), (2, 1));
-    // As duas buscas ARM consultam o cache. Thumb lê diretamente.
-    assert_eq!((p.cache_hits, p.cache_misses), (1, 1));
+    // Buscas ARM e Thumb leem direto (sem icache desde 21/12).
+    assert_eq!((p.cache_hits, p.cache_misses), (0, 0));
     assert_eq!((p.regions[2], p.regions[3], p.regions[4], p.regions[8]), (4, 4, 1, 3));
     assert_eq!(p.regions.iter().sum::<u64>(), p.bus_accesses);
     b.profile.reset();
@@ -262,7 +262,7 @@ fn bench_hot_paths() {
         std::hint::black_box(acc);
     }
     println!("iwram r32/w32/r16 2M: {:.2} ms", med(ts));
-    // Fetch ARM em ROM e IWRAM (icache quente)
+    // Fetch ARM em ROM e IWRAM (direto, sem icache)
     for (name, base) in [("rom", 0x0800_1000u32), ("iwram", 0x0300_1000)] {
         let mut ts = Vec::new();
         for _ in 0..5 {

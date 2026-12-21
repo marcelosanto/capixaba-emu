@@ -374,19 +374,19 @@ const fn zone(button: TouchButton, x: i32, y: i32, w: i32, h: i32, label: &'stat
 /// Layout paisagem: D-pad à esquerda, A/B à direita, L/R nos
 /// cantos superiores, Select/Start embaixo no centro, Menu no topo.
 pub const ZONES: &[Zone] = &[
-    zone(TouchButton::L, 12, 10, 104, 46, "L"),
-    zone(TouchButton::R, 524, 10, 104, 46, "R"),
-    zone(TouchButton::Menu, 268, 10, 104, 42, "MENU"),
-    // D-pad (cruz): centro em (92, 372), braços de 56px.
-    zone(TouchButton::Up, 64, 288, 56, 56, "^"),
-    zone(TouchButton::Down, 64, 400, 56, 56, "v"),
-    zone(TouchButton::Left, 8, 344, 56, 56, "<"),
-    zone(TouchButton::Right, 120, 344, 56, 56, ">"),
+    zone(TouchButton::L, 10, 8, 118, 54, "L"),
+    zone(TouchButton::R, 512, 8, 118, 54, "R"),
+    zone(TouchButton::Menu, 264, 8, 112, 46, "MENU"),
+    // D-pad (cruz): centro em (96, 368), braços de 64px.
+    zone(TouchButton::Up, 64, 272, 64, 64, "^"),
+    zone(TouchButton::Down, 64, 400, 64, 64, "v"),
+    zone(TouchButton::Left, 0, 336, 64, 64, "<"),
+    zone(TouchButton::Right, 128, 336, 64, 64, ">"),
     // A/B diagonais, A mais alto e à direita (padrão GBA).
-    zone(TouchButton::A, 556, 330, 72, 72, "A"),
-    zone(TouchButton::B, 472, 386, 72, 72, "B"),
-    zone(TouchButton::Select, 222, 430, 92, 38, "SELECT"),
-    zone(TouchButton::Start, 326, 430, 92, 38, "START"),
+    zone(TouchButton::A, 546, 316, 86, 86, "A"),
+    zone(TouchButton::B, 452, 380, 86, 86, "B"),
+    zone(TouchButton::Select, 206, 428, 108, 44, "SELECT"),
+    zone(TouchButton::Start, 326, 428, 108, 44, "START"),
 ];
 
 /// Converte ponto da janela (pixels) pra coordenada lógica
@@ -469,23 +469,23 @@ pub fn layout(logical_w: i32, logical_h: i32, size_pct: u8) -> Vec<Zone> {
     if side >= 110 {
         // Paisagem larga: D-pad/A/B/L/R/Select/Start nas barras
         // laterais, fora do jogo; só o MENU fica no topo central.
-        let arm = sz(64).min(((side - 14) / 3).max(36));
+        let arm = sz(74).min(((side - 10) / 3).max(40));
         let dcx = side / 2;
         let dcy = 306;
         let rcx = logical_w - side / 2;
-        let ab = sz(76).min(side - 24).max(48);
+        let ab = sz(90).min(side - 16).max(56);
         return vec![
-            zone(TouchButton::L, 8, 10, side - 16, 54, "L"),
-            zone(TouchButton::R, logical_w - side + 8, 10, side - 16, 54, "R"),
-            zone(TouchButton::Menu, ox + 268, 10, 104, 42, "MENU"),
+            zone(TouchButton::L, 6, 8, side - 12, 62, "L"),
+            zone(TouchButton::R, logical_w - side + 6, 8, side - 12, 62, "R"),
+            zone(TouchButton::Menu, ox + 264, 8, 112, 46, "MENU"),
             centered(TouchButton::Up, dcx, dcy - arm, arm, arm, "^"),
             centered(TouchButton::Down, dcx, dcy + arm, arm, arm, "v"),
             centered(TouchButton::Left, dcx - arm, dcy, arm, arm, "<"),
             centered(TouchButton::Right, dcx + arm, dcy, arm, arm, ">"),
-            centered(TouchButton::A, rcx + side / 5, 292, ab, ab, "A"),
-            centered(TouchButton::B, rcx - side / 5, 372, ab, ab, "B"),
-            zone(TouchButton::Select, 8, 414, side - 16, 50, "SELECT"),
-            zone(TouchButton::Start, logical_w - side + 8, 414, side - 16, 50, "START"),
+            centered(TouchButton::A, rcx + side / 5, 288, ab, ab, "A"),
+            centered(TouchButton::B, rcx - side / 5, 376, ab, ab, "B"),
+            zone(TouchButton::Select, 6, 410, side - 12, 58, "SELECT"),
+            zone(TouchButton::Start, logical_w - side + 6, 410, side - 12, 58, "START"),
         ];
     }
     if logical_h >= 620 {
@@ -530,32 +530,34 @@ pub fn portrait_zones(
     let menu = zone(TouchButton::Menu, (logical_w - 104) / 2, 10, 104, 42, "MENU");
     match hand {
         PortraitHand::Duas => {
-            let arm = sz(62).min((ch / 4).max(36));
-            let dcx = 122;
-            let dcy = top + ch * 52 / 100;
-            let ab = sz(80).min((ch / 3).max(48));
+            let arm = sz(72).min((ch / 4).max(42));
+            let dcx = 126;
+            let dcy = (top + ch * 52 / 100).min(top + 330);
+            let ab = sz(94).min((ch / 3).max(56));
             vec![
-                zone(TouchButton::L, 12, top + 14, 136, 54, "L"),
-                zone(TouchButton::R, logical_w - 148, top + 14, 136, 54, "R"),
+                zone(TouchButton::L, 10, top + 12, 152, 62, "L"),
+                zone(TouchButton::R, logical_w - 162, top + 12, 152, 62, "R"),
                 menu,
                 centered(TouchButton::Up, dcx, dcy - arm, arm, arm, "^"),
                 centered(TouchButton::Down, dcx, dcy + arm, arm, arm, "v"),
                 centered(TouchButton::Left, dcx - arm, dcy, arm, arm, "<"),
                 centered(TouchButton::Right, dcx + arm, dcy, arm, arm, ">"),
-                centered(TouchButton::A, logical_w - 84, dcy - 44, ab, ab, "A"),
-                centered(TouchButton::B, logical_w - 176, dcy + 40, ab, ab, "B"),
-                centered(TouchButton::Select, 248, logical_h - 44, 124, 50, "SELECT"),
-                centered(TouchButton::Start, 392, logical_h - 44, 124, 50, "START"),
+                centered(TouchButton::A, logical_w - 88, dcy - 48, ab, ab, "A"),
+                centered(TouchButton::B, logical_w - 190, dcy + 44, ab, ab, "B"),
+                centered(TouchButton::Select, 240,
+                    (dcy + 250).min(logical_h - 46), 140, 58, "SELECT"),
+                centered(TouchButton::Start, 400,
+                    (dcy + 250).min(logical_h - 46), 140, 58, "START"),
             ]
         }
         PortraitHand::Direita | PortraitHand::Esquerda => {
             // Cluster desenhado à direita; esquerda é o espelho.
-            let arm = sz(54).min((ch / 5).max(36));
-            let ab = sz(72).min((ch / 4).max(48));
-            let dcy = top + ch * 50 / 100;
+            let arm = sz(62).min((ch / 5).max(42));
+            let ab = sz(84).min((ch / 4).max(56));
+            let dcy = (top + ch * 50 / 100).min(top + 320);
             let mut zones = vec![
-                zone(TouchButton::L, 340, top + 12, 132, 50, "L"),
-                zone(TouchButton::R, 492, top + 12, 132, 50, "R"),
+                zone(TouchButton::L, 332, top + 10, 146, 58, "L"),
+                zone(TouchButton::R, 486, top + 10, 146, 58, "R"),
                 menu,
                 centered(TouchButton::Up, 428, dcy - arm, arm, arm, "^"),
                 centered(TouchButton::Down, 428, dcy + arm, arm, arm, "v"),
@@ -563,8 +565,10 @@ pub fn portrait_zones(
                 centered(TouchButton::Right, 428 + arm, dcy, arm, arm, ">"),
                 centered(TouchButton::A, 572, dcy - 58, ab, ab, "A"),
                 centered(TouchButton::B, 558, dcy + 58, ab, ab, "B"),
-                centered(TouchButton::Select, 402, logical_h - 40, 116, 48, "SELECT"),
-                centered(TouchButton::Start, 534, logical_h - 40, 116, 48, "START"),
+                centered(TouchButton::Select, 396,
+                    (dcy + 240).min(logical_h - 42), 128, 54, "SELECT"),
+                centered(TouchButton::Start, 532,
+                    (dcy + 240).min(logical_h - 42), 128, 54, "START"),
             ];
             if hand == PortraitHand::Esquerda {
                 for z in &mut zones {
@@ -666,13 +670,15 @@ pub fn layout_profile_game_bottom(
 /// Botão sob o ponto, com tolerância: acerto exato primeiro;
 /// senão o centro mais próximo dentro de 16px de folga ao
 /// redor da zona (dedo não é mouse — zona pequena errava).
+/// Padrão maior (0.20.0a): botões base crescidos em retrato
+/// e paisagem; o ajuste de tamanho (80..=130%) continua valendo.
 pub fn hit_zones(zones: &[Zone], x: i32, y: i32) -> Option<TouchButton> {
     // Hitbox desacoplada do desenho (task 92): botão visual
     // pequeno (skin/ajuste) continua acertável — área mínima de
     // 52px centrada, mais a tolerância de 16px ao redor.
     let rect = |z: &Zone| {
-        let w = z.w.max(52);
-        let h = z.h.max(52);
+        let w = z.w.max(68);
+        let h = z.h.max(68);
         (z.x + z.w / 2 - w / 2, z.y + z.h / 2 - h / 2, w, h)
     };
     if let Some(z) = zones.iter().find(|z| {
@@ -685,7 +691,7 @@ pub fn hit_zones(zones: &[Zone], x: i32, y: i32) -> Option<TouchButton> {
         .iter()
         .filter(|z| {
             let (rx, ry, rw, rh) = rect(z);
-            x >= rx - 16 && x < rx + rw + 16 && y >= ry - 16 && y < ry + rh + 16
+            x >= rx - 22 && x < rx + rw + 22 && y >= ry - 22 && y < ry + rh + 22
         })
         .min_by_key(|z| {
             let dx = x - (z.x + z.w / 2);
@@ -790,8 +796,8 @@ mod tests {
         assert!(x < 0 && hit(x, y).is_none());
         // Botão A desenhado (centro lógico 592,366) é atingido
         // tocando no ponto correspondente da tela real.
-        let px = 480.0 + 592.0 * 2.25;
-        let py = 366.0 * 2.25;
+        let px = 480.0 + 589.0 * 2.25;
+        let py = 359.0 * 2.25;
         let (x, y) = normalized_to_logical(px / 2400.0, py / 1080.0, 2400, 1080);
         assert_eq!(hit(x, y), Some(TouchButton::A));
         // MENU (centro 320,31) idem.
@@ -803,7 +809,7 @@ mod tests {
     fn mapeamento_sem_letterbox_e_retrato() {
         // 640x480 exato (R36S/PC): identidade.
         assert_eq!(normalized_to_logical(0.5, 0.5, 640, 480), (320, 240));
-        assert_eq!(window_to_logical(592.0, 366.0, 640, 480), (592, 366));
+        assert_eq!(window_to_logical(589.0, 359.0, 640, 480), (589, 359));
         // Retrato 1080x2400: escala 1.6875, barras em cima/embaixo.
         assert_eq!(normalized_to_logical(0.5, 0.5, 1080, 2400), (320, 240));
         let (x, y) = normalized_to_logical(0.5, 0.05, 1080, 2400);
@@ -888,9 +894,10 @@ mod tests {
                 assert_eq!(hit_zones(&zones, x, y), Some(z.button),
                     "toque no centro de {:?} errou em {ww}x{wh}", z.button);
             }
-            // Controles ancorados embaixo (polegar), não no meio.
+            // Concepção 1: cluster agrupado sob L/R, sem vão
+            // enorme entre tela e controles em tela alta.
             let select = zones.iter().find(|z| z.button == TouchButton::Select).unwrap();
-            assert!(select.y + select.h >= lh - 80, "SELECT longe da base");
+            assert!(select.y < lh - 120, "SELECT colado na base");
         }
     }
 
@@ -924,7 +931,22 @@ mod tests {
         // Botão visual de 24px: toque a 20px do centro ainda acerta.
         let zones = vec![zone(TouchButton::A, 100, 100, 24, 24, "A")];
         assert_eq!(hit_zones(&zones, 112 + 20, 112), Some(TouchButton::A));
-        assert_eq!(hit_zones(&zones, 112 + 60, 112), None);
+        assert_eq!(hit_zones(&zones, 112 + 70, 112), None);
+    }
+
+    #[test]
+    fn botoes_padrao_maiores_e_ajuste_mantido() {
+        // Paisagem larga e retrato: A/B e D-pad nascem maiores;
+        // reduzir o ajuste continua encolhendo (80% < 100% < 130%).
+        for (lw, lh) in [(1067, 480), (640, 1351)] {
+            let a = |pct| layout(lw, lh, pct).into_iter()
+                .find(|z| z.button == TouchButton::A).unwrap().w;
+            assert!(a(100) >= 86, "A pequeno em {lw}x{lh}: {}", a(100));
+            assert!(a(80) < a(100) && a(130) >= a(100));
+            let up = layout(lw, lh, 100).into_iter()
+                .find(|z| z.button == TouchButton::Up).unwrap();
+            assert!(up.w >= 64, "D-pad pequeno em {lw}x{lh}");
+        }
     }
 
     #[test]

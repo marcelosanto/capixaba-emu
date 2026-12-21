@@ -68,70 +68,9 @@ impl Smoothing {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
-pub enum ColorProfile {
-    #[default]
-    Desligada,
-    Gba,
-    Gbc,
-}
-
-impl ColorProfile {
-    pub fn cycle(self, dir: i32) -> Self {
-        let all = [Self::Desligada, Self::Gba, Self::Gbc];
-        let i = all.iter().position(|&s| s == self).unwrap_or(0) as i32;
-        all[(i + dir).rem_euclid(3) as usize]
-    }
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Desligada => "Desligada",
-            Self::Gba => "GBA",
-            Self::Gbc => "GBC",
-        }
-    }
-    fn key(self) -> &'static str {
-        match self {
-            Self::Desligada => "desligada",
-            Self::Gba => "gba",
-            Self::Gbc => "gbc",
-        }
-    }
-    fn parse(s: &str) -> Option<Self> {
-        match s {
-            "desligada" => Some(Self::Desligada),
-            "gba" => Some(Self::Gba),
-            "gbc" => Some(Self::Gbc),
-            _ => None,
-        }
-    }
-}
-
-/// Filtro de escala 2x por software (task 78): roda no
-/// framebuffer nativo com saída reutilizada; desligado = GPU
-/// escala a textura nativa (custo zero de CPU).
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
-pub enum UpscaleMode {
-    #[default]
-    Desligado,
-    Xbr2,
-    Hqx2,
-}
-impl UpscaleMode {
-    pub fn cycle(self, dir: i32) -> Self {
-        let all = [Self::Desligado, Self::Xbr2, Self::Hqx2];
-        let i = all.iter().position(|&m| m == self).unwrap_or(0) as i32;
-        all[(i + dir).rem_euclid(3) as usize]
-    }
-    pub fn label(self) -> &'static str {
-        match self { Self::Desligado => "Desligado", Self::Xbr2 => "xBR 2x", Self::Hqx2 => "hq2x" }
-    }
-    fn key(self) -> &'static str {
-        match self { Self::Desligado => "desligado", Self::Xbr2 => "xbr", Self::Hqx2 => "hqx" }
-    }
-    fn parse(s: &str) -> Option<Self> {
-        match s { "desligado" => Some(Self::Desligado), "xbr" => Some(Self::Xbr2), "hqx" => Some(Self::Hqx2), _ => None }
-    }
-}
+// ColorProfile/UpscaleMode moram em crate::color (compartilhado
+// com o frontend eframe); re-exportados pra API do config não mudar.
+pub use crate::color::{ColorProfile, UpscaleMode};
 
 /// Ações remapeáveis do controle (task 67), na ordem do menu.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -325,7 +264,11 @@ impl Default for Settings {
             rewind: true,
             rewind_interval: 30,
             hardcore: false,
-            frameskip: Frameskip::Off,
+            // Auto por padrão (logs 21/12): só pula desenho com
+            // atraso acumulado, então jogo leve não muda e pesado
+            // (FF6/HP/Lodis) ganha sem o usuário caçar a opção.
+            // Config salvo continua mandando.
+            frameskip: Frameskip::Auto,
             speed_frameskip: true,
             slot: 1,
             auto_load_state: true,
@@ -747,12 +690,18 @@ impl Settings {
 
     /// True quando a LUT de cor muda algum pixel (perfil, saturação,
     /// brilho, contraste ou gamma fora do neutro).
+    pub fn color_params(&self) -> crate::color::ColorParams {
+        crate::color::ColorParams {
+            profile: self.color_profile,
+            saturation: self.saturation,
+            brightness: self.brightness,
+            contrast: self.contrast,
+            gamma_x10: self.gamma_x10,
+        }
+    }
+
     pub fn color_active(&self) -> bool {
-        self.color_profile != ColorProfile::Desligada
-            || self.saturation != 100
-            || self.brightness != 100
-            || self.contrast != 100
-            || self.gamma_x10 != 10
+        self.color_params().active()
     }
 }
 

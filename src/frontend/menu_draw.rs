@@ -26,7 +26,9 @@ impl App {
         // ajustável sobre a escala, teto na largura do canvas.
         if logical_h > logical_w && logical_h >= 620 {
             let pct = usize::from(self.settings.touch_profile(self.kind).portrait_game_pct);
-            dw = (dw * pct / 100).clamp(160, logical_w.max(160) as usize);
+            // Recuo lateral pra moldura do corpo aparecer dos
+            // dois lados da tela embutida (não colar na borda).
+            dw = (dw * pct / 100).clamp(160, (logical_w - 44).max(160) as usize);
             dh = dw * gh / gw;
             // Nunca aperta os controles abaixo de ~300px.
             let max_h = (logical_h - 310).max(200) as usize;
@@ -34,7 +36,12 @@ impl App {
                 dh = max_h;
                 dw = dh * gw / gh;
             }
-            let y = (8 + self.settings.pos_y).clamp(0, (logical_h - dh as i32).max(0));
+            // Tela mais pra baixo, perto dos controles (sensação
+            // Game Boy): encosta o fim do jogo no topo da área
+            // de controles ancorada embaixo, sem vão grande.
+            let anchor = (logical_h - 836 - dh as i32).max(56);
+            let y = (anchor + self.settings.pos_y)
+                .clamp(0, (logical_h - dh as i32).max(0));
             return SdlRect {
                 x: ((logical_w - dw as i32) / 2) as c_int,
                 y: y as c_int,
@@ -234,7 +241,9 @@ impl App {
     pub(super) fn draw_cheat_list(&self, canvas: &mut Canvas) {
         canvas.blend_rect(0, 0, SCREEN_W as i32, SCREEN_H as i32, 0x000000, 150);
         let (x, y, w, h) = (44, 14, 552, 452);
-        canvas.rounded(x, y, w, h, 14, Some((0x14202A, 242)), Some(0x2EC4B6));
+        canvas.rounded(x, y + 6, w, h, 20, Some((0x000000, 90)), None);
+            canvas.rounded(x, y, w, h, 20, Some((0x17242F, 248)), Some(0x2A4A52));
+            canvas.rounded(x + 18, y + 14, w - 36, 64, 14, Some((0x1C2E3A, 255)), None);
         canvas.text_centered_h(
             y + 14,
             30,
@@ -303,7 +312,105 @@ impl App {
 
     /// Desenha só a região suja (None = tudo): botão que acende
     /// não redesenha a camada inteira (performance, task 93).
+    /// Corpo do console (retrato estilo Game Boy / painéis
+    /// laterais na paisagem): desenhado na camada touch
+    /// cacheada, ao redor da tela — nunca sobre o jogo.
+    /// Região parcial redesenha só a interseção (botão que
+    /// acende não apaga o corpo nem cobre os vizinhos).
+    pub(super) fn draw_console_body(&self, canvas: &mut Canvas, region: Option<touch::Rect>) {
+        let (lw, lh) = (canvas.w as i32, canvas.h as i32);
+        let rect = |canvas: &mut Canvas, x: i32, y: i32, w: i32, h: i32, color: u32| {
+            let (mut x, mut y, mut w, mut h) = (x, y, w, h);
+            if let Some(r) = region {
+                let x2 = (x + w).min(r.x + r.w);
+                let y2 = (y + h).min(r.y + r.h);
+                x = x.max(r.x); y = y.max(r.y);
+                w = x2 - x; h = y2 - y;
+            }
+            if w > 0 && h > 0 {
+                canvas.blend_rect(x, y, w, h, color, 255);
+            }
+        };
+        if lh > lw && lh >= 620 {
+            // Retrato: corpo único do topo da tela até a base.
+            let dst = self.dst_rect();
+            let (bx, by, bw) = (8, (dst.y - 34).max(44), lw - 16);
+            let bh = lh - by - 8;
+            if region.is_none() {
+                canvas.rounded(bx, by, bw, bh, 28, Some((0x07333B, 255)), Some(0x146B6B));
+                canvas.rounded(bx + 10, by + 10, bw - 20, 54, 18, Some((0xFFFFFF, 14)), None);
+                // Moldura da tela embutida.
+                canvas.rounded(dst.x - 14, dst.y - 14, dst.w + 28, dst.h + 68, 18,
+                    Some((0x062A32, 255)), Some(0x146B6B));
+                // Recorte transparente da tela: a camada touch é
+                // composta SOBRE o jogo, então corpo/moldura não
+                // podem pintar o interior do dst (regressão
+                // 0.20.0a: tela preta, só MENU/FPS visíveis).
+                canvas.clear_rect(dst.x, dst.y, dst.w, dst.h);
+                // Menu aberto mora no overlay (640x480 no topo),
+                // composto ANTES desta camada: recorta o painel
+                // pra ele não sumir atrás do corpo (0.20.0a).
+                if self.menu_open {
+                    canvas.clear_rect(44, 14, 552, 452);
+                }
+                // Faixa do jogo dentro da moldura (concepção 1):
+                // título + salvamento automático abaixo da tela.
+                let title = truncate_to_width(&self.game_title, 17, dst.w - 90);
+                canvas.text_h(dst.x + 2, dst.y + dst.h + 10, 17, 0xD9FFF6, &title);
+                canvas.text_h(dst.x + 2, dst.y + dst.h + 32, 13, 0x1FE8C9,
+                    "Salvamento automático");
+                // Alto-falante decorativo (canto inferior).
+                for i in 0..5 {
+                    canvas.blend_rect(lw - 92 + i * 14, lh - 34, 7, 18, 0x0E2A2E, 255);
+                }
+            } else {
+                // Recompõe o corpo ao redor da tela na região suja.
+                rect(canvas, bx, by, bw, dst.y - 14 - by, 0x07333B);
+                rect(canvas, bx, dst.y + dst.h + 54, bw, by + bh - (dst.y + dst.h + 54), 0x07333B);
+                rect(canvas, bx, dst.y - 14, dst.x - 14 - bx, dst.h + 28, 0x07333B);
+                rect(canvas, dst.x + dst.w + 14, dst.y - 14,
+                    bx + bw - (dst.x + dst.w + 14), dst.h + 28, 0x07333B);
+                // Moldura nos 4 lados, nunca o interior da tela.
+                rect(canvas, dst.x - 14, dst.y - 14, dst.w + 28, 14, 0x062A32);
+                rect(canvas, dst.x - 14, dst.y + dst.h, dst.w + 28, 54, 0x062A32);
+                rect(canvas, dst.x - 14, dst.y, 14, dst.h, 0x062A32);
+                rect(canvas, dst.x + dst.w, dst.y, 14, dst.h, 0x062A32);
+                if self.menu_open {
+                    // Parcial não repinta por cima do painel.
+                    if let Some(r) = region {
+                        let x = r.x.max(44);
+                        let y = r.y.max(14);
+                        let w = (r.x + r.w).min(44 + 552) - x;
+                        let h = (r.y + r.h).min(14 + 452) - y;
+                        if w > 0 && h > 0 {
+                            canvas.clear_rect(x, y, w, h);
+                        }
+                    }
+                }
+            }
+        } else if lw > SCREEN_W as i32 {
+            // Paisagem larga: painéis integrados atrás dos
+            // controles laterais, jogo livre no centro.
+            let side = (lw - SCREEN_W as i32) / 2;
+            if region.is_none() {
+                canvas.rounded(4, 4, side - 8, lh - 8, 22, Some((0x18242E, 235)), Some(0x27555C));
+                canvas.rounded(lw - side + 4, 4, side - 8, lh - 8, 22, Some((0x18242E, 235)), Some(0x27555C));
+            } else {
+                rect(canvas, 4, 4, side - 8, lh - 8, 0x07333B);
+                rect(canvas, lw - side + 4, 4, side - 8, lh - 8, 0x07333B);
+            }
+        }
+    }
+
     pub(super) fn draw_touch_region(&self, canvas: &mut Canvas, region: Option<touch::Rect>) {
+        // Corpo/moldura atrás dos botões (cacheado; região
+        // parcial recompõe só a interseção).
+        if canvas.w == self.touch_layout_key.0 as usize
+            && canvas.h == self.touch_layout_key.1 as usize
+            && self.touch_dynamic()
+        {
+            self.draw_console_body(canvas, region);
+        }
         // Screenshot (canvas 640x480) usa o layout clássico do
         // perfil; a camada ao vivo usa as zonas do canvas dinâmico.
         let classic;
@@ -328,7 +435,7 @@ impl App {
         {
             let dst = self.dst_rect();
             let layout = touch::portrait_layout(
-                canvas.w as i32, canvas.h as i32, profile, dst.y + dst.h,
+                canvas.w as i32, canvas.h as i32, profile, dst.y + dst.h + 54,
             );
             if let Some(art) = layout.art {
                 if region.is_none_or(|r| r.intersects(art)) {
@@ -353,6 +460,20 @@ impl App {
                             0x7FA8A0, "CAPIXABA EMU");
                     }
                 }
+            }
+        }
+        // D-pad em cruz única (concepção 1): fundo em + ligando
+        // os braços; zonas/toque continuam os mesmos.
+        if profile.theme == TouchTheme::Capixaba && self.touch_dynamic() {
+            let arm = |b: TouchButton| zones.iter().find(|z| z.button == b);
+            if let (Some(u), Some(d), Some(l), Some(r)) =
+                (arm(TouchButton::Up), arm(TouchButton::Down),
+                 arm(TouchButton::Left), arm(TouchButton::Right))
+            {
+                canvas.rounded(u.x, u.y, u.w, d.y + d.h - u.y, 14,
+                    Some((0x07333B, base_alpha)), Some(0x146B6B));
+                canvas.rounded(l.x, l.y, r.x + r.w - l.x, l.h, 14,
+                    Some((0x07333B, base_alpha)), Some(0x146B6B));
             }
         }
         for z in zones {
@@ -433,7 +554,9 @@ impl App {
         } else if self.menu_open {
             canvas.blend_rect(0, 0, SCREEN_W as i32, SCREEN_H as i32, 0x000000, 150);
             let (x, y, w, h) = (44, 14, 552, 452);
-            canvas.rounded(x, y, w, h, 14, Some((0x14202A, 242)), Some(0x2EC4B6));
+            canvas.rounded(x, y + 6, w, h, 20, Some((0x000000, 90)), None);
+            canvas.rounded(x, y, w, h, 20, Some((0x17242F, 248)), Some(0x2A4A52));
+            canvas.rounded(x + 18, y + 14, w - 36, 64, 14, Some((0x1C2E3A, 255)), None);
             canvas.text_centered_h(
                 y + 14,
                 30,
@@ -461,7 +584,7 @@ impl App {
             let mut tx = x + (w - total) / 2;
             for (i, tab) in TABS.iter().enumerate() {
                 if i == self.tab {
-                    canvas.rounded(tx, tab_y, widths[i], 28, 8, Some((0x1D4A44, 255)), Some(0x2EC4B6));
+                    canvas.rounded(tx, tab_y, widths[i], 30, 15, Some((0x1E5A52, 255)), None);
                 }
                 let color = if i == self.tab { 0xFFFFFF } else { 0x8FA8AE };
                 let tw = font::text_width(tab, 16) as i32;
@@ -479,7 +602,8 @@ impl App {
                 let iy = y + 110 + (row - start_row) as i32 * 24;
                 let selected = row == self.selected[self.tab];
                 if selected {
-                    canvas.rounded(x + 20, iy - 4, w - 40, 27, 8, Some((0x1D4A44, 255)), None);
+                    canvas.rounded(x + 20, iy - 4, w - 40, 27, 10, Some((0x1E3D46, 255)), None);
+                    canvas.rounded(x + 20, iy - 4, 5, 27, 2, Some((0x2EC4B6, 255)), None);
                     canvas.text_h(x + 32, iy, 19, 0x2EC4B6, ">");
                 }
                 let (label, value) = self.menu_row(self.tab, row);

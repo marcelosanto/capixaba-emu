@@ -552,21 +552,21 @@ fn escala_destino_e_posicao() {
 #[test]
 fn lut_de_cor_neutra_e_ajustes() {
     // Neutro: identidade a menos da quantização RGB555.
-    let lut = ColorLut::build(&Settings::default());
+    let lut = ColorLut::build(&Settings::default().color_params());
     assert_eq!(lut.map(0xFF0000), 0xFF0000);
     assert_eq!(lut.map(0x00FF00), 0x00FF00);
     assert_eq!(lut.map(0x808080), 0x848484);
     // Brilho 50% escurece; gamma 1.6 clareia o meio-tom.
     let mut s = Settings { brightness: 50, ..Settings::default() };
-    assert!(ColorLut::build(&s).map(0xFFFFFF) < 0x808080 + 0x010101);
+    assert!(ColorLut::build(&s.color_params()).map(0xFFFFFF) < 0x808080 + 0x010101);
     s = Settings { gamma_x10: 16, ..Settings::default() };
-    assert!(ColorLut::build(&s).map(0x808080) > 0x808080);
+    assert!(ColorLut::build(&s.color_params()).map(0x808080) > 0x808080);
     // Saturação 50% aproxima os canais; perfil GBA escurece meios-tons.
     s = Settings { saturation: 50, ..Settings::default() };
-    let px = ColorLut::build(&s).map(0xFF0000);
+    let px = ColorLut::build(&s.color_params()).map(0xFF0000);
     assert!((px >> 8) & 0xFF > 0x20 && px >> 16 < 0xFF, "{px:06x}");
     s = Settings { color_profile: config::ColorProfile::Gba, ..Settings::default() };
-    let lut = ColorLut::build(&s);
+    let lut = ColorLut::build(&s.color_params());
     assert_eq!(lut.map(0xFFFFFF), 0xFFFFFF); // branco preservado
     let px = lut.map(0x808080);
     assert!(px < 0x808080 && px > 0x606060, "{px:06x}"); // meio-tom escurece
@@ -636,7 +636,7 @@ fn bench_video() {
         ..Settings::default()
     };
     let t = Instant::now();
-    let lut = ColorLut::build(&s);
+    let lut = ColorLut::build(&s.color_params());
     println!("LUT build: {:?}", t.elapsed());
     let fb: Vec<u32> = (0..240 * 160).map(|i| (i * 2654435761) & 0xFFFFFF).collect();
     let mut out = Vec::with_capacity(fb.len());
@@ -1637,7 +1637,7 @@ fn screenshot_touch_layouts() {
     let prefix = std::env::var("CAPIXABA_TOUCH_SHOT").unwrap_or_else(|_| "/tmp/touch".into());
     for (name, lw, lh, theme) in [
         ("paisagem", 1067, 480, TouchTheme::Capixaba),
-        ("retrato", 640, 853, TouchTheme::Capixaba),
+        ("retrato", 640, 1351, TouchTheme::Capixaba),
         ("classico", 1067, 480, TouchTheme::Classico),
         ("escuro", 1067, 480, TouchTheme::Escuro),
         ("colorido", 1067, 480, TouchTheme::Colorido),
@@ -1655,17 +1655,30 @@ fn screenshot_touch_layouts() {
         app.set_touch_layout(lw, lh);
         let mut canvas = Canvas::sized(lw as usize, lh as usize);
         canvas.fill(0x101418);
-        let (ox, oy) = touch::origin(lw, lh);
-        // Área do jogo 640x480 com degradê simples.
-        for y in 0..480 {
-            for x in 0..640 {
-                let r = (x * 255 / 640) as u32;
-                let g = (y * 255 / 480) as u32;
-                canvas.px[(oy as usize + y) * lw as usize + ox as usize + x] =
+        // Jogo no dst real com degradê, camada touch composta
+        // por cima com alfa — igual à apresentação SDL.
+        let dst = app.dst_rect();
+        for y in 0..dst.h {
+            for x in 0..dst.w {
+                let r = (x * 255 / dst.w.max(1)) as u32;
+                let g = (y * 255 / dst.h.max(1)) as u32;
+                canvas.px[(dst.y + y) as usize * lw as usize + (dst.x + x) as usize] =
                     (r << 16) | (g << 8) | 0x60;
             }
         }
-        app.draw_touch(&mut canvas);
+        let mut layer = Canvas::sized(lw as usize, lh as usize);
+        app.draw_touch_layer(&mut layer);
+        for (d, src) in canvas.px.iter_mut().zip(&layer.px) {
+            let a = src >> 24;
+            if a == 255 {
+                *d = src & 0x00FF_FFFF;
+            } else if a > 0 {
+                let mix = |s: u32, b: u32| (s * a + b * (255 - a)) / 255;
+                *d = (mix((src >> 16) & 0xFF, (*d >> 16) & 0xFF) << 16)
+                    | (mix((src >> 8) & 0xFF, (*d >> 8) & 0xFF) << 8)
+                    | mix(src & 0xFF, *d & 0xFF);
+            }
+        }
         let mut ppm = format!("P6\n{lw} {lh}\n255\n").into_bytes();
         for px in &canvas.px {
             ppm.extend_from_slice(&[(px >> 16) as u8, (px >> 8) as u8, *px as u8]);
@@ -2170,7 +2183,7 @@ fn retrato_jogo_no_topo_proporcao_e_rotacao_sem_reiniciar() {
     let mut app = App::new(rom.into(), Kind::Gba, f.0.clone(), &opts).unwrap();
     app.set_touch_layout(640, 1080);
     let dst = app.dst_rect();
-    assert!(dst.y <= 20 && dst.w >= 480, "jogo no topo: {dst:?}");
+    assert!(dst.y >= 40 && dst.w >= 480, "tela embutida perto dos controles: {dst:?}");
     assert!(app.touch_zones.iter()
         .filter(|z| z.button != TouchButton::Menu)
         .all(|z| z.y >= dst.y + dst.h));
@@ -2204,6 +2217,64 @@ fn camada_touch_redesenha_so_regiao_do_botao() {
     app.touch_fingers.push((1, TouchButton::A));
     let dirty = app.draw_touch_layer(&mut canvas).expect("botão acendeu");
     assert!(dirty.w < 200 && dirty.h < 200, "região suja grande demais: {dirty:?}");
+}
+
+#[test]
+fn retrato_corpo_nao_cobre_tela_do_jogo() {
+    // Regressão 0.20.0a (One Macro 720x1520 -> lógico
+    // 640x1351): corpo/moldura opacos na camada touch, que é
+    // composta sobre o jogo, apagavam a tela inteira.
+    let f = Fixture::new();
+    let opts = PlayOptions { touch: true, ..f.opts() };
+    let rom = vec![0u8; 0x8000];
+    let mut app = App::new(rom.into(), Kind::Gba, f.0.clone(), &opts).unwrap();
+    app.touch_visible = true;
+    app.set_touch_layout(640, 1351);
+    let dst = app.dst_rect();
+    assert!(dst.x >= 14 && dst.x + dst.w <= 640 - 14, "moldura cabe: {dst:?}");
+    let mut layer = Canvas::sized(640, 1351);
+    assert!(app.draw_touch_layer(&mut layer).is_some());
+    // Interior da tela transparente (jogo aparece); moldura e
+    // corpo opacos ao redor.
+    let px = |x: i32, y: i32| layer.px[y as usize * 640 + x as usize];
+    for (x, y) in [
+        (dst.x + 2, dst.y + 2),
+        (dst.x + dst.w / 2, dst.y + dst.h / 2),
+        (dst.x + dst.w - 3, dst.y + dst.h - 3),
+    ] {
+        assert_eq!(px(x, y) >> 24, 0, "tela coberta em {x},{y}");
+    }
+    assert_eq!(px(dst.x - 7, dst.y + dst.h / 2) >> 24, 255, "moldura lateral");
+    assert_eq!(px(320, dst.y + dst.h + 60) >> 24, 255, "corpo abaixo da tela");
+    // Composição sobre frame visível: centro continua a cor do jogo.
+    let mut frame = Canvas::sized(640, 1351);
+    frame.fill(0x336699);
+    for (dst_px, src) in frame.px.iter_mut().zip(&layer.px) {
+        let a = src >> 24;
+        if a == 255 {
+            *dst_px = src & 0x00FF_FFFF;
+        } else if a > 0 {
+            let mix = |s: u32, d: u32| (s * a + d * (255 - a)) / 255;
+            *dst_px = (mix((src >> 16) & 0xFF, (*dst_px >> 16) & 0xFF) << 16)
+                | (mix((src >> 8) & 0xFF, (*dst_px >> 8) & 0xFF) << 8)
+                | mix(src & 0xFF, *dst_px & 0xFF);
+        }
+    }
+    let center = frame.px[(dst.y + dst.h / 2) as usize * 640 + 320];
+    assert_eq!(center, 0x336699, "frame visível no centro da tela");
+    // Região parcial (botão acende) também não cobre a tela.
+    app.touch_fingers.push((1, TouchButton::Menu));
+    let dirty = app.draw_touch_layer(&mut layer).expect("MENU acendeu");
+    assert!(dirty.y + dirty.h <= dst.y + dst.h);
+    let top = layer.px[(dst.y + 4) as usize * 640 + (dst.x + dst.w / 2) as usize];
+    assert_eq!(top >> 24, 0, "parcial cobriu a tela");
+    // Menu aberto: painel do overlay visível através da camada.
+    app.menu_open = true;
+    assert!(app.draw_touch_layer(&mut layer).is_some());
+    let panel = layer.px[200 * 640 + 320];
+    assert_eq!(panel >> 24, 0, "menu coberto pelo corpo");
+    app.menu_open = false;
+    assert!(app.draw_touch_layer(&mut layer).is_some());
 }
 
 #[test]
