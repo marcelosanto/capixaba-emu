@@ -1,3 +1,0 @@
-Infinite Time	820016A8 1068
-Infinite Time For Passengers	820016AC 1068
-Max Fare Multiplier	820016A0 FFFF

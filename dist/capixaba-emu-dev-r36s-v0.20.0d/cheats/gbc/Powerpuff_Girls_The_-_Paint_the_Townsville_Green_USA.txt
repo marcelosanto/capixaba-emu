@@ -1,7 +1,0 @@
-Infinite Black Chemical X	01634CCC
-Have Blossom Hotline	010158CC
-Have Buttercups Hotline	010159CC
-Have Bubbles Hotline	01015ACC
-Infinite Lives	010950CC
-Infinite Flight	015A4ACC
-Infinite Health	010914D0

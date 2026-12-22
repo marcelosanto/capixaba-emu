@@ -1,5 +1,0 @@
-Infinite Hearts	010659C8
-Infinite Martian Ammo	016360CA
-Infinite Life Atom	016362C8
-Max Gold	01E77DC8+01037EC8
-Infinite Martian Ammo	016260C8

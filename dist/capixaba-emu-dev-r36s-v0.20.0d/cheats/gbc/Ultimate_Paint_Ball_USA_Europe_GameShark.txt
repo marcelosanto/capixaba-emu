@@ -1,4 +1,0 @@
-Infinite Lives	010931C1
-Infinite Health	012032C1
-Infinite Paint Balls	010934C1+010935C1
-Infinite Grenades	010936C1+010937C1

@@ -1,3 +1,0 @@
-Stop Timer	82005FB8 0000
-Max Chance Gauge	3200C939 002B
-All Stages	32008334 0006

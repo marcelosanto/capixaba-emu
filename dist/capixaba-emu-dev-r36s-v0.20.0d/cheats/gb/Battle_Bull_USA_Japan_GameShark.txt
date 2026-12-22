@@ -1,3 +1,0 @@
-Infinite Money	019934C8
-Infinite Lives	01092EC8
-Infinite Time	0143ADC5

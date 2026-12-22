@@ -1,4 +1,0 @@
-You have 99 pts.	01999DC4
-Com Score Is Always 0	01009EC4
-Your Team Modifier	010040C4
-Com's Team Modifier	010041C4

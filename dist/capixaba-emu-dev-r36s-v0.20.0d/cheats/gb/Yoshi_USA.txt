@@ -1,3 +1,0 @@
-Pause The Game Without Clearing The Screen	010B96C6
-Maximum Points	01991FC6
-Falling Object Modifier	010009C2

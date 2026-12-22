@@ -1,3 +1,0 @@
-Infinite Lives	3200078C 0009
-0 Total Deaths	3200078E 0000
-Run Very Fast	32000792 00F0

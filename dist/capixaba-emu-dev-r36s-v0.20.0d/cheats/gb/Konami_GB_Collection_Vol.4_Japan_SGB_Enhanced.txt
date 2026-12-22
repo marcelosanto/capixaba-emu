@@ -1,8 +1,0 @@
-Infinite Lives	010280C9
-Infinite Time	019980CC
-Infinite Hearts	016386CC
-Infinite Health	010C89CC
-Infinite Time	016325C5
-Always Have Shield	010C08C0
-Max Speed	01FF19C2
-Easy Win	0101D6C6

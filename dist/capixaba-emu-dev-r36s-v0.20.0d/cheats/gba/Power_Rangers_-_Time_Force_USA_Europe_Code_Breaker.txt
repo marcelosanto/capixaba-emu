@@ -1,3 +1,0 @@
-Max Special Meter	8200229C 4000
-Infinite Health	8200225C 03E7
-Infinite Continues	82000030 0063

@@ -1,6 +1,0 @@
-Infinite Health	010452CE
-Have Map	010154CE
-Have Locator	010155CE
-Have Recovery	010156CE
-Have Surrender	010157CE
-All Levels	010758CE

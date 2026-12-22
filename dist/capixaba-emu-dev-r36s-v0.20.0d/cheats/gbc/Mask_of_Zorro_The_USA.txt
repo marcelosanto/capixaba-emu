@@ -1,2 +1,0 @@
-Infinite Health	017646C0
-Mega Jump [Turn Off Switch To Come Back Down]	016C9DC6

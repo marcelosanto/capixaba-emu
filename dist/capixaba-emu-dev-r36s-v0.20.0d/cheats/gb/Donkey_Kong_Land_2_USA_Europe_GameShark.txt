@@ -1,6 +1,0 @@
-Less Enemies	012017C0
-Some Objects Are Missing	0177D3DD
-No Enemies In Level	0104D5DE
-Barrels Appear Through Level Randomly	0104F4DE
-Character Stays In Same Position/Acts Normally	0104B4DE
-Invincible	012530DF

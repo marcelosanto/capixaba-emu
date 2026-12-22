@@ -1,9 +1,0 @@
-Infinite Strikes	01004AC4
-Infinite Balls	01004BC4
-Infinite Outs	01004CC4
-Team 1 Score Modifier	010047C4
-Team 2 Score Modifier	010048C4
-Inning Modifier	010045C4
-Pitcher Modifier Team 1	010069C4
-Pitcher Modifier Team 2	01006AC4
-Start In Bottom Of Inning	010146C4

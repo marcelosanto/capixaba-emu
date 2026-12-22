@@ -1,4 +1,0 @@
-Infinite Energy P1	01904DC6
-Infinite Time Outside Ring	010011DD
-Quick Pin	01030DDD
-P2 No Energy	010A4CC7+010A4DC7

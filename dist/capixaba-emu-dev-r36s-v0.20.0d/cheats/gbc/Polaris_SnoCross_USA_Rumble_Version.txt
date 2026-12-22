@@ -1,2 +1,0 @@
-Infinite Points	010FAEC2
-Always Place 1st	010199C8

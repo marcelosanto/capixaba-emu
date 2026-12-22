@@ -1,3 +1,0 @@
-Invincible	83005274 0040
-Infinite Lives	33005282 0009
-Access All Visions	320008AA 00CC

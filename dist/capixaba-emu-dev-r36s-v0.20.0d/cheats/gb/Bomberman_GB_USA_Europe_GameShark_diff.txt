@@ -1,3 +1,0 @@
-Infinite Time	010433C0
-Infinite Lives	010306C1
-Invincibility	015922C8

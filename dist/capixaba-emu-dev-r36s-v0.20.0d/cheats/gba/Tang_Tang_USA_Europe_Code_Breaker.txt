@@ -1,3 +1,0 @@
-Infinite Lives	320014E0 0003
-Infinite Power Bolts	3200273C 0003
-Infinite Time	82003920 03E8

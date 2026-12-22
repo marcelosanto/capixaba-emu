@@ -1,2 +1,0 @@
-Infinite Health	3200074A 0008
-Have All Weapons	8201ED74 0FFF

@@ -1,5 +1,0 @@
-Always Have Max Money (Only Use 1 Money Code At A Time)	83002ABC FFFF
-Have All Monuments	33000598 00FF
-Have All Power Plants	33000580 00FF+33000582 00FF
-Have All Road Types	33000588 00FF
-Have All Ports	33000596 00FF

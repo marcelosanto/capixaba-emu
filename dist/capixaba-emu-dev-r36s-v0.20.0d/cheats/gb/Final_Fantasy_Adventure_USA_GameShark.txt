@@ -1,4 +1,0 @@
-HP Modifier	01FFB2D7
-Infinite Gold	01FFBED7
-Willpower Meter Always Full	014058D8
-Level 99	0163BAD7

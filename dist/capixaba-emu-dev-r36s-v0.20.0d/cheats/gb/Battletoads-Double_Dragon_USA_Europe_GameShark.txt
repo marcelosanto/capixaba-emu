@@ -1,2 +1,0 @@
-Infinite Lives	01050EC6
-Infinite Health P1	01380DC6

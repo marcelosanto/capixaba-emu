@@ -1,3 +1,0 @@
-Infinite Lives	0103C7C0
-Unlimited Energy	0104C8C0
-Level Modifier	0100C2C0

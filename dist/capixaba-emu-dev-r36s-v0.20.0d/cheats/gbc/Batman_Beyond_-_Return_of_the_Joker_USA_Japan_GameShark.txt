@@ -1,2 +1,0 @@
-Infinite Health	0140F6CA
-Infinite Lives	0109F7CA

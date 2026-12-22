@@ -1,6 +1,0 @@
-Infinite Energy P1	014020DD
-Player 1 Is Shao Khan	010901DD
-P1 No Energy	010020DD
-Infinite Continues	010513DE
-Player 2 Invincible	014060DD
-Player 2 No Health (Instant Death)	010060DD

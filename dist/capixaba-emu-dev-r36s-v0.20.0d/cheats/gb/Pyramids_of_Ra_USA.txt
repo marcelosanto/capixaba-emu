@@ -1,2 +1,0 @@
-Automatically Beat Levels	0125CAC3+0125CBC3
-Skip Large Chunks of Levels	01FF45C4+01FF44C4

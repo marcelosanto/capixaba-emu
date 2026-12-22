@@ -1,3 +1,0 @@
-Infinite Energy	01095ACF
-Infinite Lives	0103E7CE
-Stop Timer	013607CF

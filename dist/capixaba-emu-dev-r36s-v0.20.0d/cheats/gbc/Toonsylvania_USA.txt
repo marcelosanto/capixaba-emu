@@ -1,4 +1,0 @@
-Infinite Lives	0109E7CA
-Infinite Life Points	0103E6CA
-Infinite Ammo	0109FACA
-Infinite Quest Objects	0109EECA

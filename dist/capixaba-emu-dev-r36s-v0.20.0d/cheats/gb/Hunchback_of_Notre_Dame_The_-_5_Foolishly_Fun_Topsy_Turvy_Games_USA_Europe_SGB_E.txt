@@ -1,2 +1,0 @@
-Level Modifier	01000BC3
-Infinite Time	01805FD7

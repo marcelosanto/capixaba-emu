@@ -1,2 +1,0 @@
-Time Always In Zero	013082C0
-Always Full Meter	012055C0

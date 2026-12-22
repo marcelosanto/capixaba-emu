@@ -1,2 +1,0 @@
-Infinite LP	82923AF8 270F
-Enable Super Power	32023B00 0008

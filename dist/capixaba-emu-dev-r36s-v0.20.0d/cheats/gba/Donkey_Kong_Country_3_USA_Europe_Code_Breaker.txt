@@ -1,3 +1,0 @@
-Infinite Lives	33000458 0063
-Max Bananas	830004AE 03E7
-Max Sliver Coins	330004E4 0063

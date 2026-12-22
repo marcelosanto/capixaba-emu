@@ -1,3 +1,0 @@
-Infinite Health	830049DF 270F
-Have All Rumors	330049A3 00FF
-Max Money	83006E50 C350

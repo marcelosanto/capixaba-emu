@@ -1,2 +1,0 @@
-Infinite Energy	0102BCD6
-Bosses Have No Energy	0101DDD6

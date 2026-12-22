@@ -1,5 +1,0 @@
-Infinite Lives P1	33002C60 0063
-Quick Score Gain P1	83002C64 FFFF
-Max Score P1	83002C64 E0FF+83002C66 05F5
-Infinite Continues	33001A84 0063
-Invincibility	33002CA0 0063

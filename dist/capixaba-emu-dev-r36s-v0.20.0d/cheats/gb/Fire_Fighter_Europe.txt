@@ -1,5 +1,0 @@
-Infinite Water	01FFF3C2
-Infinite Lives	0103AEC2
-Freeze Time	0100B6C2
-Infinite Energy	0104EBC2
-Invincibility	0165BDC2

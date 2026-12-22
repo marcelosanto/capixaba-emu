@@ -1,3 +1,0 @@
-Felony's Received Modifier	01006AD8
-Infinite Time	01FF72D8+01FF75D8
-Infinite Damage	010068D8

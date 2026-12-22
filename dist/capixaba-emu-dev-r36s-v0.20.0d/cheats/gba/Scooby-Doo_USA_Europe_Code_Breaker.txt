@@ -1,9 +1,0 @@
-Scooby/Shaggy Infinite Health	8201FAC0 4040
-Velma/Fred Infinite Health	8201FAC2 4040
-Shaggy Stamina/Daphne Infinite Health	8201FAC4 4040
-LFred/Daphne Stamina	8201FAC8 4040
-Selma Stamina	8201F9E8 0040
-Have 100 Tokens	8201FAD4 0064
-Have Mojo Balls	8201FAE2 0A02
-Infinite Time On Chests/Mini Games	82001804 0040
-Infinite Tries On Musical Mayhem (Timer Must Be On)	82001074 0000

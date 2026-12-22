@@ -1,3 +1,0 @@
-No Continues Used	010058CF
-Opponent Never Gains Power	0100EDC1
-0 Speed	0100BAC0

@@ -1,6 +1,0 @@
-Low Timer	82014592 0000
-Human Never Out Of Breath P1	82013D28 FFFF
-CPU Can't Do Grapple Moves	83004340 FFFF
-CPU Is Weak	820140CC 0000
-Human Is Strong	82013D24 FFFF
-Infinite Creation Points	82013F5C 03E7

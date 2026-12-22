@@ -1,2 +1,0 @@
-Infinite Time	016371C3
-Infinite Lives	0103EFC0

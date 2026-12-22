@@ -1,3 +1,0 @@
-Infinite Lives	0108E3CB
-Level Modifier	0100E4CB
-Infinite Time	01993AC9

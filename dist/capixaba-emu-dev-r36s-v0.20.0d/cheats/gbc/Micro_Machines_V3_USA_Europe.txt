@@ -1,1 +1,0 @@
-Stop Timer	0100DAC7+0100DDC7

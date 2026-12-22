@@ -1,6 +1,0 @@
-Infinite Grenades	010301C5
-Infinite Powerline	010304C5
-Infinite Bullets	0103FEC4
-Infinite Buzzsaws	0103C3C5
-Infinite Lives	0103DDC5
-Infinite Time	0109C9C5

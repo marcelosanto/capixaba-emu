@@ -1,7 +1,0 @@
-Invincible	83000130 0064
-Infinite Health	33000139 0005
-Infinite Lives	3300013C 0009
-Infinite Dynamite	33000A84 0009
-Max Score	83002AF6 FFFF
-Infinite Oxygen	83002B24 0E10
-Have Plunger	83002AFA 6302

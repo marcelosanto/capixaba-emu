@@ -1,2 +1,0 @@
-Freeze Time	0100DAC5
-Infinite Lives	0103E0C3

@@ -1,6 +1,0 @@
-Infinite Health	010343DF
-Infinite Lives	010345DF
-Infinite Bullets	01FF46DF
-Have SAPDS Gun	01064EDF
-Invincibility	010109C2
-Rapid Fire	0100D3C2

@@ -1,4 +1,0 @@
-Infinite Lives	010921DE
-Invincibility	010117D1
-Never Lose Balloons	010211D1
-Invincibility P-Balloon	010501D1

@@ -1,8 +1,0 @@
-Home Team Infinite Time-Outs	3200774C 0003
-Home Team No Time-Outs	3200774C 0000
-Away Team Infinite Time-Outs	3200774D 0003
-Away Team No Time-Outs	3200774D 0000
-Infinite Time	32008709 0031
-Infintite Play Time	32007664 0031
-Always 1st Down	320091E8 0001
-Always 4th Down	320091E8 0004

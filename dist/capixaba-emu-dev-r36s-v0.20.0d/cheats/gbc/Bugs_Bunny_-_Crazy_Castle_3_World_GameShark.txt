@@ -1,2 +1,0 @@
-Infinite Lives	0109B4C3
-Max Keys On Pick-Up	010842DC

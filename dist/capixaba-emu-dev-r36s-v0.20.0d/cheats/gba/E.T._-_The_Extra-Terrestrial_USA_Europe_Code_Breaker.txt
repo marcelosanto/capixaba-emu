@@ -1,2 +1,0 @@
-Infinite Health	830007E0 2000
-Infinite Continues	33002CEB 0008

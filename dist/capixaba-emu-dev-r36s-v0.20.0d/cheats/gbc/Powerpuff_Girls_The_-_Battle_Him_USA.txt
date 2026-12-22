@@ -1,3 +1,0 @@
-Infinite Black Chemical X	010158CC
-Infinite Lives	01025CCC
-Level Modifier	0100B0C0

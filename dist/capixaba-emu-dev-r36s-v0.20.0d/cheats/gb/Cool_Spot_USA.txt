@@ -1,4 +1,0 @@
-Infinite Lives	0109E4DB
-Infinite Energy	0107DADB
-Infinite Time	013197DB
-Invincibility	01028DDB

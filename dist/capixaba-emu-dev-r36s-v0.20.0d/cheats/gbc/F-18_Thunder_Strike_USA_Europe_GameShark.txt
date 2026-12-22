@@ -1,3 +1,0 @@
-Infinite Fuel	01FF8BCA+01FF8DCA
-Infinite Sparrow Missiles	016387CA
-Infinite Sidewinder Missiles	016388CA

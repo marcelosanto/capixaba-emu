@@ -1,4 +1,0 @@
-Infinite Lives	010641D6
-Can Always Eat Ghosts	0100FEC1+0101FDC1+0102FCC1+0103FBC1
-No Music	0128F8CA
-Infinite Power Pill Time	01FF58D6

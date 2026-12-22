@@ -1,2 +1,0 @@
-Infinite Time	330054A4 0064
-Line Never Breaks	330050AA 00FF

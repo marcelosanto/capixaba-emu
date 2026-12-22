@@ -1,3 +1,0 @@
-Infinite Lives	01050BC0
-Automatically finish stage	01000CC0
-Infinite Time	01120DC0

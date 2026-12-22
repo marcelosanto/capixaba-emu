@@ -1,2 +1,0 @@
-Infinite Energy	011869CA
-Enemy Dies Automatically	0100A9CA

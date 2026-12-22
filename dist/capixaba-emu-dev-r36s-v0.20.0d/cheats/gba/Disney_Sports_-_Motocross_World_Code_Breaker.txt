@@ -1,6 +1,0 @@
-Always Place 1st	32013104 0000
-Infinite Turbo	82013136 2710+32013C50 00FF
-Max Trick Gauge	32013138 00C8
-Time Always 0:00	820139B0 0000
-Max Score	82013C10 FFFF
-Unlock Extra Options	320017A8 0001

@@ -1,6 +1,0 @@
-Infinite Health	830057AE 2000
-Infinite Lives	330008D0 0005
-Invincible	330055E8 0020
-Max Gold	830054E0 270F
-Infinite Big Cannon Balls	330054DE 0009
-Infinite Ammo Gun	33005479 0009

@@ -1,9 +1,0 @@
-Infinite Nitro Boost	010892C7
-Fast Music	010103C1
-Slow Music	01FF03C1
-Infinite Time	012881C8
-Levels Aren't What they Seem	010189C7
-Have Tire	010193C7
-Have Jet	010194C7
-Faster Bike	01FF95C7
-3 Minibikers Follow You	0103AAC7

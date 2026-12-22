@@ -1,2 +1,0 @@
-Freeze Time	01782FC0
-Invincibility	0101DFC0

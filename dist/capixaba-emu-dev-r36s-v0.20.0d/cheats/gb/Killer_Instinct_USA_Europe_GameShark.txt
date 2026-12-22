@@ -1,3 +1,0 @@
-Infinite Health	01FF5AC4
-Ultra Fast Speed	010035C4
-Stop Timer	01800AC4

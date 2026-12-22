@@ -1,4 +1,0 @@
-Infinite Special Attacks	010548C1
-Freeze Timer	01201FC2
-Stage Select	010C37C1
-Infinite Lives	010245C1

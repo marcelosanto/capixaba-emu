@@ -1,6 +1,0 @@
-Home Team Score Modifier	010052CA
-Away Team Score Modifier	010050CA
-Time Modifier (Seconds)	010065D9
-Time Modifier (Minutes)	010066D9
-Total Score Modifier (1st Player)	010050D9
-Total Score Modifier (2nd Player)	010052D9

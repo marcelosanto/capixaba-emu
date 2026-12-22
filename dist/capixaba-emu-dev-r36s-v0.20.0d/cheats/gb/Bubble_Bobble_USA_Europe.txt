@@ -1,5 +1,0 @@
-Infinite Lives	010900C4
-Invincibility	010002C4
-Infinite Time	011E00DC
-Choose any Starting Round on the Main Menu - Normal Levels	016301C2+010002C2
-Choose any Starting Round on the Main Menu - Expert Levels	016301C2+010802C2

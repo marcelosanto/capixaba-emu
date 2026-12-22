@@ -1,8 +1,0 @@
-Infinite Energy	01989EDE
-Infinite Lives	010334DF
-Infinite PCs	01C83DDF
-Infinite TA	0198A4DE
-All Weapons	01FF9CDE+011F9DDE
-Infinite P-Chips	01E73DDF+01033EDF
-Infinite Weapon Power	01002EC2
-Have Turbo Arm At Max Power	010233DF

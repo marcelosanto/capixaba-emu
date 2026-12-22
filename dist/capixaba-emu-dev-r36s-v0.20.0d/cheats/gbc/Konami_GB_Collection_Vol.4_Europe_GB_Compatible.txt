@@ -1,6 +1,0 @@
-Infinite Time	016325C5
-Infinite Health	010D89CC
-Infinite Hearts	019A86CC
-Infinite Lives	0199C5C8
-Infinite Time	010D82CC
-Infinite Lives	019980C9

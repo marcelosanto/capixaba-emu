@@ -1,7 +1,0 @@
-Infinite Time	83000B54 4500
-Have Bonus Packages	83001A30 0202+33001A32 0002
-Have T O Y Letters	83001A34 0101+33001A33 0001
-Have Mini Marios In Box	33001BA0 0006
-Infinite Lives	33000BBC 0009
-Infinite Key Time	83001A80 0300
-Infinite Health	33003528 0006

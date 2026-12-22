@@ -1,6 +1,0 @@
-Infinite Time	0101E4C3
-Infinite Boosts	010206C4
-Quckly Reach The Boss	010050C2
-Max Speed	01FF58C2
-Infinite Time	0128A3C7
-Infinite Nitros	0102CFC7

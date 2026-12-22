@@ -1,5 +1,0 @@
-Infinite Lives	33002FBE 0006
-Spectator Mode (CPU Plays For You)	33002FC4 0002
-Invincible P1	33002FCA 0096
-Invincible P2	33002FE6 009E
-Access All Rounds	33001EFA 0064+33003030 0064

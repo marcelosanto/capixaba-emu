@@ -1,3 +1,0 @@
-Infinite Lives (1st Time Playing Only)	82015434 0063
-Quick Score Gain (1st Time Playing Only)	82015438 FFFF
-Max Score (1st Time Playing Only)	82015438 423F+8201543A 000F

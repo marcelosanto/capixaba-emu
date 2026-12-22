@@ -1,2 +1,0 @@
-Always 1st Down	01017EC4
-Always 4th Down	01047EC4

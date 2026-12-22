@@ -1,6 +1,0 @@
-Infinite Sweets	32004EBB 0009
-Have Radio	82004EF2 0121
-Have 99 Stars	3203DF54 0063
-99 Sheep Saved	3203DF54 0063
-No Sheep Loses	820041B6 0000
-All Sheep Saved	8203DF40 000A

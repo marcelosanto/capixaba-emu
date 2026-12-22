@@ -1,3 +1,0 @@
-Infinite Lives	8300234E 0004+83002350 0004
-Max Money Earned	83004770 00FF
-Always Low Time	830056CC 0000

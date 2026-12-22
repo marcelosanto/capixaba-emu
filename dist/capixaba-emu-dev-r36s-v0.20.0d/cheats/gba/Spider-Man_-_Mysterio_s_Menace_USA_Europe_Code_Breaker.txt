@@ -1,5 +1,0 @@
-Infinite Web Cartridges	8200317C 0003
-Infinite Web Meter	82003184 0064
-Infinite Health	82003158 0096
-Infinite Lives	820000B8 000A
-Have Armor Suit	32003178 0096

@@ -1,9 +1,0 @@
-Infinite Fire	01FF59CF
-Infinite Explosive Core	01FF58CF
-Infinite Skull	01FF57CF
-Infinite Boomberang	01FF56CF
-Infinite Poison Ivy	01FF55CF
-Infinite Ice Shard	01FF54CF
-Infinite Clock	01FF53CF
-Infinite Rubber	01FF52CF
-Invincible	014082CE

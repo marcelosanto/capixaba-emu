@@ -1,2 +1,0 @@
-Win Level Now	010014C5
-Infinite Lives	0109D2C5

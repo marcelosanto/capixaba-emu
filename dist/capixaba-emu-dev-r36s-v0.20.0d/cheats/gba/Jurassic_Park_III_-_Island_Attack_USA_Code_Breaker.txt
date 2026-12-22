@@ -1,6 +1,0 @@
-Infinite Continues	33006F61 0009
-Always Low Time	83006F6C 0000
-Max Tranquilizer Ammo	33006D88 0063
-Max Smokescreen Launcher	33006D89 0063
-Max Med Kits	33006D8C 0063
-Max First Aid Kits	33006D8D 0063

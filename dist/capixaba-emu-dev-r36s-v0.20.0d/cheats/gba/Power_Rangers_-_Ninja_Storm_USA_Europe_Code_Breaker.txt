@@ -1,3 +1,0 @@
-Infinite Special	330026AF 00C0
-Infinite HP	3300268C 00C8
-Infinite Lives	3300005D 0009

@@ -1,2 +1,0 @@
-Invincibility	01071BC0
-Infinite Balloon Time	010E95C4

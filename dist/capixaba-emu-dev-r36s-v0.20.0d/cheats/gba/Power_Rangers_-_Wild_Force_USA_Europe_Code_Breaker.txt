@@ -1,7 +1,0 @@
-Infinite Health	83001590 07F0
-Infinite Lives	33001861 0009
-Infinite Energy	33001752 00D0
-Invincible	3300175A 00FF
-Max Strength	33001502 0000
-Max Speed	3300158A 0003
-Quick Recovery	33001592 0000

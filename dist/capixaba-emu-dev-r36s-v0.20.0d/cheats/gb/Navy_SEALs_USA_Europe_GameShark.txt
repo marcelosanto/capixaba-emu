@@ -1,5 +1,0 @@
-Infinite Lives	0109C2C3
-Infinite Snipers	0103C3C3
-Enemies Cannot Come Through Doors And Some Enemies Are Froxen In Place	011CC2C7
-Glitchy Music	01801EC1
-Freeze Character	0150CDC4

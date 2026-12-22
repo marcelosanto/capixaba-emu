@@ -1,5 +1,0 @@
-Infinite Lives	01050EC6
-Infinite Energy	013F0DC6
-Invincible	014031C6
-Start on Stage 6 (Clinger Winger)	01324FCA
-Start on Final Stage	013A4FCA

@@ -1,3 +1,0 @@
-Pound Modifier For Fish	0100B6CF
-Always Low Tension	01009BCC
-Infinite Grabs	010224CC

@@ -1,2 +1,0 @@
-Infinite Energy P1	015410CF
-Player 2 has no health	01004FCF

@@ -1,3 +1,0 @@
-Infinite Balls	83000016 0000
-Infinite Strikes	83000018 0000
-Infinite Outs	8300001A 0000

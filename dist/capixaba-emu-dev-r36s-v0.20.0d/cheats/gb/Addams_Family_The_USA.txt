@@ -1,6 +1,0 @@
-Invincibility	0102CBC0
-Invincibility - Alternate	0101CAC0
-Infinite Weapon	013FFAC1
-Infinite Energy	011F68C0
-Infinite Lives	010565C0
-Oxygen doesn't run out	012F67C0

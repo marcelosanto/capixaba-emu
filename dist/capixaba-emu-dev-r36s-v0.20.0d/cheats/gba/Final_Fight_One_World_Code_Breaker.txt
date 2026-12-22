@@ -1,6 +1,0 @@
-Infinite Time	82021608 001E
-Infinite Health	82024E5A 004D
-Infinite Lives	32024EDB 0005
-Infinite Continues	320215F5 0003
-Max Score	82021360 967F+82021362 0098
-Invincible	32024E54 0009

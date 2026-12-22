@@ -1,4 +1,0 @@
-Infinite Time	82000CD4 03E7
-Infinite Health	82000D84 0168
-Infinite Lives	82000D88 000A
-Max Mutant Power	82000DF0 00FF

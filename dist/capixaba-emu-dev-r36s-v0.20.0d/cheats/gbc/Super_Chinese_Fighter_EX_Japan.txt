@@ -1,4 +1,0 @@
-Infinite Energy Player 1	0180DBD4
-No Energy Player 2	0100FBD4
-Time Modifier	010081D3
-Highlight Hidden Delete Save Option	0104EEDC

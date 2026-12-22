@@ -1,4 +1,0 @@
-Infinite Lives	330040B8 0063
-Infinite Health	330040C8 000A
-Max Health	330040C4 000A
-Infinite Clams	330040C0 0063

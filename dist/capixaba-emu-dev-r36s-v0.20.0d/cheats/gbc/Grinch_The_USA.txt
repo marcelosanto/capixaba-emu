@@ -1,6 +1,0 @@
-All Presents Collected	01008BC0
-Infinite Snowballs	01058DC0
-Have Red Key	01018EC0
-Have Yellow Key	01018FC0
-Have Blue Key	010190C0
-Have Yellow Key	010191C0

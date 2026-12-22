@@ -1,9 +1,0 @@
-Infinite Health	0103F0C9
-Infinite Lives	0109C3C9
-Infinite Carrots: Buster	0103F1C9
-Infinite Pineapples: Plucky	0103F2C9
-Infinite Watermelons: Hamton	0103F3C9
-999 Gems	0199F4C9+0109F5C9
-Screwy Music	010284C5
-Infinite Time In "Montana Mash" Bonus Game	012080CD
-Levitation code	010101C0

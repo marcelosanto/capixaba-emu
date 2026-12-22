@@ -1,4 +1,0 @@
-Infinite Energy	0105C8C8
-Max Coins	0199C6C8
-Max Energy Bar	0105C4C8
-Infinite Lives	0105C3C8

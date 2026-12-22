@@ -1,4 +1,0 @@
-Infinite Health	011C9BCB
-Lots O' Points	01FF95CB
-Infinite Time	01059BCB
-Infinite Money (Alternate Code)	01FF8FCB

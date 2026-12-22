@@ -1,2 +1,0 @@
-Infinite Lives	010387C9
-Infinite Time	01398EC9

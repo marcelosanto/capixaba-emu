@@ -1,9 +1,0 @@
-Infinite Money	82006870 FFFF
-Lotsa Money In Bank	820069EC FFFF
-No Random Battles	83004700 0000
-Play As Windian Lady Instead Of Ryu (Out Of Battle) Ryu's Mother? (Blue Hair And Gold Wings)	82006A00 03E7
-Max Luck (Works On All Positions)	82006BAA 03E7
-Invincible (Against Physical Attacks)	8300270A 0008
-Enable All Shaman	82006E76 3F00
-Infinite Time Underwater At Sky Tower	83004C7C 0003
-Receive A Lot Of Exp After Battle	83002714 FFFF

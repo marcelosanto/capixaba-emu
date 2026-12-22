@@ -1,5 +1,0 @@
-Invincibility	830071C8 03E8
-Infinite Time	8300704C 0258
-Infinite Tin Cans	33006FC8 0009
-999 Shells	830070AC 03E7
-Infinite Lives	33001444 00FF

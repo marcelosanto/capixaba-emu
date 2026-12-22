@@ -1,3 +1,0 @@
-Infinite Lives	010982C2
-Infinite Shield	010383C2
-Invincibility	010089C2+010106CB

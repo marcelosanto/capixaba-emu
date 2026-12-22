@@ -1,7 +1,0 @@
-Infinite Speed Bar P1	33003ACA 0008
-Full Power Meter P1	33003ACB 000B
-No Speed Bar P2	33003AE2 0000
-No Power Bar P2	33003AE3 0000
-Have All Teams	83004100 FFFF
-Have All Playing Courts	33004104 00FF
-Have King Rating	83004110 270F

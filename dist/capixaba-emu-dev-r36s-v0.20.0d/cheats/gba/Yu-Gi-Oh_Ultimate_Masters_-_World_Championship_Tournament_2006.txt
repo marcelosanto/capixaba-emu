@@ -1,3 +1,0 @@
-Access All Duelists	82006E5C FFFF+82006E5E FFFF
-Infinite LP	8201C4E0 1F40
-Infinite Summons	3201C5FE 0000

@@ -1,7 +1,0 @@
-Infinite Balls	82000030 0003
-Max Score	82000044 423F+82000046 000F
-Max Coins	82000192 0163
-Infinite Time	82000296 19B2
-Ball Saver Always On	32000724 00FC
-Always Have Pikachu & Pichu	820001E2 0102
-Always Have Pika Kickback Charged	820001C6 00A8

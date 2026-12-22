@@ -1,4 +1,0 @@
-Infinite Stanima	013F4DC7
-Infinite Life	017F4BC7
-1 Hit Enemy Kills	0100CBC2+0100DFC7
-Infinite Power-Ups	01015AC7

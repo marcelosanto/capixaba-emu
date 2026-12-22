@@ -1,3 +1,0 @@
-Have Top Speed	010501CC
-Have Drop Missile	010231CC
-Immune To Enemies	01FF3CCC

@@ -1,2 +1,0 @@
-Infinite Health	3300002C 0003
-Infinite/Max Bannanas	83000030 012C

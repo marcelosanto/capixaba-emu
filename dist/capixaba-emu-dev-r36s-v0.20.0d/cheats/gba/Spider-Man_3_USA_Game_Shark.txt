@@ -1,6 +1,0 @@
-Infinite Health	32008CFC 0069
-Maximum Health	32008D4C 0003
-Infinite Rage	82008D10 0190
-Maximum Strength	32008D7C 0009
-Have Yellow Key	32008DA0 0002
-Have Blue Key	32008DA4 0002

@@ -1,6 +1,0 @@
-Infinite Health	33001940 0000
-Infinite Gas(energy)	33001AE8 0009
-Infinite 120 HH	33001BD8 00FF
-Infinite Laser	33001BDC 00FF
-Infinite Smoke	33001BE0 00FF
-Infinite 7.52 HH	33001BE4 00FF

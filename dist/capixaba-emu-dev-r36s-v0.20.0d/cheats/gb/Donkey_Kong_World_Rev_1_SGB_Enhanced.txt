@@ -1,3 +1,0 @@
-Always Have Hammer	01023DDD+01011CDD+010A18DD
-Infinite Hammer	01023DDD
-Go To Last Savable Level	01385CC8+01015DC8

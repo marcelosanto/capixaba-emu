@@ -1,9 +1,0 @@
-Inf. HP	01200EC3
-Item Slot 1 (replace 00)	0100E7C1
-Item Slot 2 (replace 00)	0100E8C1
-Item Slot 3 (replace 00)	0100E9C1
-Item Slot 4 (replace 00)	0100EAC1
-Item Slot 5 (replace 00)	0100EBC1
-Item Slot 6 (replace 00)	0100ECC1
-Item Slot 7 (replace 00)	0100EDC1
-Item Slot 8 (replace 00)	0100EEC1

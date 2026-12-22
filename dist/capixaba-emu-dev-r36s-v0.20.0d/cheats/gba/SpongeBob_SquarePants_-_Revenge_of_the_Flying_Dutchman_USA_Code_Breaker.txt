@@ -1,6 +1,0 @@
-Max Coins	83001A08 00FF
-Infinite Health	33001A0C 0005
-Infinite Lives	33001A10 0063
-Have Float Bubbles	33001A1C 0001
-Have Strong Bubbles	33001A1C 0002
-Have Bounce Bubbles	33001A1C 0003

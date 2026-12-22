@@ -1,4 +1,0 @@
-Infinite Energy (Duel Mode)	010D2DD0
-Enemy Dies Automatically (Duel Mode)	01002ED0
-Infinite Energy (Adventure Mode)	016412D2
-Quick Level Up	01FFA8D0

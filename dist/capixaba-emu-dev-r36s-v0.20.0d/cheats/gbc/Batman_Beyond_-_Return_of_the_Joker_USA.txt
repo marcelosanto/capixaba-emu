@@ -1,8 +1,0 @@
-Infinite Lives	0109F7CA
-Invincibility	0128FECA
-Infinite Health	0140F6CA
-Have Nunchaku	0101E2CB
-Have Discus	0101E3CB
-Have Boots	0101E4CB
-Have Shield	0101E5CB
-Have Staff	0101E6CB

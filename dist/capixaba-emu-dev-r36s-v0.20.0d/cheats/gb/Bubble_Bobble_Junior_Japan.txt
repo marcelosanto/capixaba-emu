@@ -1,3 +1,0 @@
-Infinite Lives	010905CE
-Infinite Energy	010306CE
-Invincibility	018171C1

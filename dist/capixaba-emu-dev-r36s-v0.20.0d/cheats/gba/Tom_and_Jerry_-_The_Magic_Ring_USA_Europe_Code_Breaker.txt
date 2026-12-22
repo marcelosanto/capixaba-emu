@@ -1,5 +1,0 @@
-Infinite Health	3203E4B8 0014
-1-Hit Death (Bosses)	3203E6F8 0000
-Invincible	33006002 0000
-Have Cheese/Fish	3300600D 0008
-Infinite Eggs/Bottles	330067F1 0006

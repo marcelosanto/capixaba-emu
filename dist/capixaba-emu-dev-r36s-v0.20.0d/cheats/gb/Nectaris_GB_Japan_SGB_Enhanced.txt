@@ -1,2 +1,0 @@
-Usually Kill Enemies with One Hit	010089DA
-Some Units Have Infinite Turns	0100C3D7

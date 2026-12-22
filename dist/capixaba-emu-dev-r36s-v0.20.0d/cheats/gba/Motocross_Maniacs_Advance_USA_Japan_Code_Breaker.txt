@@ -1,6 +1,0 @@
-Infinite Nitro's	33005D32 0063
-Infinite Gas	83005D3A 1600
-Infinite Retries	33005BCC 0009
-Have 200 Cup Points	33005BB4 00C8
-Unlock All Players	33006D20 0003
-Unlock All Cups	83006D2E FFFF

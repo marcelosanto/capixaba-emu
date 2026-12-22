@@ -1,4 +1,0 @@
-Quick Level Gain	820285B0 FFFF+8202863C FFFF
-Quick Egg Hatch	32028642 00FE
-Infinite Safari Time	82039996 0258
-Free Daycare	820370C2 0000

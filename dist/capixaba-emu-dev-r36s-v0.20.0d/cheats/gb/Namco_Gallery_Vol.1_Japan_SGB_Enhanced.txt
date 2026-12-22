@@ -1,4 +1,0 @@
-Infinite Lives	010A93D8
-Infinite Lives	010680CC
-Infinite Lives	01639ECA
-Always on 1st Stroke	010184CC

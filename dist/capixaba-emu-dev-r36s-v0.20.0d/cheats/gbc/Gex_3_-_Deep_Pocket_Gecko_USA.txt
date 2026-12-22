@@ -1,4 +1,0 @@
-Infinite Health	010450DC
-Infinite Lives	01094EDC
-Max Feet	01FFAFDC
-Max Butterflies	01FF68DC

@@ -1,6 +1,0 @@
-Infinite Lives	010280C9
-Invincibility	01000ECC
-Have Top Speed	010501CC
-Have Drop Missile	010231CC
-Immune To Enemies	01FF3CCC
-Infinite Lives	019980C9

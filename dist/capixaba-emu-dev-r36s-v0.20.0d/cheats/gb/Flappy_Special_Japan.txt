@@ -1,2 +1,0 @@
-Infinite Time	0189BAC1
-Invincibility	0100BFC1+010047C7

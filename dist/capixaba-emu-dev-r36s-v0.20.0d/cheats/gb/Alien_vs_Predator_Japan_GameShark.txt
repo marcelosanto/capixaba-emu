@@ -1,4 +1,0 @@
-Infinite Bombs	01059AC5
-Infinite Laser Cannon	010599C5
-Infinite Keys	01059BC5
-Moon Jump	01700CC0

@@ -1,8 +1,0 @@
-Max Points	0109DBC0
-Infinite Health	0106DBC0
-Infinite Lives	0163D8C0
-Have Red M &amp; M	0163E5C0
-Have Yellow M &amp; M	0163E6C0
-Have Green M &amp; M	0163E7C0
-Have Blue M &amp; M	0163E8C0
-Level Modifier [Note 2]	010009C1

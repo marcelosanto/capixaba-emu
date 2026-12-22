@@ -1,3 +1,0 @@
-Infinite POW	0140A4C2
-Always Place 1st	0100A0C2
-Stop Timer	010144C2

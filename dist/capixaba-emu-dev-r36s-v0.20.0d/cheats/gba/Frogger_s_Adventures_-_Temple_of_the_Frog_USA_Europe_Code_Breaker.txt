@@ -1,4 +1,0 @@
-Infinite Contines	33003502 0009
-Infinite Lives	330035E0 000A
-Have All Elements	330035E4 0005
-Max Coins	330035E2 0032

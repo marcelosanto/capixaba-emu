@@ -1,4 +1,0 @@
-Steps Taken Modifier	0100EAC2
-Semi-WTW (Down)	0100E9C2
-Semi-WTW (Right)	0100E8C2
-Kwirk's Sprite doesn't move, but the game thinks it does	0100E7C2

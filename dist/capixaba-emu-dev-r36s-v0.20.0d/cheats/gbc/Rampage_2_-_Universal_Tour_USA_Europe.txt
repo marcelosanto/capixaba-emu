@@ -1,4 +1,0 @@
-Infinite Health	01647CD6
-Infinite Special Bar	01647ED6
-Infinite S (Invincibility)	013584D6
-Always Have Weight	011B82D6

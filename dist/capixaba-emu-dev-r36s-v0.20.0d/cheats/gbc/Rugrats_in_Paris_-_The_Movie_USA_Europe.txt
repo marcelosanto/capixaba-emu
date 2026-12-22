@@ -1,4 +1,0 @@
-Tickets Modifier	01000BDA
-Stop Timer	01093ADA
-Infinite Lives	01050FDE
-Infinite Time	01398ED2

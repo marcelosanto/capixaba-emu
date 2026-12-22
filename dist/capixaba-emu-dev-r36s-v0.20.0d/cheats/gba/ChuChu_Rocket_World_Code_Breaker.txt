@@ -1,5 +1,0 @@
-All Normal Puzzles Complete	83003FF0 FFFF+83003FF2 FFFF
-All Original Puzzles Complete	83004000 FFFF+83004002 FFFF
-All Normal Stage Challenges Complete	830042A8 FFFF+830042AA FFFF
-All Original Stage Challenges Complete	830042AC FFFF+830042AE FFFF
-Infinite Time (Stage Challenge)	83002DB8 3B03

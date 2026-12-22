@@ -1,4 +1,0 @@
-Infinite Lives	320026EC 0063
-Have 2 Masks	320026F0 0002
-Have All Powers	320027CB 00FF
-Have All Gem Shards	320027CA 00FF+32006770 0001

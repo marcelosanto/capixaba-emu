@@ -1,2 +1,0 @@
-Automatically Beat Levels	010002D8+010003D8
-Infinite Time	01090BD8

@@ -1,4 +1,0 @@
-Infinite Mayhem	8300292A 0459
-Infinite Guided Missiles	83002944 0700
-Infinite Money	8300011C C350
-Jump Always Charged	830028A8 2EE0

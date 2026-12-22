@@ -1,4 +1,0 @@
-Home Team Score Modifier	010060C5
-Away Team Score Modifier	01003CC6
-Always 1st Down	01017EC4
-Always 4th Down	01047EC4

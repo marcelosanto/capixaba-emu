@@ -1,2 +1,0 @@
-P1 Score Modifier	0100F1D6
-P2 Score Modifier	0100F3D6

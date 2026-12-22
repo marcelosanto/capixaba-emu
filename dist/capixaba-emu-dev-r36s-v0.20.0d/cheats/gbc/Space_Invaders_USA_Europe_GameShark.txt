@@ -1,3 +1,0 @@
-Infinite Shields	010184D9
-Infinite Lives	0103E1D9
-Alien Peace	010419D1

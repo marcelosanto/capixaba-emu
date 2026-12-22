@@ -1,5 +1,0 @@
-Cruise Control	014F23CA
-Always Have Mini-Bikers Follow You	01032ACA
-Run Instead Of Ride	01070BC0
-Ride Through Everything	010219CA
-Course Modifier	010160C0

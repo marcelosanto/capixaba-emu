@@ -1,9 +1,0 @@
-No Sacrifices/Offerings Needed	0103D5CA
-CPU can't attack	01039AC9
-P1 - No LP	0100C7C5+0100C8C5
-CPU - No LP	0100CAC5+0100CBC5
-CPU - Infinite LP	0199CAC5+0199CBC5
-P1 - Infinite LP	0199C7C5+0199C8C5
-Insta-Win	0103D1C8
-Insta-Loss	0102D1C8
-Attack on first turn	0101D1C8

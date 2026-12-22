@@ -1,9 +1,0 @@
-Infinite Carrots	010902C9
-Infinite Lives	016301C9
-Infinite Health	010300C9
-Infinite Keys	010806C9
-Infinite Ballons	010904C9
-Infinite Cork Gun	010903C9
-Play In Level XX	0145E1C8
-Infinite Lives	0109B4C3
-Max Keys on Pick-Up	010842DC

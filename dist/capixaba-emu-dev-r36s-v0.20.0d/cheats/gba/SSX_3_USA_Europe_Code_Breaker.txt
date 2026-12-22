@@ -1,3 +1,0 @@
-Always 1st Place	3300005D 0001
-Full Boost Meter	830000A0 5400
-Max Money In Shop	83006068 967F+8300606A 0098

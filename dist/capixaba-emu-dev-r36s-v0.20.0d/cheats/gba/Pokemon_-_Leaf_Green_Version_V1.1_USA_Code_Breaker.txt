@@ -1,8 +1,0 @@
-Encounter Less	320386D8 0000
-Free Daycare	820370C2 0000
-Quick Level Gain (Daycare)	820285B0 FFFF+8202863C FFFF
-Quick Egg Hatch	32028642 00FE
-Instant Male Egg	32028640 0016
-Instant Female Egg	32028640 0093
-Infinite Safari Time	82039996 0258
-Infinite Safari Balls	82039994 0063

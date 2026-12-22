@@ -1,4 +1,0 @@
-Defeat Computer In 1 Hit	010157DA
-Time Modifier	0100C3C2
-Play As Geese	010CFDC2
-Play As Iori	010DFDC2

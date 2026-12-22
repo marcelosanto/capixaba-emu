@@ -1,4 +1,0 @@
-Max Score	01FF42C8+01FF43C8+01FF44C8
-Stop Timer	01006BC8
-Game Speed Modifier	0100A6CE
-Level Modifier	0100FDDE

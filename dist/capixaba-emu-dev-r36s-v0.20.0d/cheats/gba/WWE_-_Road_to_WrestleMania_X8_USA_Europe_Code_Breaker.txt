@@ -1,8 +1,0 @@
-Infinite Special P1	83005658 00FF
-No Special P1	83005658 0000
-Infinite Special P2	830063B0 00FF
-No Special P2	830063B0 0000
-Infinite Special P3	83006A5C 00FF
-No Special P3	83006A5C 0000
-Infinite Special P4	83005D04 00FF
-No Special P4	83005D04 0000

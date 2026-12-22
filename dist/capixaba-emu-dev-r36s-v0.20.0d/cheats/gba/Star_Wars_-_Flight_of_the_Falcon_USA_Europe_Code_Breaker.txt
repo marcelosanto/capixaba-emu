@@ -1,3 +1,0 @@
-Infinite Lives	32010078 0009
-Infinite Shields	32010084 0009
-Infinite Torpedos	32010160 0009

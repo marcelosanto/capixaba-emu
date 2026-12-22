@@ -1,5 +1,0 @@
-DOA & New York Minute Modes Unlocked	32000030 001F
-Infinite Lives	3200003C 0005
-Infinite Painkillers	32000034 0009
-Infinite Bullet Time	32005355 00FF
-Infinite Time (New York Minute)	8200ACA8 0E00

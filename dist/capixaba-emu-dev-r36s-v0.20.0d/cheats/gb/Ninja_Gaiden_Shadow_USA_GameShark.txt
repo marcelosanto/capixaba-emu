@@ -1,3 +1,0 @@
-Infinite Lives	01029CC0
-Invincibility	01029BC0
-Infinite Fire Blasts	010393C0

@@ -1,4 +1,0 @@
-Infinite Live	33002754 0009
-Infinite Laugh Cannisters	33002850 0003
-Infinite Candies	3300286C 0063
-Infinite Health	33003983 0050

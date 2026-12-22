@@ -1,5 +1,0 @@
-Always 1st Place	83003560 0000
-Infinite Turbos	33003548 0006
-Unlock All Tracks	83002068 3FFF
-Unlock All Cars & Cups	8300203C 01FF
-Always Low Lap Time	830068C4 0000

@@ -1,6 +1,0 @@
-Home Team Score Modifier	010060D9
-Away Team Score Modifier	01005ED9
-Infinite Turbo	011A8FDC
-Always Play Against Team	010187D9
-Shoot Backwards	010040DC
-Get Ball, Switch On To Get The Ball. Switch Off After You Shoot	01FFADDC

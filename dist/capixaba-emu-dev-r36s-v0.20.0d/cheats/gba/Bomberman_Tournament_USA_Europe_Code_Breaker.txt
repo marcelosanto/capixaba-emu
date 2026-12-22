@@ -1,5 +1,0 @@
-Infinite Health	32035194 0014
-Max Health	32035195 0014
-Max Bombs	32035196 0009
-Max Explosion	32035197 0009
-Max Coins	82035198 03E7

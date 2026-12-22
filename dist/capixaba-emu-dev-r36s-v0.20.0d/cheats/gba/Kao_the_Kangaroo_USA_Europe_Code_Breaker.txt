@@ -1,9 +1,0 @@
-Invincible	330037A0 0001
-Infinite Lives	33001800 0063
-Infinite Health	33001C60 000F
-Max Flags	330055A0 0063
-Infinite Gloves	330036E0 0063
-Max Coins	8300184C 03E7
-1-Hit Death (Bosses)	330035D0 0000
-Super Speed	330037BA 000F
-Have Bonus Key Full	33002998 0004

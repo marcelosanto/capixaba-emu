@@ -1,5 +1,0 @@
-Strike Modifier	010055CA
-Ball Modifier	010054CA
-Out Modifier	010056CA
-Away Team Score Modifier	010051CA
-Home Team Score Modifier	010050CA

@@ -1,2 +1,0 @@
-Max Fruit	82006E4C 270F
-Have All Gates Unlocked	82006E10 FFFF

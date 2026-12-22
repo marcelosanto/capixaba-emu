@@ -1,5 +1,0 @@
-Max Score	8200ACB4 FFFF
-Infinite Health	32009E86 0006
-Infinite Special Ammo	8200ACC4 0063
-Infinite Grenades	8200ACCA 0063
-Infinite Coffee Cups	8200ACCE 0063

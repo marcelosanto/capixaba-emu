@@ -1,4 +1,0 @@
-Infinite Health	010AF2CF
-Infinite Ammo	0199E9CF
-Infinite Force	010AEACF
-Infinite Lives	0199A7C1

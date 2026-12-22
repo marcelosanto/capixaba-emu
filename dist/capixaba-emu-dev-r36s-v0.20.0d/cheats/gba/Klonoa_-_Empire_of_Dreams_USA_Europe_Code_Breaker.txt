@@ -1,5 +1,0 @@
-Infinite Health	33005220 0003
-Moon Doors Always Open	33005220 001C
-Infinite Lives	3300526C 0003
-Invincible	8300525E 000F
-Infinite Health & Have All Items	83005220 73DF

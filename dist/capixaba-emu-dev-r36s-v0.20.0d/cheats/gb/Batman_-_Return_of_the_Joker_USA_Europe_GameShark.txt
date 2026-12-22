@@ -1,4 +1,0 @@
-Infinite Life	010720C0
-Infinite Batarang	010921C0
-Boss Has No Health Left (1 Hit Kills)	010020C8
-Final Boss Has No Health Left (1 Hit Kills)	010020C7

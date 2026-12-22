@@ -1,6 +1,0 @@
-Infinite HP	82013270 FFFF
-Hella KI	82013278 FFFF
-Infinite Flight Power	830007AC 6300
-Quick Level Gain	820132A8 FFFF
-Have Saiyan Hair	8200389C 1F64+83000A00 A9F4
-Have All Powers	8300004C 0729

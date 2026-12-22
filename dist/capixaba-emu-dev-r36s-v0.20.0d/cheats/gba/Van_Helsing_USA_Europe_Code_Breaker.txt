@@ -1,5 +1,0 @@
-Max Health	33004A78 0050
-Infinite Health	33004B1C 0050
-Infinite Lives	33004A94 0009
-All Red Life Glyphs	33004B2C 0004
-Max Gold Reward Glyphs	83004B68 03E7

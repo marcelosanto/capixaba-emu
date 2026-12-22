@@ -1,8 +1,0 @@
-Bombs Detonate Immediately	010129C4
-Infinite Large Potions	010FE1C2
-Infinite Fairy Tears	010FE2C2
-Infinite Magic Balls	010FE3C2
-Infinite Fairy Wings	010FE4C2
-Modifies Current Character	0100F8C3
-Modifies A Button Item	010040C3
-Modifies B Button Item	010041C3

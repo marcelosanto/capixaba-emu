@@ -1,3 +1,0 @@
-Infinite Time	0128A6C3
-Have Zombies Modifier	0100F5C4
-Infinite Health	016FA8C3

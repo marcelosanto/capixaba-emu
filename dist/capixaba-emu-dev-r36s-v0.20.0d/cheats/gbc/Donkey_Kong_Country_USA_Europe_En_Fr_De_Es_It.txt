@@ -1,3 +1,0 @@
-Infinite Lives	01991DC3
-Infinite Bannanas	01991BC3
-Invincibility	010A30C8

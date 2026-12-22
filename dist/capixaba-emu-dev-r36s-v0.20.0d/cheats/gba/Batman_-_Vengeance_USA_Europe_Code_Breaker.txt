@@ -1,7 +1,0 @@
-Infinite Health	82000334 020A
-Invincible	82000342 0A00
-Infinite Batarangs	33000021 0009
-Infinite Smoke Pellets	33000022 0009
-Infinite Batgrapple	33000023 0009
-Infinite First Aid	33000024 0009
-Infinite Time	33004310 0009

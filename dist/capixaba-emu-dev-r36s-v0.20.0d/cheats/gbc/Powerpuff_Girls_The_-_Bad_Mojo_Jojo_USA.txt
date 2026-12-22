@@ -1,7 +1,0 @@
-Infinite Lives	010950CC
-Infinite Black Chemical X	01094CCC
-Infinite Health	010914D0
-Infinite Flight	015A4ACC
-Have Buttercup Hotline	010159CC
-Have Bubbles Hotline	01015ACC
-Level Select Modifier	0100B0C0

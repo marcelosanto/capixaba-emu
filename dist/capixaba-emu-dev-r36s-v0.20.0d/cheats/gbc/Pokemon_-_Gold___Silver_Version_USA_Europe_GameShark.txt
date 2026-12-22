@@ -1,6 +1,0 @@
-Infinite Item Slot 1	0163ACD5
-Infinite Pokeball Slot 1	0163F1D5
-Infinite TM Slot 1	01638FD5
-Infinite Money	010F66D5+014267D5+013F68D5
-Bunny Mode	010102C3
-Wobble Mode	010106C3

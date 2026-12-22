@@ -1,6 +1,0 @@
-Infinite Lives	32003C08 0009
-Infinite Health	32003C0C 0004
-Infinite Time	32003C30 0064
-Max Golden Spatulas	32003C18 0063
-Max Krabby Patties	32003C10 0063
-Have Key	32003C35 0001

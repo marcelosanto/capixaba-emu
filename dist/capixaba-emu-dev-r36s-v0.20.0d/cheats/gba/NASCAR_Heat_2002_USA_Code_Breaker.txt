@@ -1,4 +1,0 @@
-Infinite Fuel	8202A5EC B46E
-Low Lap Times	820251FC 0000
-Low Event Times (Beat The Heat)	8202CADC 0000
-Unlock All Levels (Beat The Heat)	8202EF08 0101+8202EF0A 0101

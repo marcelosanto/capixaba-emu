@@ -1,4 +1,0 @@
-Infinite Continues	0109A3CA
-Infinite Health [Luke Skywalker]	01085BCA
-100% Game Complete	0164A6CA
-Infinite Health [Han Solo]	01085DCA

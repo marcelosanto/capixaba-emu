@@ -1,5 +1,0 @@
-Infinite Magic	83001D58 0019
-Max Prisoners Saved	83001D80 0063
-Always Low Time	83001DEC 0000
-Infinite Health	83001E08 0005
-Max Gems	83001E0C 0063

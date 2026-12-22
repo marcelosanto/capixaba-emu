@@ -1,6 +1,0 @@
-P1 Always Scores 150	33002096 0096
-P1 Always Scores 0	33002096 0000
-P2 Always Scores 150	330021E6 0096
-P2 Always Scores 0	330021E6 0000
-Always 1st Down	320007D2 0001
-Always 4th Down	320007D2 0004

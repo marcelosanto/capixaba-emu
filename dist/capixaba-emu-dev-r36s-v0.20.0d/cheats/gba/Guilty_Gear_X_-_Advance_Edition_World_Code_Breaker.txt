@@ -1,4 +1,0 @@
-Unlock Extra Fighters	32000024 0003
-Unlock Extra Options	32000028 000F
-Max Level In Survival Mode	8200060C 03E6
-Infinite Death Meter	82002F7E 03E8

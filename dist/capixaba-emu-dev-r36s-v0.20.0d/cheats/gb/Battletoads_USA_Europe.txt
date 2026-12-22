@@ -1,7 +1,0 @@
-Infinite Time - Stage 8	0109FBC9
-Invincible	01A533C6
-Infinite Energy	012F0DC6
-Infinite Lives	01030EC6
-Kill Almost All Enemies	0106B2C0
-Invincibility	010233C6
-Infinite Energy	010C0DC6

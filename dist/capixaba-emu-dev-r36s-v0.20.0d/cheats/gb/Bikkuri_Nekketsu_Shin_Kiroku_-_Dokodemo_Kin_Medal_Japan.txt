@@ -1,8 +1,0 @@
-P2 No Health	010051C0
-P1 Infinite Health	01FF50C0
-Maximum Power Hammer Throw	01FF07C6
-Always First Throw In Hammer Throw	01000DC6
-P1 Infinite Chances	010354C5
-CPU No Chances	010054C5
-P1 Judo Max Power	01FF58C0
-P2 Judo No Power	010059C0

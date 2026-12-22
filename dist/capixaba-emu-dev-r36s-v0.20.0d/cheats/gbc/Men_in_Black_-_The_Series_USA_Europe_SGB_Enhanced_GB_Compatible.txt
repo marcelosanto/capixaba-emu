@@ -1,2 +1,0 @@
-Infinite Lives	011D84C6
-Enable Debugging Functions	01FFA1C5+01FFA2C5

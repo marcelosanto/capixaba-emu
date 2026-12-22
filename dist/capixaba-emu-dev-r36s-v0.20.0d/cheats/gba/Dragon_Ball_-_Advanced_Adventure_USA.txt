@@ -1,6 +1,0 @@
-Unlimited Health	82020646 04FF
-Invincible	32020658 0002
-Unlimited Super Bar	8202064A 0400
-Unlimited Lives	32029F36 0063
-Start With Hi-Score	82020660 E0FF+82020662 05F5
-Kamehameha Charged	8202064C 0800

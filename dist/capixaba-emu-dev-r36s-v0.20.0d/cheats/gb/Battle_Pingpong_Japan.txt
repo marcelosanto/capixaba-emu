@@ -1,2 +1,0 @@
-Win Match	0114C1C1
-CPU Always In Zero	0100C2C1

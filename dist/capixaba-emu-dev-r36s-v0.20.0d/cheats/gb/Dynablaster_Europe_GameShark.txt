@@ -1,5 +1,0 @@
-Bomb Pass	010205C4
-Wall Pass	010206C4
-Fire Pass	010207C4
-More Speed	010208C4
-Monster Immunity	010209C4

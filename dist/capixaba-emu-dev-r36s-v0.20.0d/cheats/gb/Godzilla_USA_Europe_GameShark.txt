@@ -1,4 +1,0 @@
-Infinite Health	01102AC3
-Infinite Lives	010263C3
-Infinite Health	01102AC3
-Infinite Lives	010263C3

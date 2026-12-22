@@ -1,4 +1,0 @@
-Home Team Score Modifier	010046D1
-Away Team Score Modifier	010045D1
-Always 1st Down	010134CE
-P1 Infinite Time Outs	01032FD1

@@ -1,4 +1,0 @@
-Infinite Lives	010991C8
-Infinite Health	015F90C8
-All Glasses Collected	010488C2
-Stop All Objects From Moving And Speed Up Some Of Transporting Objects	01C889C4

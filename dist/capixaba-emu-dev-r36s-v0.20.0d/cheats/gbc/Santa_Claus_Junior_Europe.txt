@@ -1,3 +1,0 @@
-Gain 1 Life Per Candycane	01189ACB
-Infinite Lives	010974CB
-Infinite Health	010775CB

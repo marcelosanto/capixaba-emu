@@ -1,4 +1,0 @@
-Infinite Health	012EC1C1
-Infinite Lives	0108D8C1
-Infinite Secondary Weapon	0102C3C1
-Infinite Thirdary Weapon	010BC4C1

@@ -1,3 +1,0 @@
-Infinite Health	0104FCC9
-Infinite Lives	01092ACA
-All People Saved	0100FBC9

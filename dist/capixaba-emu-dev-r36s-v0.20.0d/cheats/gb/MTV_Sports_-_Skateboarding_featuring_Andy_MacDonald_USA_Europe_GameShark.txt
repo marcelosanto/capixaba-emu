@@ -1,4 +1,0 @@
-Infinite Continues	010595C8
-Max Score	0199C1C7+0199C2C7+0199C3C7
-Infinite Time	0164A1C7
-Have Balloons	010A97C7

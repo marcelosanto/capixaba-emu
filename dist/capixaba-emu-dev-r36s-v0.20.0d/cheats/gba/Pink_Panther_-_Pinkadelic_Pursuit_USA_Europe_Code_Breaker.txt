@@ -1,2 +1,0 @@
-Infinite Health	3300528E 0003
-Infinite Lives	3300528D 0003

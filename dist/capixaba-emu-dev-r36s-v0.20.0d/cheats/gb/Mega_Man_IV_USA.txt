@@ -1,8 +1,0 @@
-Infinite Energy	0198AEDE
-Infinite Lives	010034DF
-Infinite Weapon Modifier	0198AFDE
-Have Weapon Modifier 1	0102ACDE
-Have Weapon Modifier 2	0101ADDE
-Fire A Constant Stream of Fully Charged Mega Buster Shots!	01FF5ED7
-Infinite Weapon Power	01002EC2
-Debug Menu!	011A0ADF

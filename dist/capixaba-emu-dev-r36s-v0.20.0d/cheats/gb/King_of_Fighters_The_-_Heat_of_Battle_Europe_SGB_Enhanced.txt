@@ -1,2 +1,0 @@
-Time Modifier	01006AC1
-Defeat Computer In 1 Hit	01014EDA

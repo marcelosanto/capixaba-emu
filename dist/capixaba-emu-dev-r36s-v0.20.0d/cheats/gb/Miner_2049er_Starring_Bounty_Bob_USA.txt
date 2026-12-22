@@ -1,3 +1,0 @@
-Infinite Time	0112D8C8
-Infinite Lives	0103A8C6
-Level Select	0100A9C6

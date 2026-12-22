@@ -1,3 +1,0 @@
-Infinite HP	33000CD4 0064
-Infinite MP	33000CD6 0064
-Infinite Mid-Air Jumps	33000CAE 0000

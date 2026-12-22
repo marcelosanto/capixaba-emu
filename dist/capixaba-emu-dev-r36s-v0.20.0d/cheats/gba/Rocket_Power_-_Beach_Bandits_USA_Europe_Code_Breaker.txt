@@ -1,5 +1,0 @@
-Infinite Health	3200B37A 0004
-Infinite Yellow Rockets	3200B2C9 0063
-Infinite Red Rockets	3200B2E9 0009
-Infinite Pucks	3200B3C9 0063
-Have Oil Squirter	3200B170 0005

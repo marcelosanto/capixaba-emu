@@ -1,7 +1,0 @@
-Invincibility	010849DC
-Infinite Energy	010060DB
-Infinite Attack	0128BAD3
-Infinite Time	01387DD3
-Infinite Lives	0109B5D3
-Infinite Spin	0128BAD3
-Infinite Time	01097DD3

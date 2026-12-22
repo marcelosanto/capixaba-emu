@@ -1,2 +1,0 @@
-Max Coins	83001508 0063
-Max Health Vials	33004AF0 0009

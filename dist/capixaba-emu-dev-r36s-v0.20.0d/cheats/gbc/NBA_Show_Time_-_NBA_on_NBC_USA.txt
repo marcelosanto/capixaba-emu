@@ -1,2 +1,0 @@
-Team 2 Score Modifier	010075C9
-Team 1 Score Modifier	010074C9

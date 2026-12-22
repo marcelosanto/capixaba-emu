@@ -1,3 +1,0 @@
-Rapid Jump & Charge	010093C0
-All Power-Ups (Execpt The Last One)	01083CCA
-Mega Jump	01018CCA+010074CA+010075CA+010076CA+010077CA

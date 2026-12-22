@@ -1,3 +1,0 @@
-Infinite Energy	0104DDC4
-Infinite Lives	0109DEC4
-Invincibility	0103E2C4

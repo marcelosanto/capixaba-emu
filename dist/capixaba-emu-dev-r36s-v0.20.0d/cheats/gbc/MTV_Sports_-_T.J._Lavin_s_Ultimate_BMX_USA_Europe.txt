@@ -1,3 +1,0 @@
-Score Modifier	0100EFC2
-Max Score	01FFEFC2+01FFF0C2
-Stop Timer	0130E9C2

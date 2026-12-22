@@ -1,8 +1,0 @@
-Menu	010019C1
-Beginner Hints	0100EAC0
-Length of Linked Game	0100EBC0
-Blue Rank	0100E7C0
-Red Rank	0100E8C0
-Difficulty	0100E9C0
-Two Player Field	0100ECC0
-Timer	010F62CC

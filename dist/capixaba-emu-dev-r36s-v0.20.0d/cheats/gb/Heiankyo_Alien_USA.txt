@@ -1,2 +1,0 @@
-Invincibility	0105CBDA
-Infinite Lives	0105CEDA

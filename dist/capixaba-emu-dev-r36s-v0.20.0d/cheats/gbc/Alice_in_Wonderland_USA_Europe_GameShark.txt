@@ -1,6 +1,0 @@
-Stop Timer (Hide And Seek)	01094FC1
-Always Small Alice!	0101BBC0
-Infinite Health	0105BAC0
-Always Have 100 Stars	016471C1
-Infinite Keys	0102B9C0
-Have All Medals	0104AAC0

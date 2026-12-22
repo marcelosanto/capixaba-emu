@@ -1,8 +1,0 @@
-Max Blue Orbs	3202EEA6 0063
-Infinite Lives	3202EEA0 0063
-Infinite Health	3202FCF4 0004
-Max Health	3202EEA9 0005
-Invincible	8202FCD4 0064
-Have Throwing Fist	3202BEE4 0001
-Have Golden Fist	3202EE8C 0008
-Mega Jump	3202FCC0 0003

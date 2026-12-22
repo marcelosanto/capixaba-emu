@@ -1,3 +1,0 @@
-Infinite Health	016326D4
-Always Have Weight [Note 1]	010A2AD4
-Infinite Screeches	010328D4

@@ -1,5 +1,0 @@
-Invincibility	010200C6
-Invincibility - Alternate	010231C6
-Infinite Energy	013F0DC6
-Infinite Lives	01050EC6
-Infinite Health P1	01380DC6

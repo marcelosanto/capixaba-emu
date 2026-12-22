@@ -1,7 +1,0 @@
-Infinite Health	010981C9
-Very High Score	019974C0+019975C0+019976C0+019977C0
-Can't Lose Leonardo	010178C0
-Can't Lose Raphael	010179C0
-Can't Lose Michaelangelo	01017AC0
-Can't Lose Donatello	01017BC0
-Invincible	011193C9

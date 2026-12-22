@@ -1,5 +1,0 @@
-Infinite Energy	010311C9
-Infinite Time	010312C9
-Infinite Lives	01021ACA
-Invincibility	010454DF
-Infinite Time	019911CA

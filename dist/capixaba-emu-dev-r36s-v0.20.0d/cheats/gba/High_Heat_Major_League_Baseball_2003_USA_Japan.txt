@@ -1,7 +1,0 @@
-Infinite Balls	83006320 0000
-Infinite Outs	83006364 0000
-Infinite Strikes	830063B8 0000
-Team 1 Scores 150	83006548 0096
-Team 1 Scores 0	83006548 0000
-Team 2 Scores 150	8300654A 0096
-Team 2 Scores 0	8300654A 0000

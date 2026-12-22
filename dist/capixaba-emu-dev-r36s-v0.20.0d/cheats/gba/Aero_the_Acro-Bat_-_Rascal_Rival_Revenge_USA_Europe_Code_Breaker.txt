@@ -1,6 +1,0 @@
-Invincible	83002BE0 0255
-Infinite Health	830026EC 0005
-Infinite Lives	330024D2 000A
-Infinite Ammo	830034AC 0063
-Infinite Air Drive	830024BC 4200
-Stop The Timer	8300348C 0009

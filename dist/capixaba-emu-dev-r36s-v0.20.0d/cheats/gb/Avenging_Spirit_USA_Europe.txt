@@ -1,4 +1,0 @@
-Invincibility	0102A0C4
-Infinite Energy	010A9BC4+01145CC4
-Infinite Ghost Energy	01145CC4
-Infinite Health On Possessed Enemy	010A9BC4

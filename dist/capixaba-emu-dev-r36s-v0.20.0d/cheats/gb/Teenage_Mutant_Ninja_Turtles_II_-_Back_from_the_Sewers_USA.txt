@@ -1,3 +1,0 @@
-Infinite Health	010CB3C7
-Level Modifier	01008CC9
-Infinite Lives	0112B3C7

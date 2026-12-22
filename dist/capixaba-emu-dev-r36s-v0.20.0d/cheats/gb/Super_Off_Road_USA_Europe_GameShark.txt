@@ -1,2 +1,0 @@
-Infinite Money	01FF10CF+01FF11CF
-Infinite Credit	010907C7

@@ -1,3 +1,0 @@
-Infinite Lives	010AACC0
-Never Lose Armor	0109C0C5
-Monster Points On Treasure Bags	010187C2

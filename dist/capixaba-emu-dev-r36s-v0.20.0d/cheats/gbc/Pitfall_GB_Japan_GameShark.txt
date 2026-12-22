@@ -1,3 +1,0 @@
-Infinite Lives	010518C6
-Infinite Health	01561BC6
-99 Gems	010919C6+01091AC6

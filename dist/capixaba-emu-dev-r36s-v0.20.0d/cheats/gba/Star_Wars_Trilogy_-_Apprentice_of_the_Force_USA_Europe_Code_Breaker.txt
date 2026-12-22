@@ -1,9 +1,0 @@
-Infinite Health Player & Ship 2	330477EA 005A
-Max Health Bar	330477E9 005A
-Infinite Health Ship	33004433 0064
-Infinite R2-D2's On Ship	33004432 0003+330477E1 0003
-Infinite Boost For Ship	33004431 0064
-Infinite Force Bar	330477A5 000F
-Have All Force Powers/Saber/Invincible	830477DE FFFF
-Infinite Ammo	330477E5 000A
-Infinite Health (R2-D2)	330477E6 0030

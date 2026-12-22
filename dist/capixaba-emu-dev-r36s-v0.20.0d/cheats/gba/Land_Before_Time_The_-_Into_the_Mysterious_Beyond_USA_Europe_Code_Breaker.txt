@@ -1,3 +1,0 @@
-Infinte Health	32009990 0008
-Infinite Lives	3200995C 0063
-Max Fruit	82009948 03E7

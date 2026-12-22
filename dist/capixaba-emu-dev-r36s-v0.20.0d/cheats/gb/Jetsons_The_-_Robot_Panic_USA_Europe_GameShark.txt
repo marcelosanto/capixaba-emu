@@ -1,2 +1,0 @@
-Infinite Health	010580D4
-Infinite Lives	010925C3

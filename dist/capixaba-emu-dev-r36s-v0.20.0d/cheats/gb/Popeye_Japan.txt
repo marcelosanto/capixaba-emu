@@ -1,3 +1,0 @@
-Invincibility	010112C1
-Get Olive To Make Swee'Pea Appear	010090C1
-Infinite Time	0120D7C1

@@ -1,5 +1,0 @@
-Infinite Health P1	01A886C4
-Infinite Special P1	01A885C4
-Infinite Time Out Of Ring P1	010143DA
-No Energy Bar P2	010086C5
-No Spirit Bar P2	010085C5

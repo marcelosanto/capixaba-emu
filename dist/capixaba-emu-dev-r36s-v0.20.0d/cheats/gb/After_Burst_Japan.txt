@@ -1,5 +1,0 @@
-Infinite Time	013B9AC9
-Invincibility	0100B6CA
-Fire Always At Maximum	0140BACA
-Infinite Lives	0109B1CA
-Unendlich Leben	012ACAD5

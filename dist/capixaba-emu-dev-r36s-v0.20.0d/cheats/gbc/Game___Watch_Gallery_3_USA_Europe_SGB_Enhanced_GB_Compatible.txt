@@ -1,8 +1,0 @@
-Unlimited Lives/Misses	010082C1
-No Enemies [DK Jr. Mode]	01001AC2
-All Vines Never Fall Off [DK Jr. Mode]	0101B3C2+0101B9C2+0101C1C2
-Platform &amp; Birds Are Always Able To Be Walked On [Turtle Bridge Game]	01057BC2
-Always Have 9999 Points	010981C1+010980C1+01097FC1+01097EC1
-Modify Shape Of Key (Dk Jr. Mode)	0100A3C2
-Platform Is Always There (All Three Levels)(Dk Jr. Mode)	0103A3C3
-Get One Piece Of Lettuce In Greenhouse Game And Flowers Change	01094DC2

@@ -1,9 +1,0 @@
-Infinite Glaive	0109B5CC
-Infinite Scatter Gun	010950C8
-Infinite Money	01FF7DC4+01FF7EC4
-Max Serum	010777C4
-Max Armor	010778C4
-Max Ammo	010779C4
-Max Kung Fu	01077AC4
-Max Sword	01077BC4
-Infinite Health	018040C4

@@ -1,8 +1,0 @@
-Infinite Energy	0106A4C3
-Infinite Lives	010439C3
-Infinite Lollipops	01093AC3
-Infinite Apples	01093BC3
-Infinite Keys	01093CC3
-Infinite Music Boxes	010938C3
-Complete 6-piece levels	013FB2C3
-Complete 4-piece levels	010FB2C3

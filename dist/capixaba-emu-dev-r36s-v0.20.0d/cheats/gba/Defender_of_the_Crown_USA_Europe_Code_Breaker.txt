@@ -1,4 +1,0 @@
-Infinite Cash	83001150 270F
-Infinite Boulders	33004EBC 0009
-Infinite Greek Fires	33004E9C 0009
-Infinite Diseases	33004F08 0009

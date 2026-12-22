@@ -1,6 +1,0 @@
-Coins Go Up By 100	01990FC5
-Wario Height in Air Modifier	01003BC5
-Quick Coin Gain	01090ED5+01990FD5
-Invincible Super Wario	0101DCC6
-Continues Charging	01000BC6
-Level Select	010010D5

@@ -1,4 +1,0 @@
-Infinite Health P1	01DCC1C5
-No Health P1	0100C1C5
-Infinite Health P2	01DC8CC6
-No Health P2	01008CC6

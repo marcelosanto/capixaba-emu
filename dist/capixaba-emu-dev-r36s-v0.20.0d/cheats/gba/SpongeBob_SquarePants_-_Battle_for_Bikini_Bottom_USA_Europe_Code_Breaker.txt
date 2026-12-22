@@ -1,5 +1,0 @@
-Have All Hamburgers Found	32003C10 0014
-Have All Spatulas Found	32003C18 0003
-Infinite Health	32003C0C 0003
-Infinite Lives	32003C08 0063
-Have All Photos (In Album)	82003BFC FFFF

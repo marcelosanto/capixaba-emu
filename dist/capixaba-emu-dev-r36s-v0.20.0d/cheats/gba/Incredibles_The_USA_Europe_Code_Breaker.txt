@@ -1,5 +1,0 @@
-Infinite Super Bar	3201DC31 0020
-Infinite Double Jumps	3201D517 0001
-Infinite Health	3201DBE5 0020
-Infinite Lives	3201D5FB 0063
-Invincible	3201D5B1 0099

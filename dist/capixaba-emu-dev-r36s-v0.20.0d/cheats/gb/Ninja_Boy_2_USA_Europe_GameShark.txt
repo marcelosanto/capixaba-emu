@@ -1,2 +1,0 @@
-Infinite Health	010303C8
-Infinite Might Ball Attacks	010BBDC0

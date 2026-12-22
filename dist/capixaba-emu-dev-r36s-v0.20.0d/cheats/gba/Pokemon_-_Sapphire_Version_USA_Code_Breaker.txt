@@ -1,7 +1,0 @@
-Infinite Cash	82025BC4 E0FF+82025BC6 05F5
-Fast Hatching	320287EA 00FE
-Quick Level Gain (Daycare)	320287E2 001F+320287E6 001F
-No Random Battles	8202E8C0 0000
-Have Running Shoes	32026A60 0001
-Free Day Care	8202E8CE 0000
-Max Hearts in Contests	320192B6 00FF

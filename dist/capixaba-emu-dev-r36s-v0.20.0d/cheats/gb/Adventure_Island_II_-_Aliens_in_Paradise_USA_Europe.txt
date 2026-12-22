@@ -1,4 +1,0 @@
-Infinite Lives	010929D5
-Weapon Modifier	0100F8D4
-Infinite Energy	01022BD5
-Invincibility	010021C4

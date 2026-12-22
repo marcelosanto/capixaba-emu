@@ -1,3 +1,0 @@
-Infinite Health	320008B4 0009
-Quick Score Gain	83001430 FFFF
-Max Score	83001430 E0FF+83001432 05F5

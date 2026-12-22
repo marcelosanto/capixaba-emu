@@ -1,7 +1,0 @@
-Infinite Lives	01033AC1
-Infinite Energy	0100D6DE
-Invincibility	0100F9C3
-Infinite Bowling Balls First Digit	010938C1
-Infinite Bowling Balls Second Digit	010937C1
-Infinite Money First Digit	010936C1
-Infinite Money Second Digit	010935C1

@@ -1,4 +1,0 @@
-Quick Level Up	3201879A 000F
-Infinite Jumps (After Equipping Sylph Feather)	3200043A 0001
-Can Move During Cutscenes	32000404 0000+3200001B 0000
-Debug Mode (Reset After Starting Game)	880007A4 200D

@@ -1,2 +1,0 @@
-Infinite Fuel	014211C0
-Infinite Lives	01030FC0

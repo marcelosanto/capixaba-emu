@@ -1,8 +1,0 @@
-Defeat Computer In 1 Hit	010147D9
-Time Modifier	010055CB
-Character 1	010089CB
-Character 2	01008ACB
-Character 3	01008BCB
-Character 1	010063CB
-Character 2	010064CB
-Character 3	010065CB

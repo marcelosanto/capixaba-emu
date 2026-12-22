@@ -1,9 +1,0 @@
-Infinite HP	01FFFDCF
-Infinite Money	0199CBD2
-No Random Battles	010301D1
-Fight Pokémon Modifier	0100BFCF
-Pokémon Level Modifier	0100ECD0
-Item In Store Modifier 1st Slot	010063CF
-Item In Store Modifier 2nd Slot	010064CF
-Item In Store Modifier 3rd Slot	010065CF
-Item In Store Modifier 4th Slot	010066CF

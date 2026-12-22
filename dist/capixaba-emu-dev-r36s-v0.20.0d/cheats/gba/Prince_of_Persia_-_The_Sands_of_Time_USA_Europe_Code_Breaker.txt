@@ -1,8 +1,0 @@
-Max HP/Strength/Defense	330077C8 0003
-Infinite Hp	33007772 0084
-Infinite Sands Of Time Meter	33007771 0080
-Have All Scrolls	830077B2 FFFF
-Have All Medals	8300777C FFFF+8300777E FFFF
-Have All Items	830077C0 FFFF
-Have Magical Rings	330077C2 0003
-Have Defeated Enemies 75/75	330077C3 00FF+830077C4 0FFF

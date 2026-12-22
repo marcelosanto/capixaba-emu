@@ -1,4 +1,0 @@
-Infinite Lives	010989C4
-Infinite Money	01FF82C4
-Infinite Ammo	019986C4+019933C3
-Infinite Lives	011189C4

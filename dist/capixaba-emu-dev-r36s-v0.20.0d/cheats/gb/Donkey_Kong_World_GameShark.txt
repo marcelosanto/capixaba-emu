@@ -1,4 +1,0 @@
-Infinite Lives	010343DA
-Infinite Time	01FF11C7
-High Score	019942DA
-On The First Level No Enemies Come	0100D2C0+0101D3C0+0103D4C0+0100E3C0

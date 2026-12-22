@@ -1,2 +1,0 @@
-Infinite Health	01501DDA
-Invincibility	010D4BDA

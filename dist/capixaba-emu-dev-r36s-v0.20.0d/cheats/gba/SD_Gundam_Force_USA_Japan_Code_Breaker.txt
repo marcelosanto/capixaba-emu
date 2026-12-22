@@ -1,7 +1,0 @@
-Max Spirit LV	32020848 0064
-Infinite Lives	32020842 0064
-Max Special Bar	32020844 0064
-Max Enemies Killed Score	82020832 270F
-Max Combo Score	82020830 270F
-Quick Score Gain	8202082C FFFF
-Max Combo Multiplier	830043EC 270F

@@ -1,6 +1,0 @@
-Infinite Time To Hold The Ball	010F37D0
-No Time	01002FD0
-Level Modifier	01004FD0
-Stage 3 Chain Modifier	01003CD0
-Automatically Beat Stages	01004ED0
-Debug Flags Menu	010503D0

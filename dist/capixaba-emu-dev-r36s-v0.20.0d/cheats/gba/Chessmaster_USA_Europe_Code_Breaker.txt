@@ -1,4 +1,0 @@
-Time Always 0:00 (White)	32012278 0000
-Quick Time Gain (White)	32012278 00FF
-Time Always 0:00 (Black)	32011960 0000
-Quick Time Gain (Black)	32011960 00FF

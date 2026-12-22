@@ -1,3 +1,0 @@
-Infinite Lives	010304C1
-Infinite Energy	01060CC1
-Infinite Time	01A906C1

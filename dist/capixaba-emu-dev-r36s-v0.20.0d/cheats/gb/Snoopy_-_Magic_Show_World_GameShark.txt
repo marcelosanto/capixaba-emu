@@ -1,3 +1,0 @@
-Infinite Time	010092C3
-FAKE Infinite Lives	0105E8C4
-REAL Infinite Lives	01096FC3

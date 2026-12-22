@@ -1,5 +1,0 @@
-Infinite Lives	010295CF
-Upgraded Gun	010121CA
-Invincible	010568CA
-Max Weapon Power	010521CA
-Text Stays Onscreen, Slow Auto-Fire	010151CA

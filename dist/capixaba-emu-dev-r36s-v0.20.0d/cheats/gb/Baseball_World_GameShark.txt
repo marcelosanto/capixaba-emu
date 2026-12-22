@@ -1,4 +1,0 @@
-Can Never Strike Out	01004AC4
-Can Never Walk	01004BC4
-Always Have No Outs	01004CC4
-Start In Bottom Of Inning	010146C4

@@ -1,5 +1,0 @@
-Infinite Health	83004C30 0500
-Infinite Lives	33004C70 0009
-Infinite Bombs	33005259 0004
-Max Weapon Power	33004C68 0003
-Quick Score Gain	83005350 FFFF

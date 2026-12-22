@@ -1,5 +1,0 @@
-Infinite Lives	010387C9
-Infinite Time	01398EC9
-Invincibility	016D19C1
-Unendlich Leben	0124A3DD
-Kill Last Boss in 1 Hit	01008FC7

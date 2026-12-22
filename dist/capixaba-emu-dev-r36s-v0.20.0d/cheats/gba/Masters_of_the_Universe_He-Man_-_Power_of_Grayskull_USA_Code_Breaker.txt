@@ -1,6 +1,0 @@
-Infinite Health (He-Man)	3201FBD4 0064
-Infinite Health (Partner)	3201FCE0 0064
-Infinite Lives	3201FBD4 0009
-Max Damage	3201FBB4 0020
-Have 50 Crystals	3201F4A0 0032+3201FD24 0032
-Quick-Sand Proof	3201FBB6 0000

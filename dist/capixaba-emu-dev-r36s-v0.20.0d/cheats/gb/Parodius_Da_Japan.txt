@@ -1,5 +1,0 @@
-Infinite Lives	010997DD
-Full Speed	010406C0
-Weapon Power-Ups	010207C0
-Incredible Teleportation	010105C0
-Have Final Weapon Slot Enabled	010408C0

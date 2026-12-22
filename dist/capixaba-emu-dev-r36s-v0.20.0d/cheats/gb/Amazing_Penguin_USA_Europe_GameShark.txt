@@ -1,2 +1,0 @@
-Infinite Lives	01630EC1
-Infinite Time	0120BFC8

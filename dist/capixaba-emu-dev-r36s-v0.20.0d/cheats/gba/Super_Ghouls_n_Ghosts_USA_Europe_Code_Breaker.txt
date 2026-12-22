@@ -1,5 +1,0 @@
-Infinite Health	3202044A 0001
-Infinite Lives	32005F1C 0009
-Infinite Armor	32020463 0066+32020464 00EE
-Stop Timer	32000A2A 0009
-Invinicibility	32001388 0002

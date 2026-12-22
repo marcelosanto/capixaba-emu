@@ -1,5 +1,0 @@
-Infinite Misses	010015C1
-Infinite Misses for Fire [Modern]	010060C2
-Infinite Misses for Spills [Modern]	010061C2
-Infinite Misses for Fire [Classic]	010021C2
-Infinite Misses for Spills [Classic]	010022C2

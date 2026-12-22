@@ -1,3 +1,0 @@
-Infinite Lives	019980C0
-Infinite Lives	019988C8
-Enable Stage Select (Press Start on Title Screen)	0101DADE

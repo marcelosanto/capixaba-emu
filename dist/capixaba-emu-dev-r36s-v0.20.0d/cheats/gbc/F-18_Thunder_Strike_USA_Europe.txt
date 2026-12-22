@@ -1,3 +1,0 @@
-Infinite Missles	010987CA
-Infinite Sparrow Missiles	016387CA
-Infinite Sidewinder Missiles	016388CA

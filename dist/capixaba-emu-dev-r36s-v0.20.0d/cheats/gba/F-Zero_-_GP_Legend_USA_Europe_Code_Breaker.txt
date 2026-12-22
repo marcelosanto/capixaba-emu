@@ -1,9 +1,0 @@
-Infinite Health	820149BA 3400
-Have Booster	320149EB 0001
-Infinite Spare Machines	3300122D 0004
-Always Place 1st	83001250 0300+83001252 0102
-Max Race Points	83001690 03E7
-Have All Cars	82008C18 FFFF+82008C1A FFFF
-Have All Cups Open	82008C2C FFFF+82008C28 FFFF
-Have All Gran Prix Races Won	82008C2A FFFF
-Have All Zero Test Classes Open	32008C48 0004

@@ -1,2 +1,0 @@
-Permanent Bombs	010146CC
-Level Modifier	0100DCC4

@@ -1,5 +1,0 @@
-Max Score	0199D9C0+0199DAC0
-Max Bones	0109DBC0
-Always Have Key	010109C4
-Infinite Lives	0103D7C0
-Infinite Health	01000FC4

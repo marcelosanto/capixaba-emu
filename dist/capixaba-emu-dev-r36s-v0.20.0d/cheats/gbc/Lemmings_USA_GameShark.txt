@@ -1,9 +1,0 @@
-Stop Timer	013208C9
-Infinite Climber	0163F8C8
-Infinite Floater	0163F9C8
-Infinite Bomber	0163FAC8
-Infinite Blocker	0163FBC8
-Infinite Builder	0163FCC8
-Infinite Basher	0163FDC8
-Infinite Miner	0163FEC8
-Infinite Digger	0163FFC8

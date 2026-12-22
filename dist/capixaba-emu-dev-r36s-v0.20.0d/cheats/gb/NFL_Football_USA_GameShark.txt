@@ -1,4 +1,0 @@
-Team 1 Scores 99	01990AC4
-Team 1 Scores 0	01000AC4
-Team 2 Scores 99	01990BC4
-Team 2 Scores 0	01000BC4

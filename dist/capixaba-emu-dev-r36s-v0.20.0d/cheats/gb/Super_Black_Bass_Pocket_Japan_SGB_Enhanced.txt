@@ -1,2 +1,0 @@
-Weight Modifier	010061D3
-Legnth Modifier	010062D3

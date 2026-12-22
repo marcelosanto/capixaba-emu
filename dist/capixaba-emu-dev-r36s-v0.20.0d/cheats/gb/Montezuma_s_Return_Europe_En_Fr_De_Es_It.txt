@@ -1,2 +1,0 @@
-Infinite Lives	01093BC0
-Infinite use of item in inventory	010257D9

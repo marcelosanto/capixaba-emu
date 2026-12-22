@@ -1,5 +1,0 @@
-Infinite Missiles	019983CD
-Infinite Damage	016097CD
-Stop Timer	0199A1CD
-Infinite Fuel	01609DCD
-Max Score	019989CD+01998ACD+01998BCD

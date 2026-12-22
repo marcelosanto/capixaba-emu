@@ -1,6 +1,0 @@
-Infinite Health	8201B970 032A
-Infinite Fuel	3201B989 0068
-Infinite Decoys	3201B996 0063
-No Overheat	3201B959 00FF
-Max KPS	8201B992 1387
-Quick Fire Missiles	8201B814 0000+8201B818 0000

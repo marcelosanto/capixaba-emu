@@ -1,7 +1,0 @@
-Invincibility	010155D0
-Invincibility - Alternative	010956D0
-Infinite Time	019675D0
-Infinite Energy	01FF42D0
-Infinite Lives	010943D0
-Invincibility	0100E9C2
-Infinite Lives	01F838C2

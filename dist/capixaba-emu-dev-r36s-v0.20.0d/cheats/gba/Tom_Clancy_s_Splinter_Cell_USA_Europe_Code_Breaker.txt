@@ -1,3 +1,0 @@
-Open All Missions	83007700 BFFF
-Infinite Ammo	8300770A 0999
-No Alarms Tripped	3300766C 0000

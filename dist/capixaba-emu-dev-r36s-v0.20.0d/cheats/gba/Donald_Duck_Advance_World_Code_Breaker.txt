@@ -1,6 +1,0 @@
-Infinite Lives	33005F10 0063
-Max Stars	33005F11 0063
-Have All Energy Spheres	33005F12 0007
-Infinite Time	33005F14 0063
-Unlock All Levels	33005908 0010
-All Stars Collected/Unlock Pics In Gallery	83005C64 FFFF

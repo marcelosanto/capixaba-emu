@@ -1,5 +1,0 @@
-P1 Infinite Health	0190B5C4
-P1 No Health	0100B5C4
-P2 Infinite Health	0190B5C6
-P2 No Health	0100B5C6
-Infinite Round Time	016309CF

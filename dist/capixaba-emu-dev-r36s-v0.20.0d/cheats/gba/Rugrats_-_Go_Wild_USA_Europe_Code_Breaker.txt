@@ -1,2 +1,0 @@
-Max Purple Pieces	32015700 0062
-Max Health	32015704 0064

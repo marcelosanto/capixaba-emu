@@ -1,6 +1,0 @@
-Quick Score	83002988 FFFF
-Max Score	83002988 C9FF+8300298A 3B9A
-Infinite Tries (Chao Mini-Game)	330019B6 0000
-Infinite Rings (Chao Mini-Game)	83001970 6363
-Infinite Rings (Chao Garden)	83006194 2710
-Ball Always Saved	82035740 0017

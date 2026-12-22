@@ -1,3 +1,0 @@
-Enemies Don't Kill You	0101ABC3
-Infinite Power	0109ADC4
-Clear Stage Immediately	010FA6C4

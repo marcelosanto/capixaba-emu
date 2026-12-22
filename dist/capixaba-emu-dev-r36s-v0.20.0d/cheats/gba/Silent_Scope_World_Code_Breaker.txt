@@ -1,6 +1,0 @@
-Infinite Health	3300A048 000A
-Infinite Credits	330043B5 0009
-Max Hit Points	3200A068 00FF
-Quick Shot	3200A050 0000
-Stop Timer	330043F8 0060
-Low Total Time	330043E4 0000

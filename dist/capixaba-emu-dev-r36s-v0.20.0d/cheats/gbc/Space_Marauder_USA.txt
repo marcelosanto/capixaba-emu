@@ -1,7 +1,0 @@
-Infinite And Max Energy	012067D3
-Infinite Lives	0109C9C0
-Max Missiles	010963D3
-Max Lasers	010965D3
-Stop Screen Code [Turn Off To Move]	010217D1
-Score Modifier	0100CAC0+0100CBC0+0100CCC0+0100CDC0
-Max Score	0199CAC0+0199CBC0+0199CCC0+0199CDC0

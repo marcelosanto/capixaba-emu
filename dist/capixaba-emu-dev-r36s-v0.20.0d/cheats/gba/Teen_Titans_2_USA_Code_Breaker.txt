@@ -1,3 +1,0 @@
-Infinite Life	820070B0 00FF+820070B2 00FF
-Infinite Support	320070B4 0001
-Infinite Special	820070D0 03FF

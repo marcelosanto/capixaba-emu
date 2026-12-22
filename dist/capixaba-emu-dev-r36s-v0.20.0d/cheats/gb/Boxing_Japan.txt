@@ -1,3 +1,0 @@
-Cpu Energy Always In Zero	01005CC8
-Infinite Energy	01A72CC8
-Infinite Power-Ups	010906C8

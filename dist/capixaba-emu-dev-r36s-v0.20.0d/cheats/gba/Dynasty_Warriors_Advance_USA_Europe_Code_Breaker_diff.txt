@@ -1,4 +1,0 @@
-Max Kills	820031C0 270F
-Infinite Life	82003180 03E7
-Infinite Musou	32003184 0064
-Max Ability	320031CA 0005

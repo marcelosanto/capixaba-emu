@@ -1,7 +1,0 @@
-Infinite Damage	83000E4C 00FF
-Infinite Bullets	83000E92 01FF
-Infinite Missiles	83000E98 001F
-Infinite Boost	83000EAC 00FF
-Infinite Time	83000C6C 003B
-Open All Missions	830007F0 0007
-Unlock All Cheats & Arcade	830007F4 FFFF+830007F6 FFFF

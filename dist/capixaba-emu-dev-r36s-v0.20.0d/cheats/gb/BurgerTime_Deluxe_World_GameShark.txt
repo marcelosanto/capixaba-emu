@@ -1,4 +1,0 @@
-Never Have Pepper Spray	010045C3
-Infinite Pepper Spray	01FF45C3
-Infinite lives	01FF46C3
-No Enemies	01005AC5+01006AC5+01007AC5+01008AC5

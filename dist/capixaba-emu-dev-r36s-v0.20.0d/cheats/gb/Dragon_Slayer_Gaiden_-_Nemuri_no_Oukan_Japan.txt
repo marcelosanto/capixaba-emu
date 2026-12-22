@@ -1,6 +1,0 @@
-Energy Modifier	01000CC9
-Max Magic	01FF0DD0
-Max Attack	01FF1CD0
-Max Defense	01FF1DD0
-Max Cash	01FF1FD0
-Max Enemies Killed	01FF0FD0

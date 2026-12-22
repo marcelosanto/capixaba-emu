@@ -1,4 +1,0 @@
-Invincible	010FD0D3
-999999 Score	0199D1D3+0199D2D3+0199D3D3
-Infinite Lives	010979D3
-Infinite Health	0105D0D3

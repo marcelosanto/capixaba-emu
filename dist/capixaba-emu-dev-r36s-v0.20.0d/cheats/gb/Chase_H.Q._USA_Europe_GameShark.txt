@@ -1,3 +1,0 @@
-Infinite Time	0128A3C7
-Infinite Nitros	0102CFC7
-Time Is Always 99	0109A3C7+0109A4C7

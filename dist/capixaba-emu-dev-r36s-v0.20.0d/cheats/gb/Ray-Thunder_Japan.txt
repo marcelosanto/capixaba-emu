@@ -1,3 +1,0 @@
-Infinite Energy	01283DC5
-Infinite Fuel	019AFAC0
-Defeat 1 Enemy To End The Stage	0100F8C0

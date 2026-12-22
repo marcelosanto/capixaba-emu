@@ -1,2 +1,0 @@
-Infinite Lives	010641D6
-Infinite Power Pill Time	01FF58D6

@@ -1,3 +1,0 @@
-Infinite Lives	010323CD
-Infinite Time	010558CD
-Infinite Health (Alternate)	010A12CE

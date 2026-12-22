@@ -1,2 +1,0 @@
-Infinite Energy	017E39D0
-Enemy Has Zero Energy	0100AAD0

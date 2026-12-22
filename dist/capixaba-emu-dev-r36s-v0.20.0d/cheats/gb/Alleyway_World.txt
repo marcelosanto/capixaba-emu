@@ -1,3 +1,0 @@
-Infinite Lives	010344CA
-Stage Modifier	010045CA
-Infinite Time	015F48CA

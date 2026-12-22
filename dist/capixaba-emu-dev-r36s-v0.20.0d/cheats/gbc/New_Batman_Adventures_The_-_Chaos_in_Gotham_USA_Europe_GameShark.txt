@@ -1,3 +1,0 @@
-Infinite Health	0105E3C3
-Infinite Lives	0105E4C3
-Max Weapons	0106C5C3

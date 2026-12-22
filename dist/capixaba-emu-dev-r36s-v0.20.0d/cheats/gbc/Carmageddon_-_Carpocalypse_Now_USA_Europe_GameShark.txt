@@ -1,3 +1,0 @@
-Infinite Credits	0199B5C3+0199B6C3+0199B7C3
-Infinite Health	016FA8C3
-Infinite Time	0128A6C3

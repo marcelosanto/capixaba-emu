@@ -1,3 +1,0 @@
-Max Power When Casting	320001D6 0008
-No Line Tension	320001E6 0000
-Catch 1 Fish For Max Weight	820000D2 7FFF

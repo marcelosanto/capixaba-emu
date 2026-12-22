@@ -1,2 +1,0 @@
-Infinite Lives	010931C1
-Infinite Health	012032C1

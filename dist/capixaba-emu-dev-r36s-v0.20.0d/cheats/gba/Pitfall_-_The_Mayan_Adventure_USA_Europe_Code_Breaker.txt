@@ -1,7 +1,0 @@
-Infinite Bullets	320000A8 0063
-Infinite Boomerangs	320000AA 0063
-Infinite Nuts	320000B4 0063
-Max Score	820000B8 03E7+820000BC 03E7
-Infinite Lives	320000C0 0009
-Infinite Continues	320002CE 0009
-Infinite Health	320010C1 0096

@@ -1,3 +1,0 @@
-Infinite Super Saiyan Power/Namek Power	83000E98 0000
-Can Always Attack (Even When U Have The Egg)	83000CFC 0001
-Gohan Codes	83000EA2 03E7

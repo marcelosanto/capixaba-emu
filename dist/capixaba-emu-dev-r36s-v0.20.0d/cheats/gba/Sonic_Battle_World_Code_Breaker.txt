@@ -1,2 +1,0 @@
-Infinite HP	33001CFF 0064
-Max Power Bar	33001CD3 0048

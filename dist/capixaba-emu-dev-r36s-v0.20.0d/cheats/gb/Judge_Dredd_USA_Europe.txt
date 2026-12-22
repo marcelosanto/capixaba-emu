@@ -1,3 +1,0 @@
-Infinite Lives	01032FDB
-Infinite Energy	016F1FDB
-Infinite Grenades	010826DB

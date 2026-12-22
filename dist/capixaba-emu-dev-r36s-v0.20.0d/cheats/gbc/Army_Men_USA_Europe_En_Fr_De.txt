@@ -1,4 +1,0 @@
-Infinite Health	013F18CC
-Weapon Modifier Slot 1	01019AC3
-Weapon Modifier Slot 2	01009BC3
-Weapon Modifier Slot 3	01009CC3

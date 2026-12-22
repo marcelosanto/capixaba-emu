@@ -1,5 +1,0 @@
-Infinite Time	01099BC9
-Infinite Lives	01053BC8
-Infinite Spin	018036C8
-Invincibility	010A38C8
-Bring 1 Candy To Stubby To Finish Stage	01044BC6

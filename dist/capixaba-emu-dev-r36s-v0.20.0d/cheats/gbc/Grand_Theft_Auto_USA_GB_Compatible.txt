@@ -1,9 +1,0 @@
-Infinite Lives	01091EDA
-Infinite Ammo Machine Gun	0164A1D2
-Infinite Ammo Pistol	0164A0D2
-Infinite Ammo Flame Thrower	0164A3D2
-Weapon Modifier	0101A4D2
-Infinite Ammo Rocket Launcher	0164A2D2
-Felony Modifier	01009CD2
-Always Have 999999 Score	0199A6D2+0199A8D2+0199AAD2
-Always Have Body Armor	010169D2

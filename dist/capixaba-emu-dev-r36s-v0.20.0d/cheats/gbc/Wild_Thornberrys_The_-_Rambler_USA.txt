@@ -1,6 +1,0 @@
-Infinite Health Meter	010AA5DD
-Stop Timer	011CABDD
-Infinite Nuts	0109A7DD
-Full Stomach	0164A2DD
-Full Battery Power	010FB3DD
-All Animals Collected	0106A9DD

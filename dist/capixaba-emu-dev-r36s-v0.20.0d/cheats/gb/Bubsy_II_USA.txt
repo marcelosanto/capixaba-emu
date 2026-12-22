@@ -1,4 +1,0 @@
-Infinite Time	010363DC
-Infinite Lives	0130A4DE
-Infinite Energy	0103C3DE
-Invincibility	010246DC

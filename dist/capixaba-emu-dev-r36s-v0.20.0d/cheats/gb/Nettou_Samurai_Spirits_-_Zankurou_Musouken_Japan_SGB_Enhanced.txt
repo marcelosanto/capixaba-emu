@@ -1,2 +1,0 @@
-Defeat Computer In 1 Hit	010197C1
-Time Modifier	0100D5C9

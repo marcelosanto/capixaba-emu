@@ -1,3 +1,0 @@
-Infinite Lives	3201E590 0009
-Infinite Health	3201EC20 0032
-Infinite Energy (Shield)	3203B0F4 0032

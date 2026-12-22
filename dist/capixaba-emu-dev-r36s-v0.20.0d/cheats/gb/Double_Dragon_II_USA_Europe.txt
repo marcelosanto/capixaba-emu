@@ -1,6 +1,0 @@
-Infinite Health	013FB7C6
-Infinite Lives	0104AFC6
-High Gravity	0100B6C6
-More Devasting Blows	0100C1C6
-Stun 1 Opponent	010555C7
-Go to Level Modifier	01000EC6

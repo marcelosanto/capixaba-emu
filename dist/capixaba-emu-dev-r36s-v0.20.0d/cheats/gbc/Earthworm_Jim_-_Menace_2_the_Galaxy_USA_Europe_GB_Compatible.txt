@@ -1,4 +1,0 @@
-Infinite Lives	010499DA
-Infinite Health	01639ADA
-Infinite Plasma Shots	0163B5DA
-Pick Up 1 Coin To Open The Exit	01FFCBDA

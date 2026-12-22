@@ -1,3 +1,0 @@
-Infinite Lives	010309DC
-Infinite Health	01100ADC
-Infinite Apple	010904DC

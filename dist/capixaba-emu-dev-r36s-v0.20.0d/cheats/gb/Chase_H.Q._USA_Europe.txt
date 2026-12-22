@@ -1,4 +1,0 @@
-Infinite Time	0128A3C7
-Infinite Time	0109A3C7
-Infinite Nitro	0103CFC7
-Quickly Reach The Boss	0100DEC8

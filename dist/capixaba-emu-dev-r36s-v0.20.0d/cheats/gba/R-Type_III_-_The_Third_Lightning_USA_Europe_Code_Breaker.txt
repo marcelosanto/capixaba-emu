@@ -1,3 +1,0 @@
-Infinite Lives	330043C6 0007
-Invincible	330043BC 000F
-Ship Moves Faster	83006B84 02FF

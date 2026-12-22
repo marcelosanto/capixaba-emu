@@ -1,9 +1,0 @@
-Infinite Time	01637FD6
-Fight Against Johnny Cage (The Fighter They Took Out, Sorta)	011040D6
-Enemy Has No Hp	010096D6+010098D6
-Infinite Hp P1	011F95D6+011F97D6
-Matches Never End	010025D6
-Infinite Time	010127D6
-Player 1 No Health (Instant Death)	010095D6
-Goro Cheat Enabled	010132D6
-Fatality Anytime (For Both Players ; Can Also Finish Bosses)	01012BD6

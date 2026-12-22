@@ -1,5 +1,0 @@
-Infinite Time	330079EE 0009
-Always Have Starman	3300799F 001D
-Can Always Throw Fireballs	33007956 0002
-Infinite Lives	3300795A 0008
-Every Coin Gives A 1-Up	3300795E 0063

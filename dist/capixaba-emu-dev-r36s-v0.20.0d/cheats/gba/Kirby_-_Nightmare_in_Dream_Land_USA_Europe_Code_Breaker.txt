@@ -1,4 +1,0 @@
-Infinite Health	32005588 0030
-Infinite Lives	32007D48 0009
-Invincible	33002182 000A
-Unlock All Sub-Games	3200E610 0012

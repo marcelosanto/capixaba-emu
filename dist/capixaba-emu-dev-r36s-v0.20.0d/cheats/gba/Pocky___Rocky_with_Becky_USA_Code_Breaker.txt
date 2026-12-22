@@ -1,4 +1,0 @@
-Hella Points	83003898 FFFF
-Infinite Lives	83001F44 0009
-Infinite Health	83001F46 0002
-Infinite Crescendo Attacks	83001F4C 0103

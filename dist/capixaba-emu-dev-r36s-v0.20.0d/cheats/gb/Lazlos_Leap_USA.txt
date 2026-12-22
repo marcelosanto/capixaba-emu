@@ -1,2 +1,0 @@
-Fewest Number of Steps	0100BEC2
-Level Modifier	0100B4C2

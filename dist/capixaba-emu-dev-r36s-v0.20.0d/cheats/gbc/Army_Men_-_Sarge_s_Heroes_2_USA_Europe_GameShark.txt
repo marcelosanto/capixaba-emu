@@ -1,2 +1,0 @@
-Infinite Health	01280CD0
-Infinite Missiles	01634AD0

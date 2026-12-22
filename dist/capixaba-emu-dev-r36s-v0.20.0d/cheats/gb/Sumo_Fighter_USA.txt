@@ -1,5 +1,0 @@
-Invincibility	010271D1
-Infinite Lives	0109A2C1
-Infinite Energy	0103A3C1
-Infinite Ability Points	0103A4C1
-Infinite Specials	010399D1

@@ -1,3 +1,0 @@
-Freeze Time	01E739C3
-Infinite Energy	01063EC3
-Infinite Lives	0103D3C6

@@ -1,3 +1,0 @@
-Max Speed	016359C1
-Only Complete 1 Lap in Qualifying Races	010173C1
-Only Complete 1 Lap in Real Races	01011DC2

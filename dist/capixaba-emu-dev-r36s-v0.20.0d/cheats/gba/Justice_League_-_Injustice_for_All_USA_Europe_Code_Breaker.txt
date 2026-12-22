@@ -1,2 +1,0 @@
-Max Blue Coins	8300190C 0063
-Infinite Lives	83001D60 0063

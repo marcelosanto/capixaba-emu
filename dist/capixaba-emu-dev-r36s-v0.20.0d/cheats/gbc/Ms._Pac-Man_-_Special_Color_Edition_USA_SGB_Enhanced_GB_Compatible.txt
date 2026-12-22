@@ -1,5 +1,0 @@
-Infinite Lives [Super Pac-Man]	01038BC6
-P1 Infinite Lives	010380D8
-P2 Infinite Lives	010381D8
-Infinite Power Pill Time	01FF1FD8
-Infinite Lives	01038BC6

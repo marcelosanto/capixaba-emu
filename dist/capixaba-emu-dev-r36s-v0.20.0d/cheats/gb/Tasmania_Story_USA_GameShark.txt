@@ -1,2 +1,0 @@
-Infinite Bomb	01635FC1
-Infinite Lives	01045EC1

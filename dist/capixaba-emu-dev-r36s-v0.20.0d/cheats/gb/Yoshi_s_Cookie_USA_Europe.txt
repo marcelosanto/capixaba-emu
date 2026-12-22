@@ -1,4 +1,0 @@
-In Game Type B The First Row Is Venus Fly Trap [First Round Only]	011186CB
-Starting Height Modifier [Regardless Of Level-Type B]	0100B7C6
-Starting Level Modifier	0100CFC6
-Secret Mode	010A3AC1

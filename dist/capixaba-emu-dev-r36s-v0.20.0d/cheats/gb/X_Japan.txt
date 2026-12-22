@@ -1,4 +1,0 @@
-Infinite Energy	01089FCA
-Infinite Time	010912C3
-Infinite Missiles	01034FCB
-Infinite Fuel	01FF82CA

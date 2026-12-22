@@ -1,2 +1,0 @@
-Infinite Special	320004CD 0030
-Always Win	820002BC 0004

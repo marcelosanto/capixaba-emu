@@ -1,4 +1,0 @@
-Max LP	8202347C 270F
-Infinite Money	82020DA0 E0FF+82020DA2 05F5
-Infinite Deck Capacity	82020C3C 270F
-Max Duelist Level	82020C40 03E7

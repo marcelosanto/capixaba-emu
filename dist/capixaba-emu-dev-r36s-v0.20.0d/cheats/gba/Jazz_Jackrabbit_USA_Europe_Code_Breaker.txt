@@ -1,5 +1,0 @@
-Infinite Health	33002566 00FF
-Infinite Lives	33002568 000A
-Infinite Carrots	330034DC 0009
-Infinite Credits	830058F0 C350
-All Keys	830028F0 0202+330028F2 0002

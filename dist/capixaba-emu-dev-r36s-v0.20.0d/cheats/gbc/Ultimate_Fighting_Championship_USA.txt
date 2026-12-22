@@ -1,4 +1,0 @@
-P1 Infinite Health	012B0BC7
-P1 No Health	01000BC7
-P2 Infinite Health	012B2BC7
-P2 No Health	01002BC7

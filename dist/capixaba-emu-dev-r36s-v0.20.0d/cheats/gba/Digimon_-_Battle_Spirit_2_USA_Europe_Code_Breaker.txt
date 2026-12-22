@@ -1,6 +1,0 @@
-Max Blue Spheres	82031AC2 03E7
-Max Diamonds	32031AC5 0005
-Max Digivolution Meter	82031AC8 2000
-Invincible	82031A68 8003
-Extra Fighters	83000D68 0F00
-Always Attack/Strongest Shot for Digi Shoot Mini Game	83001CB2 5000

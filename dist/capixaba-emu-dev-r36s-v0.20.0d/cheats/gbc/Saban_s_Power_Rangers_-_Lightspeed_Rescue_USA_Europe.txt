@@ -1,9 +1,0 @@
-Infinite Time	0132C1C7
-Infinite Life	010CE2C7
-Infinite Energy	010AE3C7
-20 Hostages Saved Or Batlings Killed	0114D9C7
-Have Break Door	0101DAC7
-Have Put Out Fire	0101DBC7
-Have Cut Cable	0101DCC7
-Have Medicine	0101DDC7
-Have Grappling Hook	0101DEC7

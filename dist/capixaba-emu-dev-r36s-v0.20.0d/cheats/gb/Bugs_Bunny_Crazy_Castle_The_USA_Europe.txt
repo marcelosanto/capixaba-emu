@@ -1,3 +1,0 @@
-Infinite Lives	01052CC3
-Invincibility	010110C4
-Play In Level XX	014F18C3

@@ -1,3 +1,0 @@
-Infinite Rockets	01099CC2+01099DC2
-Infinite Homing Rockets	01099EC2+01099FC2
-Infinite Napalms	0109A0C2+0109A1C2

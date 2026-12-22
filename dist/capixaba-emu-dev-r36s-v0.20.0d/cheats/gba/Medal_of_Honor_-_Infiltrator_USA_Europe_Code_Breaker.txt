@@ -1,8 +1,0 @@
-Invincible (Top Down Stages)	32011C9D 0009
-Infinite Lives	32003C38 0009
-Infinite Health (Top Down Stages)	32011CA4 0063
-Infinite Health (Side Scrolling Stages)	3200A7C5 0063
-Infinite Ammo Primary Weapon	32011EE1 0063
-Infinite Max Ammo Primary Weapon	32011EE2 0063
-Infinite Ammo Secondary Weapon	32011EE5 0063
-Infinite Max Ammo Secondary Weapon	32011EE6 0063

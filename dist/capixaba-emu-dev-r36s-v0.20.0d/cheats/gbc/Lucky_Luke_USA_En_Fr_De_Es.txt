@@ -1,8 +1,0 @@
-Infinite Bullets	01068BCB
-Infinite Health	01058ACB
-Infinite Dynamite	01638CCB
-Max Money	01638FCB
-Infinite Lives	016386CB
-Infinite Gun Ammo Stocks	016389CB
-Have Coin	010187CB
-Max Stars	016399CB

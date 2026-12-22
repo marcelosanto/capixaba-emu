@@ -1,5 +1,0 @@
-Always Invisible	33004B58 0001
-Infinite Health	33004AC4 0063
-Max HP	33004BAC 0063
-Infinite Lives	33005ACC 0063
-Infinite Keys	33004B78 0063

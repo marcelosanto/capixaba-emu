@@ -1,9 +1,0 @@
-Infinite HP	82004193 0063
-Infinite Belly	820042CC 0063
-Max Belly Size	820042D0 00FF
-Items Cost 1 Poke (Shop)	820039B8 0001
-Max Poke (Money)	82038C08 423F+82038C0A 000F
-Max Stats	820047BC FFFF+820047BE FFFF
-Friend Areas Cost 1 Poke	820039C4 0001
-Level 100 Main Character	32004199 0064
-Encounter Rate Set To Max	32004156 0023

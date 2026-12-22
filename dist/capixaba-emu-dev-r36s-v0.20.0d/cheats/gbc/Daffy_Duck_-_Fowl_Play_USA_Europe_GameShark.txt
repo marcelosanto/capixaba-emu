@@ -1,2 +1,0 @@
-Infinite Lives	010989C4
-Infinite Money	01FF82C4

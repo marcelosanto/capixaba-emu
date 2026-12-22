@@ -1,4 +1,0 @@
-Fast Experience Gain	019983C0
-Max Money	01FF85C0
-Max HP	01FF8BC0
-Max NP	01FF8CC0

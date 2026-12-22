@@ -1,3 +1,0 @@
-Infinite Hearts	017FACC3
-Move Faster	0101ECC4
-Automatically Beat Level	0100C6C3
