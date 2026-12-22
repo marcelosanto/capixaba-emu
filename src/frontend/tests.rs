@@ -2314,3 +2314,30 @@ fn save_roundtrip_recovery_after_restart_for_all_chips() {
         assert!(fs::read(path).unwrap() == original);
     }
 }
+
+#[test]
+fn ritmo_sustentado_reduz_falhas_sem_acumular_atraso() {
+    let entrada = [1200i16, -800].repeat(738);
+    let mut out = Vec::new();
+    for fps in [41.0, 45.0, 50.0, 56.0, 59.73] {
+        let mut ritmo = 1.0;
+        let mut fila = 50.0f64;
+        for frame in 0..600 {
+            let dt = 1.0 / fps;
+            ritmo = ritmo_audio(ritmo, dt);
+            fila = (fila - dt * 1000.0).max(0.0);
+            ajustar_ritmo(&entrada, fila, 50.0, ritmo, &mut out);
+            if frame > 120 {
+                assert!(fila > 0.0 && fila < 80.0, "{fps} fps: {fila}");
+            }
+            fila += out.len() as f64 / 88.2;
+        }
+        assert!(out.chunks_exact(2).all(|p| p == [1200, -800]));
+        for _ in 0..120 { ritmo = ritmo_audio(ritmo, 1.0 / 59.73); }
+        ajustar_ritmo(&entrada, 50.0, 50.0, ritmo, &mut out);
+        assert_eq!(out, entrada);
+    }
+    assert_eq!(ritmo_audio(1.5, 0.3), 1.0);
+    ajustar_ritmo(&entrada, 0.0, 50.0, 1.6, &mut out);
+    assert_eq!(out.len(), 2 * 1181);
+}

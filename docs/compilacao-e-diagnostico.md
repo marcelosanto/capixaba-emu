@@ -20,3 +20,26 @@ configurado cair para 600 enquanto o máximo físico continua maior,
 investigue a política de energia. Se apenas a frequência observada cair,
 confira a carga no mesmo intervalo. Campos vazios indicam dados indisponíveis.
 
+
+### R36S 0.20.0f — áudio e laços de espera
+
+No EmulationStation, escolha `capixaba_log-emu`. Em Senhor dos Anéis e
+FF6, confira **Jogo → Frameskip → Auto** e mantenha a velocidade em 1×.
+Uma configuração salva pode substituir o padrão. Compare a mesma cena,
+sem menu, nas duas versões. O arquivo CSV continua em
+`/storage/teste-emu/logs/`. Nenhuma configuração é alterada pelo LOG.
+
+- `frameskip_modo` mostra o ajuste ao fechar o bloco. Para comparar blocos
+  completos em Auto, procure `auto_quadros_1x=60`. `auto_pulados` e
+  `turbo_pulados` separam os motivos dos saltos. O total anterior também
+  inclui os saltos fixos.
+- `audio_ritmo` é a estimativa suavizada do período real dividida pelo
+  período nominal, limitada a 0,85–1,60, na última entrega de áudio.
+  Em 1× sustentado abaixo da meta, a reamostragem prolonga o áudio,
+  baixando o tom. A fila reduz essa correção quando excede o alvo.
+  Compare `audio_underruns` e `audio_fila_ms` com a escuta no aparelho.
+- `poll_dispstat`, `poll_vcount` e `poll_if` estimam ciclos entre leituras
+  recorrentes no mesmo endereço de instrução, a até 16 instruções de
+  distância. Divida pelo valor de `ciclos_total` quando positivo. Os campos
+  `pc_*` registram o último PC candidato em hexadecimal, não necessariamente
+  o mais frequente. O LOG observa os laços sem pular instruções.

@@ -812,7 +812,7 @@ pub(super) fn run_game(mut app: App, sdl: &mut Sdl, opts: &PlayOptions) -> Resul
             let mut f = std::fs::File::create(path)
                 .map_err(|e| format!("perf-log: {e}"))?;
             use std::io::Write;
-            writeln!(f, "bloco,sistema,fps_capacidade,frame_ms_medio,frame_ms_p95,frame_ms_max,velocidade,menu_aberto,frame_real_ms_medio,frame_real_ms_max,hitches,rss_kb,audio_fila_ms,audio_underruns,tempo_s,fps_real,quadros_jogo,core_ms,cpu_ms,bus_ms,irq_ms,ppu_ms,timers_ms,dma_ms,som_rtc_ms,audio_sdl_ms,overlay_ms,apresentacao_ms,frameskip_pulados,bus_bios,bus_ewram,bus_iwram,bus_io,bus_palette,bus_vram,bus_oam,bus_gamepak,bus_save,bus_outros,fetch_arm,fetch_thumb,icache_hits,icache_misses,irq_entradas,bateria_pct,temperatura_c,cpu_mhz,pico_quadro,pico_tempo_s,pico_menu,pico_eventos_ms,pico_core_ms,pico_rewind_ms,pico_trabalho_ms,pico_apresentacao_ms,pico_log_ms,pico_save_ms,pico_espera_ms,pico_save_pendente,versao,layout,cpu_governor,cpu_min_mhz,cpu_max_mhz,cpu_hw_max_mhz").map_err(|e|format!("perf-log: {e}"))?;
+            writeln!(f, "bloco,sistema,fps_capacidade,frame_ms_medio,frame_ms_p95,frame_ms_max,velocidade,menu_aberto,frame_real_ms_medio,frame_real_ms_max,hitches,rss_kb,audio_fila_ms,audio_underruns,tempo_s,fps_real,quadros_jogo,core_ms,cpu_ms,bus_ms,irq_ms,ppu_ms,timers_ms,dma_ms,som_rtc_ms,audio_sdl_ms,overlay_ms,apresentacao_ms,frameskip_pulados,bus_bios,bus_ewram,bus_iwram,bus_io,bus_palette,bus_vram,bus_oam,bus_gamepak,bus_save,bus_outros,fetch_arm,fetch_thumb,icache_hits,icache_misses,irq_entradas,bateria_pct,temperatura_c,cpu_mhz,pico_quadro,pico_tempo_s,pico_menu,pico_eventos_ms,pico_core_ms,pico_rewind_ms,pico_trabalho_ms,pico_apresentacao_ms,pico_log_ms,pico_save_ms,pico_espera_ms,pico_save_pendente,versao,layout,cpu_governor,cpu_min_mhz,cpu_max_mhz,cpu_hw_max_mhz,frameskip_modo,auto_pulados,turbo_pulados,poll_dispstat,poll_vcount,poll_if,ciclos_total,audio_ritmo,pc_dispstat,pc_vcount,pc_if,auto_quadros_1x").map_err(|e|format!("perf-log: {e}"))?;
             Some(f)
         }
         None => None,
@@ -827,6 +827,13 @@ pub(super) fn run_game(mut app: App, sdl: &mut Sdl, opts: &PlayOptions) -> Resul
     let mut perf_hitches = 0u32;
     let mut perf_underruns = 0u32;
     let mut perf_skipped = 0u32;
+    let mut auto_pulados = 0u32;
+    let mut turbo_pulados = 0u32;
+    let mut espera = [0u64; 4];
+    let mut pcs = [0u32; 3];
+    let mut auto_quadros = 0u32;
+    let mut ritmo = 1.0;
+    let mut ultimo_audio: Option<Instant> = None;
     let mut skip_streak = 0u32;
     let mut fixed_counter = 0u32;
     let mut prev_work = Duration::ZERO;
@@ -954,6 +961,8 @@ pub(super) fn run_game(mut app: App, sdl: &mut Sdl, opts: &PlayOptions) -> Resul
             sdl.clear_audio();
             next_frame = Instant::now();
             prev_work = Duration::ZERO;
+            ultimo_audio = None;
+            ritmo = 1.0;
             skip_streak = 0;
             fixed_counter = 0;
         }
@@ -974,6 +983,8 @@ pub(super) fn run_game(mut app: App, sdl: &mut Sdl, opts: &PlayOptions) -> Resul
                 app.rewind_pop_wait -= 1;
             }
             app.sys.discard_audio();
+            ultimo_audio = None;
+            ritmo = 1.0;
             perf_audio_ms = 0.0;
         } else if !app.menu_open && !app.touch_edit {
             app.rewind_pop_wait = 0;
@@ -1003,6 +1014,9 @@ pub(super) fn run_game(mut app: App, sdl: &mut Sdl, opts: &PlayOptions) -> Resul
             // volta a decidir o último. Menu aberto não emula
             // passo nenhum (ramo acima) e hardcore permite
             // fast-forward, então a regra vale igual nele.
+            if logging && eff_speed == 1 && app.settings.frameskip == Frameskip::Auto {
+                auto_quadros += 1;
+            }
             let speed_skip = steps > 1 && app.settings.speed_frameskip;
             let manual_skip_last = if speed_skip || steps == 0 {
                 false
@@ -1025,6 +1039,11 @@ pub(super) fn run_game(mut app: App, sdl: &mut Sdl, opts: &PlayOptions) -> Resul
                 );
                 if skip {
                     perf_skipped += 1;
+                    if speed_skip {
+                        turbo_pulados += 1;
+                    } else if app.settings.frameskip == Frameskip::Auto {
+                        auto_pulados += 1;
+                    }
                 }
                 if step_i + 1 == steps {
                     if skip && !speed_skip {
@@ -1045,6 +1064,14 @@ pub(super) fn run_game(mut app: App, sdl: &mut Sdl, opts: &PlayOptions) -> Resul
                 frame_core_ms = core_ms;
                 parts[0] += core_ms;
                 if let Some(profile) = app.sys.profile() {
+                    #[cfg(feature = "dev-tools")]
+                    for (i, n) in profile.poll_cycles.into_iter().enumerate() {
+                        if n > 0 {
+                            espera[i] += n;
+                            pcs[i] = profile.poll_pc[i];
+                        }
+                    }
+                    espera[3] += profile.total_cycles;
                     let r = &profile.regions;
                     let frame_counts = [
                         r[0], r[2], r[3], r[4], r[5], r[6], r[7], r[8..14].iter().sum(),
@@ -1073,7 +1100,16 @@ pub(super) fn run_game(mut app: App, sdl: &mut Sdl, opts: &PlayOptions) -> Resul
             // por vez, sem crescer nem limpar repetido.
             if app.settings.sound_on {
                 audio_por_velocidade(&audio, eff_speed, &mut audio_speed_scratch);
-                let (fila_ms, underrun) = sdl.queue_audio(&audio_speed_scratch);
+                if eff_speed == 1 {
+                    let now = Instant::now();
+                    if let Some(last) = ultimo_audio.replace(now) {
+                        ritmo = ritmo_audio(ritmo, now.duration_since(last).as_secs_f64());
+                    }
+                } else {
+                    ritmo = 1.0;
+                    ultimo_audio = None;
+                }
+                let (fila_ms, underrun) = sdl.queue_audio(&audio_speed_scratch, ritmo);
                 perf_audio_ms = fila_ms;
                 if underrun && app.frames > 60 {
                     perf_underruns += 1;
@@ -1196,7 +1232,7 @@ pub(super) fn run_game(mut app: App, sdl: &mut Sdl, opts: &PlayOptions) -> Resul
                     let cpu_mhz = sys.cpu_mhz.map(|v| v.to_string()).unwrap_or_default();
                     if let Err(e) = writeln!(
                         f,
-                        "{},{:?},{:.1},{:.3},{:.3},{:.3},{},{},{:.3},{:.3},{},{},{:.1},{},{:.3},{:.2},{},{:.4},{:.4},{:.4},{:.4},{:.4},{:.4},{:.4},{:.4},{:.4},{:.4},{:.4},{},{counters},{bateria},{temperatura},{cpu_mhz},{peak},{},{},{}",
+                        "{},{:?},{:.1},{:.3},{:.3},{:.3},{},{},{:.3},{:.3},{},{},{:.1},{},{:.3},{:.2},{},{:.4},{:.4},{:.4},{:.4},{:.4},{:.4},{:.4},{:.4},{:.4},{:.4},{:.4},{},{counters},{bateria},{temperatura},{cpu_mhz},{peak},{},{},{},{},{auto_pulados},{turbo_pulados},{},{},{},{},{ritmo:.4},{:08X},{:08X},{:08X},{auto_quadros}",
                         perf_block,
                         app.kind,
                         1000.0 / avg.max(0.001),
@@ -1216,7 +1252,8 @@ pub(super) fn run_game(mut app: App, sdl: &mut Sdl, opts: &PlayOptions) -> Resul
                         playing,
                         means[0],means[1],means[2],means[3],means[4],means[5],means[6],means[7],means[8],means[9],means[10],perf_skipped,crate::VERSION,
                         if cfg!(feature = "bus-agrupado") { "agrupado" } else { "normal" },
-                        crate::profile::cpu_policy_csv(std::path::Path::new("/"))
+                        crate::profile::cpu_policy_csv(std::path::Path::new("/")),
+                        app.settings.frameskip.label(), espera[0], espera[1], espera[2], espera[3], pcs[0], pcs[1], pcs[2]
                     ).and_then(|_| f.flush()) {
                         eprintln!("perf-log interrompido: {e}");
                         perf_file = None;
@@ -1231,6 +1268,11 @@ pub(super) fn run_game(mut app: App, sdl: &mut Sdl, opts: &PlayOptions) -> Resul
                 perf_hitches = 0;
                 perf_underruns = 0;
                 perf_skipped = 0;
+                auto_pulados = 0;
+                turbo_pulados = 0;
+                espera.fill(0);
+                pcs.fill(0);
+                auto_quadros = 0;
                 worst_ms = -1.0;
             }
             tail_ms = [now_frame.elapsed().as_secs_f64() * 1000.0, 0.0, 0.0];

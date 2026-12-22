@@ -102,7 +102,7 @@ fn hide_switch_game_env() -> bool {
 }
 
 // ---------- App / menu ----------
-/// Frameskip (0.15.0): desligado por padrão. Auto pula a
+/// Frameskip: Auto por padrão em novas configurações. Auto pula a
 /// renderização quando o quadro anterior estourou o orçamento
 /// (máx. 2 seguidos); fixo pula N de cada N+1. Timing e áudio
 /// rodam sempre — só a PPU não desenha.

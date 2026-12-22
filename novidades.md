@@ -1,5 +1,11 @@
 # Novidades do Capixaba Emu
 
+## 0.20.0f — 2026-12-22
+
+- No R36S, o áudio acompanha quedas sustentadas de velocidade para reduzir interrupções.
+- O LOG informa o modo de frameskip, os saltos automáticos e os ciclos estimados em laços de espera.
+- O GBA evita trabalho desnecessário nas escritas de ARM e Thumb em RAM.
+
 ## 0.20.0e — 2026-12-22
 
 - Capas dos jogos baixam sempre automaticamente, sem opção no menu em nenhum sistema

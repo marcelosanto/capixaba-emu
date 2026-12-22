@@ -1310,11 +1310,9 @@ impl Cpu {
                 // RegisterRamReset: limpa áreas conforme flags em R0
                 let flags = self.regs[0];
                 if flags & 0x01 != 0 {
-                    for gen in &mut bus.ewram_gen { *gen = gen.wrapping_add(1); }
                     bus.ewram.fill(0);
                 }
                 if flags & 0x02 != 0 {
-                    for gen in &mut bus.iwram_gen { *gen = gen.wrapping_add(1); }
                     for b in &mut bus.iwram[..0x7E00] {
                         *b = 0;
                     }

@@ -158,6 +158,9 @@ pub struct CoreProfile {
     /// Estimativa de ciclos entre leituras repetidas: DISPSTAT, VCOUNT, IF.
     #[cfg(feature = "dev-tools")]
     pub poll_cycles: [u64; 3],
+    /// Último PC de leitura recorrente de cada registrador.
+    #[cfg(feature = "dev-tools")]
+    pub poll_pc: [u32; 3],
     #[cfg(feature = "dev-tools")]
     poll: Option<(u32, u32, u64, u64)>,
 }
@@ -178,6 +181,7 @@ impl CoreProfile {
         let next = (pc, addr, self.total_cycles, self.instructions);
         if let Some((last_pc, last_addr, cycles, ins)) = self.poll.replace(next) {
             if pc == last_pc && addr == last_addr && (1..=16).contains(&(self.instructions - ins)) {
+                self.poll_pc[index] = pc;
                 self.poll_cycles[index] += self.total_cycles - cycles;
             }
         }

@@ -249,7 +249,20 @@ pub(super) fn ajustar_audio(samples: &[i16], fila_ms: f64, out: &mut Vec<i16>) {
 
 /// Igual, com a latência alvo configurável (task 66): a fila mira
 /// `alvo_ms`; desvio de até um alvo inteiro vira o teto de 0,5%.
+#[cfg(test)]
 pub(super) fn ajustar_audio_alvo(samples: &[i16], fila_ms: f64, alvo_ms: f64, out: &mut Vec<i16>) {
+    ajustar_ritmo(samples, fila_ms, alvo_ms, 1.0, out);
+}
+
+// Média do período real em unidades de um quadro. Ignora pausas,
+// limita o efeito de picos e volta rapidamente ao ritmo nominal.
+pub(super) fn ritmo_audio(anterior: f64, segundos: f64) -> f64 {
+    let periodo = segundos * 59.73;
+    if !(0.0..=4.0).contains(&periodo) { return 1.0; }
+    (anterior + (periodo.min(2.0) - anterior) / 12.0).clamp(0.85, 1.6)
+}
+
+pub(super) fn ajustar_ritmo(samples: &[i16], fila_ms: f64, alvo_ms: f64, ritmo: f64, out: &mut Vec<i16>) {
     out.clear();
     let pares = samples.len() / 2;
     if pares == 0 {
@@ -257,24 +270,19 @@ pub(super) fn ajustar_audio_alvo(samples: &[i16], fila_ms: f64, alvo_ms: f64, ou
     }
     let alvo = alvo_ms.max(1.0);
     let desvio = ((fila_ms - alvo) / alvo).clamp(-1.0, 1.0);
-    if desvio.abs() < 0.2 {
+    // Repor o déficit sustentado e reduzir a compensação acima da meta.
+    let extra = if ritmo > 1.015 {
+        (ritmo - 1.0) * (1.0 - 3.0 * desvio.max(0.0)).max(0.0)
+    } else { 0.0 };
+    if desvio.abs() < 0.2 && extra == 0.0 {
         out.extend_from_slice(samples);
         return;
     }
-    let mut ratio = 1.0 - desvio * 0.005; // pares de saída por par de entrada
-    // FPS abaixo do tempo real (cena pesada no R36S): o áudio é
-    // gerado mais devagar que o consumo, a fila esvazia e cada
-    // quadro vira um buraco de silêncio — chiado/agarrado. Os
-    // ±0,5% da deriva não cobrem déficit de 10-25%. Com a fila
-    // quase vazia (underrun iminente), estica progressivamente
-    // até ~+10%: o som acompanha o vídeo lento em vez de picotar.
-    // Só age nesse regime; fila normal não muda. Não mascara o
-    // problema — fps_real/audio_underruns no LOG continuam
-    // mostrando a queda, e o ajuste final é performance.
-    let fracao = fila_ms / alvo;
-    if fracao < 0.25 {
-        ratio += (0.25 - fracao.max(0.0)) * 0.4;
-    }
+    let deriva = 1.0 - desvio * 0.005;
+    // Com pouca reserva, recuperar até 10% adicionais. Em velocidade
+    // normal preserva o comportamento anterior. Limite total de 60%.
+    let reserva = (0.25 - fila_ms.max(0.0) / alvo).max(0.0) * 0.4;
+    let ratio = (deriva + extra + reserva).min(1.6);
     let out_pares = if ratio < 1.0 {
         (pares as f64 * ratio).floor() as usize
     } else {
@@ -641,7 +649,7 @@ impl Sdl {
 
 
     /// Enfileira com correção de deriva; devolve (fila_ms antes, underrun).
-    pub(super) fn queue_audio(&mut self, samples: &[i16]) -> (f64, bool) {
+    pub(super) fn queue_audio(&mut self, samples: &[i16], ritmo: f64) -> (f64, bool) {
         if self.audio_device == 0 || samples.is_empty() {
             return (0.0, false);
         }
@@ -658,7 +666,7 @@ impl Sdl {
                 self.clear_audio();
             }
             let fila_ajuste = fila_para_ajuste_alvo(fila_ms, alvo);
-            ajustar_audio_alvo(samples, fila_ajuste, alvo, &mut self.audio_scratch);
+            ajustar_ritmo(samples, fila_ajuste, alvo, ritmo, &mut self.audio_scratch);
             aplicar_volume_mono(&mut self.audio_scratch, self.volume, self.mono);
             let result = SDL_QueueAudio(
                 self.audio_device,

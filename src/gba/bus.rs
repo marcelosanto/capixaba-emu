@@ -427,11 +427,6 @@ pub struct Bus {
     /// Cache de paleta já convertida pra RGB888 (task 09).
     pub(super) palette_cache: Box<[u32; 512]>,
     pub(super) rtc: Rtc,
-    /// Gerações por sub-região de RAM (tasks 44/48): mantidas como
-    /// registro de escrita; o fetch ARM/Thumb lê direto desde
-    /// 21/12, sem icache pra invalidar.
-    pub(super) ewram_gen: [u32; 16],
-    pub(super) iwram_gen: [u32; 16],
     /// Lista de OBJ ativos parseada uma vez por mudança de OAM (task 50).
     pub(super) obj_list: Vec<ObjEntry>,
     pub(super) obj_list_dirty: bool,
@@ -584,8 +579,6 @@ impl Bus {
             sram_cost: 4,
             prefetch_on: false,
             irq_pending_cached: false,
-            ewram_gen: [0; 16],
-            iwram_gen: [0; 16],
             obj_list: Vec::new(),
             obj_list_dirty: true,
             obj_has_semi: false,
@@ -685,7 +678,6 @@ impl Bus {
         let bytes = value.to_le_bytes();
         if self.iwram[0x7FF8..0x7FFA] != bytes {
             self.iwram[0x7FF8..0x7FFA].copy_from_slice(&bytes);
-            self.note_write(0x0300_7ff8);
         }
     }
 
@@ -882,18 +874,11 @@ impl Bus {
         }
     }
 
-    /// Escrita em RAM invalida o bloco cacheado daquela sub-região
-    /// (task 48); escrita em OAM marca a lista de OBJ pra reparsear.
+    // ARM e Thumb buscam diretamente na RAM. Somente a lista de
+    // sprites depende da invalidação após uma escrita.
     #[inline]
     pub(super) fn note_write(&mut self, addr: u32) {
-        match addr >> 24 {
-            0x02 => self.ewram_gen[((addr >> 14) & 0xF) as usize] =
-                self.ewram_gen[((addr >> 14) & 0xF) as usize].wrapping_add(1),
-            0x03 => self.iwram_gen[((addr >> 11) & 0xF) as usize] =
-                self.iwram_gen[((addr >> 11) & 0xF) as usize].wrapping_add(1),
-            0x07 => self.obj_list_dirty = true,
-            _ => {}
-        }
+        if addr >> 24 == 7 { self.obj_list_dirty = true; }
     }
 
     pub(super) fn refresh_read_pages(&mut self) {
@@ -1268,14 +1253,10 @@ impl Bus {
         match addr >> 24 {
             0x02 => {
                 self.account(addr, 3, false);
-                let g = ((addr >> 14) & 0xF) as usize;
-                self.ewram_gen[g] = self.ewram_gen[g].wrapping_add(1);
                 self.ewram[(addr as usize) & 0x3_FFFF] = val;
             }
             0x03 => {
                 self.account(addr, 1, false);
-                let g = ((addr >> 11) & 0xF) as usize;
-                self.iwram_gen[g] = self.iwram_gen[g].wrapping_add(1);
                 self.iwram[(addr as usize) & 0x7FFF] = val;
             }
             0x08..=0x0C if !(0x0800_00C4..=0x0800_00C9).contains(&addr) => {
@@ -1329,14 +1310,10 @@ impl Bus {
         match a >> 24 {
             0x02 => {
                 self.account(a, 3, false);
-                let g = ((addr >> 14) & 0xF) as usize;
-                self.ewram_gen[g] = self.ewram_gen[g].wrapping_add(1);
                 write_u16_at(&mut *self.ewram, (a as usize) & 0x3_FFFE, val);
             }
             0x03 => {
                 self.account(a, 1, false);
-                let g = ((addr >> 11) & 0xF) as usize;
-                self.iwram_gen[g] = self.iwram_gen[g].wrapping_add(1);
                 write_u16_at(&mut *self.iwram, (a as usize) & 0x7FFE, val);
             }
             0x05 => {
@@ -1414,15 +1391,11 @@ impl Bus {
         match a >> 24 {
             0x02 => {
                 self.account(a, 6, false);
-                let g = ((addr >> 14) & 0xF) as usize;
-                self.ewram_gen[g] = self.ewram_gen[g].wrapping_add(1);
                 write_u32_at(&mut *self.ewram, (a as usize) & 0x3_FFFC, val);
                 return;
             }
             0x03 => {
                 self.account(a, 1, false);
-                let g = ((addr >> 11) & 0xF) as usize;
-                self.iwram_gen[g] = self.iwram_gen[g].wrapping_add(1);
                 write_u32_at(&mut *self.iwram, (a as usize) & 0x7FFC, val);
                 return;
             }
@@ -1607,21 +1580,9 @@ impl Bus {
             self.profile.bus_accesses += count as u64 * 2;
             self.profile.bus_cycles += total_cost as u64;
         }
-        // Invalidação de icache/OAM nas sub-regiões tocadas (task 48).
-        match dst_region {
-            0x02 => {
-                for sub in (dst_off >> 14)..=((dst_off + bytes - 1) >> 14) {
-                    self.ewram_gen[sub & 0xF] = self.ewram_gen[sub & 0xF].wrapping_add(1);
-                }
-            }
-            0x03 => {
-                for sub in (dst_off >> 11)..=((dst_off + bytes - 1) >> 11) {
-                    self.iwram_gen[sub & 0xF] = self.iwram_gen[sub & 0xF].wrapping_add(1);
-                }
-            }
-            0x07 => self.obj_list_dirty = true,
-            _ => {}
-        }
+        self.note_write(dst);
+        #[cfg(feature = "dev-tools")]
+        if self.profile.enabled { self.profile.break_poll(); }
         // Cópia propriamente dita, campo a campo pra satisfazer o borrow.
         macro_rules! do_copy {
             ($src_mem:expr, $dst_mem:expr) => {{

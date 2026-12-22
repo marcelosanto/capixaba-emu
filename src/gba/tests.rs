@@ -1011,9 +1011,8 @@ fn icache_invalida_quando_ram_muda() {
     g.cpu.step(&mut g.bus);
     assert_eq!(g.cpu.regs[0], 1);
     // Pilha no topo da IWRAM: não invalida a sub-região do código.
-    let gen_before = g.bus.iwram_gen[0];
     g.bus.write32(0x0300_7F00, 0xDEAD_BEEF);
-    assert_eq!(g.bus.iwram_gen[0], gen_before);
+    assert_eq!(g.bus.fetch32_decoded(0x0300_0000).0, 0xE3A0_0001);
     // Reescreve a instrução: MOV R0,#2 — tem que valer na hora.
     g.bus.write32(0x0300_0000, 0xE3A0_0002);
     g.cpu.regs[15] = 0x0300_0000;
@@ -1332,6 +1331,7 @@ fn polling_apenas_pc_repetido_sem_escrita_e_sem_saltar_ciclos() {
         b.profile.total_cycles += 12;
         b.read16(addr);
         assert_eq!(b.profile.poll_cycles[i], 12);
+        assert_eq!(b.profile.poll_pc[i], 0x08000100);
         b.write8(0x03000000, 1);
         b.profile.instructions += 4;
         b.profile.total_cycles += 20;
