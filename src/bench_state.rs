@@ -59,7 +59,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
     };
     let mut samples: [Vec<f64>; 4] = std::array::from_fn(|_| Vec::with_capacity(frames));
     let mut hash = DefaultHasher::new();
-    let mut poll = [0u64; 3];
+    let mut poll = [0u64; 4];
     let mut cycles = 0u64;
     let profile = mode == "perfil";
     g.profile().unwrap().enabled = profile;
@@ -96,23 +96,23 @@ pub fn run(args: &[String]) -> Result<(), String> {
     let max = samples[0][frames - 1];
     let detail = if profile {
         format!(
-            "{:.6},{:.6},{:.6},{cycles},{},{},{}",
+            "{:.6},{:.6},{:.6},{cycles},{},{},{},{}",
             median(&mut samples[1]),
             median(&mut samples[2]),
             median(&mut samples[3]),
             poll[0],
             poll[1],
-            poll[2]
+            poll[2], poll[3]
         )
     } else {
-        ",,,,,,".to_owned()
+        ",,,,,,,".to_owned()
     };
     let layout = if cfg!(feature = "bus-agrupado") {
         "agrupado"
     } else {
         "normal"
     };
-    println!("versao,layout,modo,quadros,entrada,hash,tempo_ms,core_ms,p95_ms,max_ms,cpu_ms,bus_ms,ppu_ms,ciclos,dispstat_ciclos,vcount_ciclos,if_ciclos");
+    println!("versao,layout,modo,quadros,entrada,hash,tempo_ms,core_ms,p95_ms,max_ms,cpu_ms,bus_ms,ppu_ms,ciclos,dispstat_ciclos,vcount_ciclos,if_ciclos,ram_ciclos");
     println!("{},{layout},{mode},{frames},{mask},{:016x},{total:.6},{core:.6},{p95:.6},{max:.6},{detail}",capixaba_emu::VERSION,hash.finish());
     Ok(())
 }

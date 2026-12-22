@@ -136,6 +136,13 @@ pub(super) fn render_scanline(bus: &mut Bus, y: usize, fb: &mut [u32]) {
             let mut layers = [[Pixel::new(backdrop, 4, 5, false)]; WIDTH];
             compose_layers(bus, y, dispcnt, mode, &mut layers, &mut [false; WIDTH], None);
             let evy = (bus.io16(0x054) & 0x1F).min(16) as u32;
+            // Sem brilho efetivo, a cor do topo já é a saída final.
+            if blend_mode < 2 || evy == 0 || bldcnt & 0x3f == 0 {
+                for (out, pixel) in row.iter_mut().zip(&layers) {
+                    *out = pixel[0].color();
+                }
+                return;
+            }
             for (out, pixel) in row.iter_mut().zip(layers.iter()) {
                 let top = pixel[0];
                 *out = if bldcnt & (1 << top.layer()) != 0 {

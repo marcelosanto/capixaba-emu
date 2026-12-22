@@ -157,3 +157,21 @@ MIT © Marcelo Santos — veja [LICENSE](LICENSE).
 O banco de cheats incluído é derivado do
 [libretro-database](https://github.com/libretro/libretro-database),
 sob CC BY-SA 4.0, com atribuição no pacote.
+
+### Medir PGO no R36S
+
+1. Gere o pacote inicial com `sh scripts/build-dev.sh r36s`. Se usar Zig 0.13, defina `ZIG` com o caminho do executável para usar o adaptador do projeto.
+2. Instale o pacote e abra os jogos em **capixaba_pgo-emu**. Jogue cenas representativas e saia normalmente. O treino é instrumentado e roda com uma cópia da ROM. Copie os arquivos de `/storage/teste-emu/perfis-0200g/` para uma pasta exclusiva no PC (o sufixo corresponde à versão sem pontos).
+3. Na mesma revisão, com o mesmo Rust, alvo e opções, use `PERFIS=/caminho/dos/perfis sh scripts/build-dev.sh r36s`. O script procura o llvm-profdata da mesma versão principal do LLVM. Para escolher explicitamente, defina `LLVM_PROFDATA`. Use apenas perfis desse treino. O pacote otimizado fica em outra pasta, com sufixo `-pgo`.
+4. Na pasta extraída do pacote otimizado no portátil, rode `chmod +x log log-base` e `python3 medir-ab.py dev --rom "copia.gba" --estado "copia.state1"`. Use um estado CAPGBA03 da mesma ROM ou `--inicio` no lugar de `--estado`. Por padrão são três rodadas de 3600 quadros por variante com entrada fixa, seguidas de uma rodada com contadores. O teste interrompe se os hashes divergirem. Compare os tempos em `resultados/dev-*/medidas.csv`. Confira também o áudio e o ritmo em jogo com o LOG do menu.
+5. No CSV de jogo, `pgo=1` indica compilação com perfil. `poll_ram` soma ciclos entre leituras consecutivas do mesmo endereço de RAM pelo mesmo PC, separadas por até 16 instruções sem escrita observada. `pc_ram` e `endereco_ram` mostram a última ocorrência do bloco. Uma repetição pode ser trabalho útil. O diagnóstico não pula instruções.
+
+Para validar um pacote otimizado de PC, execute `python3 scripts/teste-pgo.py /pasta/do/pacote-pc-pgo`. Esse teste cria uma ROM sintética temporária e verifica as duas variantes com SDL dummy.
+
+Para reproduzir a investigação do menu de Harry Potter Collection no PC, use uma cópia extraída. A sonda envia Start durante quatro quadros a cada 127 e A durante três a cada 53. O CSV cobre 3600 quadros a partir do boot e a sonda não abre arquivos de save.
+
+```sh
+cargo build --release --locked --features dev-tools
+rustc --edition 2021 -C panic=abort -O scripts/sondar-ram.rs --extern capixaba_emu=target/release/libcapixaba_emu.rlib -o target/sondar-ram
+target/sondar-ram "copia.gba" > target/ram.csv
+```

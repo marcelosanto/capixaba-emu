@@ -70,7 +70,7 @@ def execute(folder, game, binary, mode, args):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("acao", choices=["ab", "treino", "pgo"])
+    ap.add_argument("acao", choices=["ab", "treino", "pgo", "dev"])
     ap.add_argument("--pasta", type=Path, default=Path("/storage/roms/gba"))
     ap.add_argument("--rom", type=Path)
     ap.add_argument("--estado", type=Path)
@@ -89,12 +89,14 @@ def main():
     if args.acao == "treino" and (args.rom or args.inicio):
         ap.error("O treino exige os quatro jogos com estado.")
     games = list(scenes(args))
-    if not (BASE / "fonte.txt").is_file():
+    if args.acao != "dev" and not (BASE / "fonte.txt").is_file():
         ap.error("Execute a cópia do pacote gerado por scripts/build-ab.sh.")
     args.saida.mkdir(parents=True, exist_ok=True)
     folder = Path(tempfile.mkdtemp(prefix=args.acao + "-", dir=args.saida)).resolve()
     print(folder, flush=True)
     pair = ("A", "B") if args.acao == "ab" else ("B", "PGO")
+    if args.acao == "dev":
+        pair = ("log-base", "log")
     with tempfile.TemporaryDirectory() as scratch, (folder / "medidas.csv").open("x", newline="") as fp:
         writer = None
         for game in games:
@@ -133,7 +135,8 @@ def main():
                          if r["modo"] == "leve" and r["binario"] == b) for b in pair]
                 print(f"{game[0]} {pair[0]} {times[0]:.2f} ms / {pair[1]} {times[1]:.2f} ms, variação {100*(times[1]/times[0]-1):+.2f}%", flush=True)
     # O marcador só aparece após completar as quatro sessões com sucesso.
-    (folder / "fonte.txt").write_bytes((BASE / "fonte.txt").read_bytes())
+    if args.acao != "dev":
+        (folder / "fonte.txt").write_bytes((BASE / "fonte.txt").read_bytes())
 
 
 if __name__ == "__main__":

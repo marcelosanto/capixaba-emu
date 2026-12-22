@@ -1324,7 +1324,7 @@ fn zelda_dma3_le_save_apos_reinicio_com_preenchimento_alto() {
 fn polling_apenas_pc_repetido_sem_escrita_e_sem_saltar_ciclos() {
     let mut b = Bus::new(rom_with(&[0xeaff_fffe]).into());
     b.profile.enabled = true;
-    for (i, addr) in [0x04000004, 0x04000006, 0x04000202].into_iter().enumerate() {
+    for (i, addr) in [0x04000004, 0x04000006, 0x04000202, 0x03000010].into_iter().enumerate() {
         b.current_pc = 0x08000100;
         b.read16(addr);
         b.profile.instructions += 3;
@@ -1343,7 +1343,7 @@ fn polling_apenas_pc_repetido_sem_escrita_e_sem_saltar_ciclos() {
         assert_eq!(b.profile.poll_cycles[i], 12);
     }
     b.profile.reset();
-    assert_eq!(b.profile.poll_cycles, [0; 3]);
+    assert_eq!(b.profile.poll_cycles, [0; 4]);
 }
 
 #[cfg(feature = "bus-agrupado")]
@@ -1561,5 +1561,38 @@ fn midi_key_to_freq_reads_wave_frequency_and_applies_fine_pitch() {
         g.cpu.handle_swi(&mut g.bus, 0x1f, 0x0800_1000);
         assert_eq!(g.cpu.regs[0], expected);
         assert_eq!(&g.cpu.regs[1..3], &[key, fine]);
+    }
+}
+
+#[test]
+fn arm_thumb_todas_condicoes_nzcv() {
+    fn reference(f: u32, cond: u32) -> bool {
+        let (n, z, c, v) = (f & 0x8000_0000 != 0, f & 0x4000_0000 != 0,
+                            f & 0x2000_0000 != 0, f & 0x1000_0000 != 0);
+        match cond {
+            0x0 => z,
+            0x1 => !z,
+            0x2 => c,
+            0x3 => !c,
+            0x4 => n,
+            0x5 => !n,
+            0x6 => v,
+            0x7 => !v,
+            0x8 => c && !z,
+            0x9 => !c || z,
+            0xA => n == v,
+            0xB => n != v,
+            0xC => !z && n == v,
+            0xD => z || n != v,
+            0xE => true,
+            _ => false,
+        }
+    }
+    let mut cpu = Cpu::new();
+    for flags in 0..16 {
+        cpu.cpsr = flags << 28;
+        for cond in 0..16 {
+            assert_eq!(cpu.condition(cond), reference(cpu.cpsr, cond));
+        }
     }
 }

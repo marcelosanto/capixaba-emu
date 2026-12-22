@@ -155,12 +155,14 @@ pub struct CoreProfile {
     pub fetch_thumb: u64,
     pub cache_hits: u64,
     pub cache_misses: u64,
-    /// Estimativa de ciclos entre leituras repetidas: DISPSTAT, VCOUNT, IF.
+    /// Estimativa de ciclos entre leituras repetidas: DISPSTAT, VCOUNT, IF, RAM.
     #[cfg(feature = "dev-tools")]
-    pub poll_cycles: [u64; 3],
+    pub poll_cycles: [u64; 4],
     /// Último PC de leitura recorrente de cada registrador.
     #[cfg(feature = "dev-tools")]
-    pub poll_pc: [u32; 3],
+    pub poll_pc: [u32; 4],
+    #[cfg(feature = "dev-tools")]
+    pub ram_addr: u32,
     #[cfg(feature = "dev-tools")]
     poll: Option<(u32, u32, u64, u64)>,
 }
@@ -171,8 +173,9 @@ impl CoreProfile {
     pub(crate) fn break_poll(&mut self) { self.poll = None; }
 
     #[cfg(feature = "dev-tools")]
-    pub(crate) fn observe_io(&mut self, pc: u32, addr: u32, width: u32) {
+    pub(crate) fn observe_read(&mut self, pc: u32, addr: u32, width: u32) {
         let index = match (addr & !1, width) {
+            (0x02000000..=0x03ffffff, _) => 3,
             (0x04000004, _) => 0,
             (0x04000006, _) => 1,
             (0x04000202, _) | (0x04000200, 4) => 2,
@@ -182,6 +185,7 @@ impl CoreProfile {
         if let Some((last_pc, last_addr, cycles, ins)) = self.poll.replace(next) {
             if pc == last_pc && addr == last_addr && (1..=16).contains(&(self.instructions - ins)) {
                 self.poll_pc[index] = pc;
+                if index == 3 { self.ram_addr = addr; }
                 self.poll_cycles[index] += self.total_cycles - cycles;
             }
         }

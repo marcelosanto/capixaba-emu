@@ -1,5 +1,10 @@
 # Novidades do Capixaba Emu
 
+## 0.20.0g — 2026-12-22
+
+- Otimizamos a avaliação de condições ARM e Thumb e a composição de linhas sem efeitos de brilho no GBA.
+- O pacote de desenvolvimento aceita perfis PGO para o emulador e o LOG, compara execuções e identifica leituras repetidas na RAM.
+
 ## 0.20.0f — 2026-12-22
 
 - No R36S, o áudio acompanha quedas sustentadas de velocidade para reduzir interrupções.

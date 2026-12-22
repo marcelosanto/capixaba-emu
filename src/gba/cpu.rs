@@ -184,27 +184,13 @@ impl Cpu {
 
     #[inline]
     pub(super) fn condition(&self, cond: u32) -> bool {
-        let f = self.cpsr;
-        let (n, z, c, v) = (f & 0x8000_0000 != 0, f & 0x4000_0000 != 0,
-                            f & 0x2000_0000 != 0, f & 0x1000_0000 != 0);
-        match cond {
-            0x0 => z,
-            0x1 => !z,
-            0x2 => c,
-            0x3 => !c,
-            0x4 => n,
-            0x5 => !n,
-            0x6 => v,
-            0x7 => !v,
-            0x8 => c && !z,
-            0x9 => !c || z,
-            0xA => n == v,
-            0xB => n != v,
-            0xC => !z && n == v,
-            0xD => z || n != v,
-            0xE => true,
-            _ => false,
-        }
+        // Cada máscara reúne os 16 resultados NZCV de uma condição.
+        // ARM e Thumb extraem cond de quatro bits.
+        const MASKS: [u16; 16] = [
+            0xf0f0, 0x0f0f, 0xcccc, 0x3333, 0xff00, 0x00ff, 0xaaaa, 0x5555,
+            0x0c0c, 0xf3f3, 0xaa55, 0x55aa, 0x0a05, 0xf5fa, 0xffff, 0,
+        ];
+        MASKS[cond as usize] & (1 << (self.cpsr >> 28)) != 0
     }
 
     #[inline]

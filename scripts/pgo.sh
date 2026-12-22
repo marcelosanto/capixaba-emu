@@ -14,6 +14,10 @@ esac
 dir="$PWD/target/pgo/$1"
 mkdir -p "$dir"
 export CARGO_TARGET_DIR="$dir/build"
+unset CAPI_PGO
+if [ "${LOG_DEV:-0}" = 1 ]; then
+    export CARGO_TARGET_DIR="$PWD/target/dev/build-log-$1"
+fi
 case ${2:-} in
     normal) flag= ;;
     treino) flag="-Cprofile-generate=$dir/raw"; mkdir -p "$dir/raw" ;;
@@ -21,7 +25,19 @@ case ${2:-} in
         raw=${3:-"$dir/raw"}
         set -- "$1" "$2" "$raw"/*.profraw
         test -s "$3" || { echo "Faltam perfis .profraw em $raw" >&2; exit 1; }
-        profdata=${LLVM_PROFDATA:-llvm-profdata}
+        major=$(rustc -vV | sed -n 's/^LLVM version: \([0-9]*\).*/\1/p')
+        host=$(rustc -vV | sed -n 's/^host: //p')
+        profdata=${LLVM_PROFDATA:-}
+        if [ -z "$profdata" ]; then
+            for tool in "$(rustc --print sysroot)/lib/rustlib/$host/bin/llvm-profdata" "llvm-profdata-$major" llvm-profdata; do
+                if "$tool" --version 2>/dev/null | grep -q "LLVM version $major[.]"; then
+                    profdata=$tool
+                    break
+                fi
+            done
+        fi
+        [ -n "$profdata" ] || { echo "Defina LLVM_PROFDATA para LLVM $major." >&2; exit 1; }
+        export CAPI_PGO=1
         "$profdata" merge -o "$dir/merged.profdata" "$raw"/*.profraw
         # O hash força nova compilação se o perfil mudar.
         hash=$(sha256sum "$dir/merged.profdata" | cut -d' ' -f1)
@@ -31,10 +47,17 @@ case ${2:-} in
 esac
 export RUSTFLAGS="${RUSTFLAGS:-} $flag"
 unset CARGO_ENCODED_RUSTFLAGS
-if [ "$1" = r36s ]; then
-    sh scripts/build-r36s.sh --offline
-else
-    cargo build --offline --locked --release --target "$target"
+alvo=$1
+nome=$2
+set --
+if [ "${LOG_DEV:-0}" = 1 ]; then
+    nome=log-$nome
+    set -- --features dev-tools
 fi
-cp "$CARGO_TARGET_DIR/$target/$profile/capixaba-emu" "$dir/$2"
-echo "$dir/$2"
+if [ "$alvo" = r36s ]; then
+    sh scripts/build-r36s.sh --offline "$@"
+else
+    cargo build --offline --locked --release --target "$target" "$@"
+fi
+cp "$CARGO_TARGET_DIR/$target/$profile/capixaba-emu" "$dir/$nome"
+echo "$dir/$nome"

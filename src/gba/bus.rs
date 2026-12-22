@@ -969,6 +969,10 @@ impl Bus {
 
     #[inline(always)]
     pub fn read8(&mut self, addr: u32) -> u8 {
+        #[cfg(feature = "dev-tools")]
+        if self.profile.enabled {
+            self.profile.observe_read(self.current_pc, addr, 1);
+        }
         // Page table (0.19.6): região -> ponteiro+máscara+custo.
         if addr >> 24 < 16 {
             let page = self.read_pages[(addr >> 24) as usize];
@@ -986,10 +990,6 @@ impl Bus {
                         unsafe { *((page.ptr + off) as *const u8) }
                     } else { 0xFF };
             }
-        }
-        #[cfg(feature = "dev-tools")]
-        if self.profile.enabled && addr >> 24 == 4 {
-            self.profile.observe_io(self.current_pc, addr, 1);
         }
         self.charge(addr, 1);
         self.read8_inner(addr)
@@ -1031,6 +1031,10 @@ impl Bus {
     #[inline(always)]
     pub fn read16(&mut self, addr: u32) -> u16 {
         let addr = addr & !1;
+        #[cfg(feature = "dev-tools")]
+        if self.profile.enabled {
+            self.profile.observe_read(self.current_pc, addr, 2);
+        }
         // Regiões quentes diretas (21/12): IWRAM/EWRAM/gamepak sem
         // carregar a página nem desviar por kind. Custo idêntico.
         match addr >> 24 {
@@ -1070,10 +1074,6 @@ impl Bus {
                         unsafe { ((page.ptr + off) as *const u16).read_unaligned() }.to_le()
                     } else { 0xFFFF };
             }
-        }
-        #[cfg(feature = "dev-tools")]
-        if self.profile.enabled && addr >> 24 == 4 {
-            self.profile.observe_io(self.current_pc, addr, 2);
         }
         self.charge(addr, 2);
         self.read16_inner(addr)
@@ -1118,6 +1118,10 @@ impl Bus {
     #[inline(always)]
     pub fn read32(&mut self, addr: u32) -> u32 {
         let addr = addr & !3;
+        #[cfg(feature = "dev-tools")]
+        if self.profile.enabled {
+            self.profile.observe_read(self.current_pc, addr, 4);
+        }
         match addr >> 24 {
             0x03 => {
                 self.account(addr, 1, false);
@@ -1155,10 +1159,6 @@ impl Bus {
                         unsafe { ((page.ptr + off) as *const u32).read_unaligned() }.to_le()
                     } else { 0xFFFF_FFFF };
             }
-        }
-        #[cfg(feature = "dev-tools")]
-        if self.profile.enabled && addr >> 24 == 4 {
-            self.profile.observe_io(self.current_pc, addr, 4);
         }
         self.charge(addr, 4);
         self.read32_inner(addr)

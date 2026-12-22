@@ -812,7 +812,7 @@ pub(super) fn run_game(mut app: App, sdl: &mut Sdl, opts: &PlayOptions) -> Resul
             let mut f = std::fs::File::create(path)
                 .map_err(|e| format!("perf-log: {e}"))?;
             use std::io::Write;
-            writeln!(f, "bloco,sistema,fps_capacidade,frame_ms_medio,frame_ms_p95,frame_ms_max,velocidade,menu_aberto,frame_real_ms_medio,frame_real_ms_max,hitches,rss_kb,audio_fila_ms,audio_underruns,tempo_s,fps_real,quadros_jogo,core_ms,cpu_ms,bus_ms,irq_ms,ppu_ms,timers_ms,dma_ms,som_rtc_ms,audio_sdl_ms,overlay_ms,apresentacao_ms,frameskip_pulados,bus_bios,bus_ewram,bus_iwram,bus_io,bus_palette,bus_vram,bus_oam,bus_gamepak,bus_save,bus_outros,fetch_arm,fetch_thumb,icache_hits,icache_misses,irq_entradas,bateria_pct,temperatura_c,cpu_mhz,pico_quadro,pico_tempo_s,pico_menu,pico_eventos_ms,pico_core_ms,pico_rewind_ms,pico_trabalho_ms,pico_apresentacao_ms,pico_log_ms,pico_save_ms,pico_espera_ms,pico_save_pendente,versao,layout,cpu_governor,cpu_min_mhz,cpu_max_mhz,cpu_hw_max_mhz,frameskip_modo,auto_pulados,turbo_pulados,poll_dispstat,poll_vcount,poll_if,ciclos_total,audio_ritmo,pc_dispstat,pc_vcount,pc_if,auto_quadros_1x").map_err(|e|format!("perf-log: {e}"))?;
+            writeln!(f, "bloco,sistema,fps_capacidade,frame_ms_medio,frame_ms_p95,frame_ms_max,velocidade,menu_aberto,frame_real_ms_medio,frame_real_ms_max,hitches,rss_kb,audio_fila_ms,audio_underruns,tempo_s,fps_real,quadros_jogo,core_ms,cpu_ms,bus_ms,irq_ms,ppu_ms,timers_ms,dma_ms,som_rtc_ms,audio_sdl_ms,overlay_ms,apresentacao_ms,frameskip_pulados,bus_bios,bus_ewram,bus_iwram,bus_io,bus_palette,bus_vram,bus_oam,bus_gamepak,bus_save,bus_outros,fetch_arm,fetch_thumb,icache_hits,icache_misses,irq_entradas,bateria_pct,temperatura_c,cpu_mhz,pico_quadro,pico_tempo_s,pico_menu,pico_eventos_ms,pico_core_ms,pico_rewind_ms,pico_trabalho_ms,pico_apresentacao_ms,pico_log_ms,pico_save_ms,pico_espera_ms,pico_save_pendente,versao,layout,cpu_governor,cpu_min_mhz,cpu_max_mhz,cpu_hw_max_mhz,frameskip_modo,auto_pulados,turbo_pulados,poll_dispstat,poll_vcount,poll_if,ciclos_total,audio_ritmo,pc_dispstat,pc_vcount,pc_if,auto_quadros_1x,poll_ram,pc_ram,endereco_ram,pgo").map_err(|e|format!("perf-log: {e}"))?;
             Some(f)
         }
         None => None,
@@ -829,8 +829,8 @@ pub(super) fn run_game(mut app: App, sdl: &mut Sdl, opts: &PlayOptions) -> Resul
     let mut perf_skipped = 0u32;
     let mut auto_pulados = 0u32;
     let mut turbo_pulados = 0u32;
-    let mut espera = [0u64; 4];
-    let mut pcs = [0u32; 3];
+    let mut espera = [0u64; 5];
+    let mut pcs = [0u32; 5];
     let mut auto_quadros = 0u32;
     let mut ritmo = 1.0;
     let mut ultimo_audio: Option<Instant> = None;
@@ -1069,9 +1069,10 @@ pub(super) fn run_game(mut app: App, sdl: &mut Sdl, opts: &PlayOptions) -> Resul
                         if n > 0 {
                             espera[i] += n;
                             pcs[i] = profile.poll_pc[i];
+                            if i == 3 { pcs[4] = profile.ram_addr; }
                         }
                     }
-                    espera[3] += profile.total_cycles;
+                    espera[4] += profile.total_cycles;
                     let r = &profile.regions;
                     let frame_counts = [
                         r[0], r[2], r[3], r[4], r[5], r[6], r[7], r[8..14].iter().sum(),
@@ -1232,7 +1233,7 @@ pub(super) fn run_game(mut app: App, sdl: &mut Sdl, opts: &PlayOptions) -> Resul
                     let cpu_mhz = sys.cpu_mhz.map(|v| v.to_string()).unwrap_or_default();
                     if let Err(e) = writeln!(
                         f,
-                        "{},{:?},{:.1},{:.3},{:.3},{:.3},{},{},{:.3},{:.3},{},{},{:.1},{},{:.3},{:.2},{},{:.4},{:.4},{:.4},{:.4},{:.4},{:.4},{:.4},{:.4},{:.4},{:.4},{:.4},{},{counters},{bateria},{temperatura},{cpu_mhz},{peak},{},{},{},{},{auto_pulados},{turbo_pulados},{},{},{},{},{ritmo:.4},{:08X},{:08X},{:08X},{auto_quadros}",
+                        "{},{:?},{:.1},{:.3},{:.3},{:.3},{},{},{:.3},{:.3},{},{},{:.1},{},{:.3},{:.2},{},{:.4},{:.4},{:.4},{:.4},{:.4},{:.4},{:.4},{:.4},{:.4},{:.4},{:.4},{},{counters},{bateria},{temperatura},{cpu_mhz},{peak},{},{},{},{},{auto_pulados},{turbo_pulados},{},{},{},{},{ritmo:.4},{:08X},{:08X},{:08X},{auto_quadros},{},{:08X},{:08X},{}",
                         perf_block,
                         app.kind,
                         1000.0 / avg.max(0.001),
@@ -1253,7 +1254,8 @@ pub(super) fn run_game(mut app: App, sdl: &mut Sdl, opts: &PlayOptions) -> Resul
                         means[0],means[1],means[2],means[3],means[4],means[5],means[6],means[7],means[8],means[9],means[10],perf_skipped,crate::VERSION,
                         if cfg!(feature = "bus-agrupado") { "agrupado" } else { "normal" },
                         crate::profile::cpu_policy_csv(std::path::Path::new("/")),
-                        app.settings.frameskip.label(), espera[0], espera[1], espera[2], espera[3], pcs[0], pcs[1], pcs[2]
+                        app.settings.frameskip.label(), espera[0], espera[1], espera[2], espera[4], pcs[0], pcs[1], pcs[2],
+                        espera[3], pcs[3], pcs[4], option_env!("CAPI_PGO").unwrap_or("0")
                     ).and_then(|_| f.flush()) {
                         eprintln!("perf-log interrompido: {e}");
                         perf_file = None;

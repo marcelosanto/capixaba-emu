@@ -9,41 +9,42 @@
 # então registra as opções PGO/LOG no EmulationStation.
 #
 # Uso: sh scripts/build-dev.sh r36s|pc [saida]
-# Futuro binário otimizado por PGO pra distribuir: colete os
-# .profraw com o treino, rode `sh scripts/pgo.sh r36s otimizado
-# <perfis>` e empacote ESSE binário como capixaba-emu da release
-# (scripts/empacotar-release.sh aceita qualquer binário) — sem
-# treino/log/ferramentas no pacote público.
+# PERFIS=/pasta/com/profraw sh scripts/build-dev.sh r36s
 set -eu
 cd "$(dirname "$0")/.."
 alvo=${1:-}
 case "$alvo" in
-    r36s) target=aarch64-unknown-linux-gnu; profile=r36s ;;
-    pc) target=$(rustc -vV | sed -n 's/^host: //p'); profile=release ;;
+    r36s) if [ -n "${ZIG:-}" ]; then
+        export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER="$PWD/scripts/zig-r36s.sh"
+    fi ;;
+    pc) ;;
     *) echo "Uso: sh scripts/build-dev.sh r36s|pc [saida]" >&2; exit 2 ;;
 esac
+unset LOG_DEV
 versao=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1 | tr -d '-')
-saida=${2:-"target/dev/capixaba-emu-dev-$alvo-v$versao"}
-mkdir -p "$saida"
-
-# Normal e treino pelo fluxo PGO existente (builds isoladas).
-sh scripts/pgo.sh "$alvo" normal >/dev/null
-sh scripts/pgo.sh "$alvo" treino >/dev/null
-cp "target/pgo/$alvo/normal" "$saida/capixaba-emu"
-cp "target/pgo/$alvo/treino" "$saida/treino"
-
-# LOG: mesma otimização do normal, sem instrumentação, com a
-# feature dev-tools (--perf-log/diag). Build isolada pra não
-# misturar com a pública.
-export CARGO_TARGET_DIR="$PWD/target/dev/build-log-$alvo"
-if [ "$alvo" = r36s ]; then
-    sh scripts/build-r36s.sh --offline --features dev-tools
-else
-    cargo build --offline --locked --release --target "$target" --features dev-tools
+modo=normal
+sufixo=
+if [ -n "${PERFIS:-}" ]; then
+    modo=otimizado
+    sufixo=-pgo
+    test -d "$PERFIS" || { echo "Pasta de perfis ausente: $PERFIS" >&2; exit 1; }
 fi
-cp "$CARGO_TARGET_DIR/$target/$profile/capixaba-emu" "$saida/log"
-unset CARGO_TARGET_DIR
-
+saida=${2:-"target/dev/capixaba-emu-dev-$alvo-v$versao$sufixo"}
+dir="target/pgo/$alvo"
+sh scripts/pgo.sh "$alvo" treino
+LOG_DEV=1 sh scripts/pgo.sh "$alvo" normal
+sh scripts/pgo.sh "$alvo" "$modo" "${PERFIS:-}"
+if [ "$modo" = otimizado ]; then
+    LOG_DEV=1 sh scripts/pgo.sh "$alvo" otimizado "$PERFIS"
+fi
+mkdir -p "$saida"
+cp "$dir/$modo" "$saida/capixaba-emu"
+cp "$dir/treino" "$saida/treino"
+cp "$dir/log-$modo" "$saida/log"
+if [ "$modo" = otimizado ]; then
+    cp "$dir/log-normal" "$saida/log-base"
+    cp scripts/medir-ab.py "$saida/"
+fi
 cp scripts/instalar-archr.sh scripts/treinar-archr.py scripts/log-archr.py "$saida/"
 cp README.md LEIA-ME.md LICENSE novidades.md "$saida/" 2>/dev/null || true
 if [ -d cheats ]; then cp -r cheats "$saida/"; fi
@@ -66,10 +67,13 @@ No R36S: copie a pasta, \`chmod +x capixaba-emu treino log\` e
 registra **capixaba_pgo-emu** e **capixaba_log-emu** além do
 normal. Sem esses binários (release pública), só o normal.
 
-Otimizado por PGO pra distribuir depois: colete os .profraw,
-no PC rode \`sh scripts/pgo.sh $alvo otimizado <perfis>\` e
-empacote o binário otimizado como o \`capixaba-emu\` da release
-pública, sem ferramentas.
+Modo do emulador e do LOG: $modo. Para otimizar, no PC use
+\`PERFIS=/pasta/dos/profraw sh scripts/build-dev.sh $alvo\` com o mesmo código.
+O pacote -pgo inclui log-base. Na pasta extraída, antes da instalação:
+\`chmod +x log log-base\`
+\`python3 medir-ab.py dev --rom "jogo.gba" --estado "jogo.state1"\`
+São três rodadas alternadas de 3600 quadros e uma com contadores.
+O teste compara hashes de imagem, áudio e estado. Use cópias da mesma cena.
 EOF
 chmod +x "$saida/capixaba-emu" "$saida/treino" "$saida/log"
 echo "$saida"
