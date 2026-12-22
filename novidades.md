@@ -1,11 +1,17 @@
 # Novidades do Capixaba Emu
 
+## 0.20.0e — 2026-12-22
+
+- Capas dos jogos baixam sempre automaticamente, sem opção no menu em nenhum sistema
+- Linux, Windows e Android usam a interface eframe; R36S continua em SDL
+
 ## 0.20.0d — 2026-12-21
 
 - Linux, Windows e Android usam a interface eframe nos pacotes de distribuição.
 - O diagnóstico do R36S registra a política e os limites de frequência da CPU.
 - A interface eframe protege a gravação local de saves, backups e estados e mantém a bateria atual ao voltar no tempo.
 - O banco de cheats acompanha o APK e pode ser encontrado no pacote portátil e no AppImage.
+- Capas dos jogos agora baixam sempre automaticamente, sem opção no menu em nenhum sistema.
 
 ## 0.20.0c — 2026-12-21
 

@@ -219,7 +219,7 @@ pub const TAB_JOGO: usize = 3;
 pub const TAB_SISTEMA: usize = 4;
 const TABS: [&str; 5] = ["VÍDEO", "ÁUDIO", "CONTROLES", "JOGO", "SISTEMA"];
 /// Linhas por aba (ver menu_row).
-const TAB_ROWS: [usize; 5] = [13, 4, 21, 14, 5];
+const TAB_ROWS: [usize; 5] = [13, 4, 21, 14, 4];
 // Vídeo: Escala, Posição vertical, Suavização, Filtro LCD, Scanlines,
 // Correção de cor, Saturação, Brilho, Contraste, Gamma, Paleta GB
 // Áudio: Som, Volume, Canais, Latência alvo
@@ -232,8 +232,8 @@ const TAB_ROWS: [usize; 5] = [13, 4, 21, 14, 5];
 // Frameskip, Frameskip 2x/4x, Cheats, Tirar foto, Reiniciar
 // jogo, Modo hardcore
 // (task 84), Restaurar backup
-// Sistema: Salvar ajustes em, Mostrar FPS, Baixar capas,
-// Restaurar padrões, Sair
+// Sistema: Salvar ajustes em, Mostrar FPS,
+// Restaurar padrões, Sair (capas sempre automáticas)
 
 /// Teto de RAM do anel de rewind (task 85): estado GBA ~400 KB,
 /// então ~60 capturas; GB/GBC bem mais, limitado também em nº.
@@ -1257,9 +1257,7 @@ impl App {
             }),
             (TAB_SISTEMA, 1) => ("Mostrar FPS".into(),
                 if s.show_fps { "Sim".into() } else { "Não".into() }),
-            (TAB_SISTEMA, 2) => ("Baixar capas".into(),
-                if s.baixar_capas { "Sim".into() } else { "Não".into() }),
-            (TAB_SISTEMA, 3) => ("Restaurar padrões".into(), String::new()),
+            (TAB_SISTEMA, 2) => ("Restaurar padrões".into(), String::new()),
             _ => ("Sair".into(), String::new()),
         }
     }
@@ -1441,7 +1439,6 @@ impl App {
                 s.scope = self.scope;
             }
             (TAB_SISTEMA, 1) => s.show_fps = !s.show_fps,
-            (TAB_SISTEMA, 2) => s.baixar_capas = !s.baixar_capas,
             _ => changed = false,
         }
         if changed {
@@ -1485,17 +1482,15 @@ impl App {
             (TAB_JOGO, 11) => self.reset(),
             (TAB_JOGO, 12) => self.toggle_hardcore(),
             (TAB_JOGO, 13) => self.restore_backup(),
-            (TAB_SISTEMA, 3) => {
+            (TAB_SISTEMA, 2) => {
                 let hardcore = self.settings.hardcore;
                 let scope = self.settings.scope;
-                let baixar_capas = self.settings.baixar_capas;
                 let pad_profiles = std::mem::take(&mut self.settings.pad_profiles);
                 self.settings = Settings::default();
                 self.settings.pad_profiles = pad_profiles;
                 // Padrões não desligam o hardcore sem reset (task 84).
                 self.settings.hardcore = hardcore;
                 self.settings.scope = scope;
-                self.settings.baixar_capas = baixar_capas;
                 if self.hardcore && self.settings.speed == 0 {
                     self.settings.speed = 1;
                 }
@@ -1504,7 +1499,7 @@ impl App {
                 self.persist_settings();
                 self.say("Ajustes restaurados");
             }
-            (TAB_SISTEMA, 4) => self.quit = true,
+            (TAB_SISTEMA, 3) => self.quit = true,
             (TAB_CONTROLES, 1) => {
                 let target = PadAction::ALL[self.pad_remap_target];
                 self.pad_capture = Some((target, Instant::now()));

@@ -259,7 +259,6 @@ pub(super) fn browser_signature(
     browser: &Browser,
     canvas_h: i32,
     cover_version: u64,
-    baixar_capas: bool,
     downloading: bool,
 ) -> u64 {
     let mut h = 0xcbf2_9ce4_8422_2325u64;
@@ -269,7 +268,6 @@ pub(super) fn browser_signature(
     mix(browser.entries.len() as u64);
     mix(canvas_h as u64);
     mix(cover_version);
-    mix(baixar_capas as u64);
     mix(downloading as u64);
     mix(browser.library.favorites.len() as u64);
     mix(browser.library.recents.len() as u64);
@@ -372,11 +370,8 @@ pub(super) fn run_browser(
     // Capa decodificada só quando a seleção muda.
     let mut cover_cache = CoverCache::new();
     let mut last_sig: Option<u64> = None;
-    // Baixar capas: cache ao lado da biblioteca (Android/SAF: as
-    // ROMs vivem na pasta do app, então o cache acompanha).
-    let global_cfg = lib_path.with_file_name("capixaba-emu.cfg");
-    let mut cover_settings =
-        config::load_global(&global_cfg, &config::fallback_global_path());
+    // Capas sempre automáticas: cache ao lado da biblioteca
+    // (Android/SAF: ROMs na pasta do app, cache acompanha).
     let cache_dir = lib_path
         .parent()
         .map(|d| d.join("capas"))
@@ -417,17 +412,6 @@ pub(super) fn run_browser(
                             browser.set_mode(mode);
                         }
                         1073741883 => browser.toggle_favorite_selected(), // F2
-                        1073741884 => {
-                            // F3: liga/desliga baixar capas (persiste).
-                            cover_settings.baixar_capas =
-                                !cover_settings.baixar_capas;
-                            let _ = config::save(&global_cfg, &cover_settings);
-                            browser.message = if cover_settings.baixar_capas {
-                                "Baixar capas: ligado".into()
-                            } else {
-                                "Baixar capas: desligado".into()
-                            };
-                        }
                         8 => {
                             // Backspace apaga a busca; sem busca, volta.
                             if browser.query.is_empty() {
@@ -566,7 +550,7 @@ pub(super) fn run_browser(
         }
         // Evita ler e descompactar cada ROM durante uma rolagem rápida.
         let selected = browser.selected_entry()
-            .filter(|entry| cover_settings.baixar_capas && !entry.is_dir)
+            .filter(|entry| !entry.is_dir)
             .map(|entry| entry.path.as_path());
         if selected != selection.as_deref() {
             selection = selected.map(Path::to_path_buf);
@@ -612,7 +596,7 @@ pub(super) fn run_browser(
             .unwrap_or(false);
         let sig = browser_signature(
             &browser, canvas.h as i32, cover_cache.version,
-            cover_settings.baixar_capas, downloading,
+            downloading,
         );
         let dirty = last_sig != Some(sig);
         if dirty {
@@ -621,14 +605,13 @@ pub(super) fn run_browser(
                 &browser,
                 &mut cover_cache,
                 cover_manager.cache_dir(),
-                cover_settings.baixar_capas,
                 downloading,
             );
             // Capas novas decodificadas mudam a versão: redesenha
             // uma vez a mais e estabiliza (sem loop por quadro).
             last_sig = Some(browser_signature(
                 &browser, canvas.h as i32, cover_cache.version,
-                cover_settings.baixar_capas, downloading,
+                downloading,
             ));
         }
         sdl.present_browser(&canvas.px, canvas.w, canvas.h, dirty);
@@ -681,7 +664,6 @@ pub(super) fn draw_browser(
     browser: &Browser,
     cover_cache: &mut CoverCache,
     cover_cache_dir: &Path,
-    baixar_capas: bool,
     downloading_cover: bool,
 ) {
     canvas.alpha_mode = false;
@@ -815,8 +797,7 @@ pub(super) fn draw_browser(
         canvas.text_right_h(627, if h > 700 { h - 92 } else { h - 26 }, 14, 0xFFD166, &msg);
     } else {
         canvas.text_right_h(627, if h > 700 { h - 92 } else { h - 26 }, 13, 0x5F7A80,
-            if baixar_capas { "Toque abre - estrela favorita - F3 capas ligadas" }
-            else { "Toque abre - estrela favorita - F3 capas desligadas" });
+            "Toque abre - estrela favorita");
     }
 }
 

@@ -618,7 +618,7 @@ fn menu_abas_e_ajuste_video() {
     assert_eq!(f.app(Kind::Gba).settings.scale, ScaleMode::Preencher);
     // Restaurar padrões volta ao neutro e grava.
     app.tab = TAB_SISTEMA;
-    app.selected[TAB_SISTEMA] = 3;
+    app.selected[TAB_SISTEMA] = 2;
     app.menu_confirm(&canvas);
     assert_eq!(app.settings, Settings::default());
     assert_eq!(f.app(Kind::Gba).settings, Settings::default());

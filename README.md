@@ -12,8 +12,22 @@ de Matt Currie, com filtro LCD e scanlines.*
 
 ## Telas
 
-Menu de pausa em abas (Vídeo, Áudio, Controles, Jogo e Sistema),
-com ajustes salvos por jogo ou no global:
+No Android, biblioteca com capas automáticas, continuar jogando,
+favoritos e busca; no jogo, direcional em cruz ou analógico redondo,
+skins coloridas dos botões e molduras. Os ajustes têm prévia de vídeo
+fixa no topo enquanto você rola as opções:
+
+| Biblioteca | Jogando | Ajustes |
+| --- | --- | --- |
+| ![Biblioteca no Android](docs/imagens/android-biblioteca.png) | ![Jogo no Android com direcional analógico](docs/imagens/android-jogo.png) | ![Ajustes com prévia de vídeo](docs/imagens/android-ajustes.png) |
+
+No PC (Linux e Windows), a mesma interface em janela grande, com
+teclado remapeável e controle físico:
+
+![Jogo no PC](docs/imagens/pc-jogo.png)
+
+No R36S, menu de pausa em abas (Vídeo, Áudio, Controles, Jogo e
+Sistema), com ajustes salvos por jogo ou no global:
 
 | Vídeo | Áudio | Jogo e cheats |
 | --- | --- | --- |
@@ -22,8 +36,7 @@ com ajustes salvos por jogo ou no global:
 
 Abrir sem ROM cai no navegador de ROMs, com pastas, recentes,
 favoritos, busca por nome e capa do jogo — local ao lado da ROM
-ou baixada automaticamente (só o título é consultado; dá para
-desligar na aba Sistema do menu ou com F3 no navegador). No PC,
+ou baixada automaticamente (só o título é consultado). No PC,
 Windows e Android também dá para trocar de jogo pelo menu, sem sair
 do emulador; no R36S quem escolhe o jogo é o EmulationStation.
 
@@ -40,7 +53,7 @@ do emulador; no R36S quem escolhe o jogo é o EmulationStation.
 - **Save de bateria** automático ao lado da ROM, com backup da versão
   anterior. Save `.srm` do RetroArch ao lado da ROM é importado com
   proteção na primeira abertura, sem alterar o arquivo original.
-- **Savestates** em 4 slots, com carregamento automático do estado
+- **Savestates** em 8 slots no Android/PC (4 no R36S), com carregamento automático do estado
   mais recente ao abrir o jogo (opcional) e atalhos Select+R1 para
   salvar e Select+L1 para carregar.
 - **Cheats** com nomes legíveis no menu, a partir do banco incluído
@@ -54,8 +67,11 @@ do emulador; no R36S quem escolhe o jogo é o EmulationStation.
 - **Rewind**: segurar R3 volta no tempo.
 - **Modo hardcore**: bloqueia carregar savestate, cheats, rewind e
   câmera lenta.
-- **Android**: paisagem e retrato (uma/duas mãos), controles touch com temas, imagens próprias e
-  posições editáveis, além de suporte a gamepad.
+- **Android**: paisagem e retrato, controles touch com direcional em
+  cruz ou analógico, skins e molduras coloridas, posições e tamanhos
+  editáveis, vibração nos botões e suporte a gamepad.
+- **PC (Linux e Windows)**: mesma interface do Android em janela
+  redimensionável, teclado remapeável e controle físico.
 
 ## Instalação
 
@@ -93,29 +109,12 @@ Instale o APK e, na primeira abertura, escolha a pasta de ROMs pelo
 seletor do sistema. Os saves ficam junto dos jogos e continuam
 portáveis entre plataformas.
 
-## Compilação e diagnóstico
+Se você usava o aplicativo Android antigo, mantenha-o instalado até
+conferir os dados no novo app e selecionar a pasta dos jogos. Os saves
+`.sav` ao lado das ROMs são compartilháveis; estados e ajustes internos
+do outro aplicativo precisam de migração separada.
 
-Linux e Windows usam eframe. No Linux instale o desenvolvimento de ALSA e
-libudev. Execute `sh scripts/build-desktop.sh` no Linux ou no Git Bash
-do Windows. O executável fica em `eframe/target/release/capixaba-emu`
-(com extensão `.exe` no Windows). Use `--version` para conferir a versão.
-
-No Android ARM64, `sh scripts/build-android.sh` cria
-`eframe/target/capixaba-emu-debug.apk`. Ele mantém o identificador
-`com.capixabaapps.eframeteste`. Se você usava o aplicativo SDL antigo,
-mantenha-o instalado até conferir os dados. Selecione a pasta dos jogos
-no novo app. Os saves .sav ao lado das ROMs são compartilháveis. Estados
-e ajustes internos de outro aplicativo precisam de migração separada.
-
-O R36S usa SDL2. Gere o pacote de diagnóstico com
-`sh scripts/build-dev.sh r36s`. Em `capixaba_log-emu`, o CSV registra
-a frequência observada e a política do cluster da CPU 0 a cada 60 quadros.
-Compare `cpu_mhz` com `cpu_max_mhz` e `cpu_hw_max_mhz`. Se o limite
-configurado cair para 600 enquanto o máximo físico continua maior,
-investigue a política de energia. Se apenas a frequência observada cair,
-confira a carga no mesmo intervalo. Campos vazios indicam dados indisponíveis.
-
-## Uso básico no R36S
+## Uso básico
 
 - Abra o menu de pausa com L3, Guide/FN, Select+X, Select+Start ou Esc.
 - No menu, L/R troca de aba e ◀ ▶ ajusta a opção selecionada.
@@ -123,7 +122,7 @@ confira a carga no mesmo intervalo. Campos vazios indicam dados indisponíveis.
 - Os ajustes podem ser salvos só para o jogo atual ou para todos,
   na aba Sistema.
 
-### Pacotes 7z com mais de uma ROM (CLI do core)
+### Pacotes 7z com mais de uma ROM
 
 Ao abrir o pacote diretamente, o emulador usa a primeira ROM compatível.
 Para jogar outra versão com saves independentes, liste as entradas e extraia

@@ -531,7 +531,6 @@ pub struct App {
     busca: String,
     /// Lupa do topo aberta (campinho de busca expandido).
     busca_aberta: bool,
-    baixar_capas: bool,
     covers: Option<CoverManager>,
     texturas_capa: HashMap<PathBuf, egui::TextureHandle>,
     capas_falhas: HashSet<PathBuf>,
@@ -641,7 +640,6 @@ impl App {
             roms: Vec::new(),
             busca: String::new(),
             busca_aberta: false,
-            baixar_capas: cfg_global.baixar_capas,
             covers: None,
             texturas_capa: HashMap::new(),
             capas_falhas: HashSet::new(),
@@ -2577,7 +2575,7 @@ impl App {
         }
         // Download automático de todas as capas ao abrir a
         // biblioteca (gerenciador limita 2 por vez e deduplica).
-        if self.baixar_capas {
+        {
             let pendentes: Vec<PathBuf> = self
                 .roms
                 .iter()
@@ -3047,7 +3045,7 @@ impl App {
                     // Sem capa: buscar pelo nome (fluxo GBA Forge)
                     let mut buscar = false;
                     if !tem_capa {
-                        if self.capas_sem.contains(&rom.path) || !self.baixar_capas {
+                        if self.capas_sem.contains(&rom.path) {
                             let botao = Rect::from_center_size(
                                 Pos2::new(capa.center().x, capa.bottom() - 20.0),
                                 Vec2::new((capa.width() - 16.0).min(104.0), 28.0));
@@ -3435,10 +3433,6 @@ impl App {
                 Linha::Acao { rotulo: "Navegar pelas pastas do aparelho",
                     desc: "Alternativa sem o seletor do sistema".into(),
                     acao: Acao::NavegarPastas },
-                Linha::Interruptor { rotulo: "Baixar capas automaticamente",
-                    desc: "Só o título do jogo sai na busca",
-                    ligado: cfg.baixar_capas, id: "cfg-capas",
-                    aplicar: |c, v| c.baixar_capas = v },
             ]),
             ("✚", "Controles", { let mut linhas_controle = vec![
                 Linha::Chips { rotulo: "Direcional", desc: "Cruz de setinhas ou analógico redondo",
@@ -3725,7 +3719,6 @@ impl App {
                 self.cfg_global = cfg;
                 self.salvar_cfg_global();
             }
-            self.baixar_capas = self.cfg().baixar_capas;
             // Tema vale pro app inteiro, mesmo mexendo no
             // escopo "este jogo".
             if cfg.tema != antes.tema {
@@ -3989,10 +3982,9 @@ impl App {
                 }
             }
             None => {
-                // Download automático (se ligado e ainda não
+                // Download automático (sempre; ainda não
                 // tentou nesta sessão).
-                if self.baixar_capas
-                    && !self.capas_sem.contains(&rom.path)
+                if !self.capas_sem.contains(&rom.path)
                     && !self.capas_pedidas.contains(&rom.path)
                 {
                     self.gerenciador_capas().request(&rom.path);
@@ -5115,7 +5107,6 @@ impl App {
                         self.cfg_global = padrao;
                         self.salvar_cfg_global();
                     }
-                    self.baixar_capas = self.cfg().baixar_capas;
                     self.avisar("Configurações restauradas");
                 }
             }

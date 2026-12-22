@@ -75,7 +75,6 @@ pub enum Frameskip {
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Ajustes {
-    pub baixar_capas: bool,
     pub tema: Tema,
     // Vídeo
     pub filtro: FiltroTextura,
@@ -129,7 +128,6 @@ pub struct Ajustes {
 impl Default for Ajustes {
     fn default() -> Self {
         Self {
-            baixar_capas: true,
             tema: Tema::Claro,
             filtro: FiltroTextura::Nearest,
             escala: Escala::Ajustar,
@@ -220,7 +218,6 @@ impl Ajustes {
         };
         format!(
             "# configuracoes do capixaba-emu (eframe)\n\
-             baixar_capas={}\n\
              tema={tema}\n\
              filtro={filtro}\n\
              escala={escala}\n\
@@ -247,7 +244,6 @@ impl Ajustes {
              rewind_intervalo={}\n\
              hardcore={}\n\
              slot={}\n",
-            sim_nao(self.baixar_capas),
             self.grade_lcd,
             self.scanlines,
             self.ghosting,
@@ -292,7 +288,8 @@ impl Ajustes {
                 valor.parse::<i64>().ok().map(|n| n.clamp(min, max) as u8)
             };
             match chave {
-                "baixar_capas" => a.baixar_capas = ler_sim(valor, a.baixar_capas),
+                // baixar_capas (legado): sempre automático; ignora.
+                "baixar_capas" => {}
                 "tema" => {
                     a.tema = match valor {
                         "escuro" => Tema::Escuro,

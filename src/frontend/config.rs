@@ -179,8 +179,6 @@ pub struct Settings {
     /// no global: mudar pra Global vira o padrão das próximas
     /// aberturas, em qualquer jogo.
     pub scope: Scope,
-    /// Baixar capas no navegador (só título vai pra rede).
-    pub baixar_capas: bool,
     pub scale: ScaleMode,
     /// Deslocamento vertical da imagem em px (-60..=60).
     pub pos_y: i32,
@@ -242,7 +240,6 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             scope: Scope::PorJogo,
-            baixar_capas: true,
             scale: ScaleMode::Inteira,
             pos_y: 0,
             smoothing: Smoothing::Nearest,
@@ -438,7 +435,7 @@ impl Settings {
                         Scope::PorJogo
                     }
                 }
-                "baixar_capas" => self.baixar_capas = value != "nao",
+                // baixar_capas (legado): capas são sempre automáticas; ignora.
                 // controle_perfil=<guid|padrao>:mapa;zona;analogico;turbo
                 "controle_perfil" => {
                     if let Some((guid, rest)) = value.split_once(':') {
@@ -569,7 +566,6 @@ impl Settings {
              carregar_estado_ao_iniciar={}\n\
              mostrar_fps={}\n\
              salvar_ajustes_em={}\n\
-             baixar_capas={}\n\
              {}{}",
             self.scale.key(),
             self.pos_y,
@@ -609,7 +605,6 @@ impl Settings {
                 Scope::Global => "global",
                 Scope::PorJogo => "por_jogo",
             },
-            sim_nao(self.baixar_capas),
             self.pad_text(),
             self.touch_text(),
         )
@@ -663,7 +658,7 @@ impl Settings {
     pub fn signature(&self) -> u64 {
         let mut h = 0xcbf2_9ce4_8422_2325u64;
         let mut mix = |v: u64| { h ^= v; h = h.wrapping_mul(0x0000_0100_0000_01b3); };
-        mix(self.scope as u64); mix(self.baixar_capas as u64);
+        mix(self.scope as u64);
         mix(self.scale as u64); mix(self.pos_y as i64 as u64);
         mix(self.smoothing as u64); mix(u64::from(self.lcd_grid));
         mix(u64::from(self.scanlines)); mix(u64::from(self.ghosting));
@@ -772,7 +767,7 @@ pub fn fallback_global_path() -> PathBuf {
     PathBuf::from("capixaba-emu.cfg")
 }
 
-/// Só o global (navegador de ROMs: escopo e baixar capas).
+/// Só o global (navegador de ROMs: escopo).
 pub fn load_global(global: &Path, fallback: &Path) -> Settings {
     let mut settings = Settings::default();
     if let Ok(text) = std::fs::read_to_string(global)
