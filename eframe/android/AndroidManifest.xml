@@ -23,8 +23,8 @@
         android:maxSdkVersion="29" />
 
     <application
-        android:icon="@drawable/ic_launcher"
-        android:label="Capixaba Emu"
+        android:icon="@mipmap/ic_launcher"
+        android:label="RetroNox"
         android:enableOnBackInvokedCallback="true"
         android:requestLegacyExternalStorage="true"
         android:theme="@android:style/Theme.NoTitleBar.Fullscreen">

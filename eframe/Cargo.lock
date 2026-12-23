@@ -286,7 +286,7 @@ dependencies = [
 
 [[package]]
 name = "capixaba-eframe-teste"
-version = "0.20.1"
+version = "0.20.2"
 dependencies = [
  "capixaba-emu",
  "cpal",
@@ -301,7 +301,7 @@ dependencies = [
 
 [[package]]
 name = "capixaba-emu"
-version = "0.20.1"
+version = "0.20.2"
 
 [[package]]
 name = "cc"

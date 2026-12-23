@@ -1,5 +1,9 @@
 # Novidades do Capixaba Emu
 
+## 0.20.2 — 2026-12-23
+
+- RetroNox estreia com o ícone Eclipse no Android, Linux e Windows e com o novo nome na interface.
+
 ## 0.20.1 — 2026-12-23
 
 - Android, Linux e Windows usam exclusivamente a interface eframe. O R36S mantém a interface SDL2.

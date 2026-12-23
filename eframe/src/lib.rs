@@ -2614,10 +2614,10 @@ impl App {
         desenhar_logo(&p, Pos2::new(area.left() + margem + 19.0, area.top() + 36.0), 38.0);
         let nome_x = area.left() + margem + 50.0;
         p.text(Pos2::new(nome_x, area.top() + 36.0), Align2::LEFT_CENTER,
-            "capixaba-", FontId::proportional(21.0), pal().titulo);
-        let larg = p.layout_no_wrap("capixaba-".into(), FontId::proportional(21.0), pal().titulo).size().x;
+            "Retro", FontId::proportional(21.0), pal().titulo);
+        let larg = p.layout_no_wrap("Retro".into(), FontId::proportional(21.0), pal().titulo).size().x;
         p.text(Pos2::new(nome_x + larg, area.top() + 36.0), Align2::LEFT_CENTER,
-            "emu", FontId::proportional(21.0), pal().verde_texto);
+            "Nox", FontId::proportional(21.0), pal().verde_texto);
         let engrenagem = Rect::from_center_size(
             Pos2::new(area.right() - margem - 20.0, area.top() + 36.0), Vec2::splat(40.0));
         let resp_eng = ui.interact(engrenagem, egui::Id::new("home-ajustes"), Sense::click());
@@ -3482,7 +3482,7 @@ impl App {
             linhas_controle }),
             ("⚙", "Sistema", {
                 let mut linhas = vec![
-                    Linha::Info { rotulo: "Capixaba Emu",
+                    Linha::Info { rotulo: "RetroNox",
                         desc: format!("Versão {} • GB/GBC/GBA, save com backup", capixaba_emu::VERSION) },
                     Linha::Info { rotulo: "Onde ficam os ajustes",
                         desc: "No app: configuracoes.txt e config-por-jogo/".into() },
@@ -5965,7 +5965,7 @@ fn desenhar_corpo(p: &egui::Painter, layout: &Layout, paisagem: bool, tela: Rect
     p.text(
         Pos2::new(moldura.center().x, moldura.bottom() - 11.0),
         Align2::CENTER_CENTER,
-        "CAPIXABA",
+        "RETRONOX",
         FontId::proportional(11.0),
         pal().fraco,
     );
@@ -5973,7 +5973,7 @@ fn desenhar_corpo(p: &egui::Painter, layout: &Layout, paisagem: bool, tela: Rect
         p.text(
             Pos2::new(corpo.center().x, corpo.top() + 72.0),
             Align2::CENTER_CENTER,
-            "capixaba-emu",
+            "RetroNox",
             FontId::proportional(22.0),
             pal().titulo,
         );
@@ -6199,27 +6199,20 @@ fn cores_do_nome(nome: &str) -> (Color32, Color32) {
     )
 }
 
-/// Logo: quadrado lavanda/menta com Game Boy desenhado.
+const ECLIPSE_PNG: &[u8] = include_bytes!("../../packaging/capixaba-emu.png");
+
 fn desenhar_logo(p: &egui::Painter, centro: Pos2, tamanho: f32) {
+    let ctx = p.ctx();
+    let id = egui::Id::new("retronox-eclipse");
+    let logo = ctx.data(|d| d.get_temp::<egui::TextureHandle>(id)).unwrap_or_else(|| {
+        let pixels = decodificar_imagem(ECLIPSE_PNG).expect("ícone Eclipse inválido");
+        let textura = ctx.load_texture("Eclipse", pixels, egui::TextureOptions::LINEAR);
+        ctx.data_mut(|d| d.insert_temp(id, textura.clone()));
+        textura
+    });
     let r = Rect::from_center_size(centro, Vec2::splat(tamanho));
-    p.rect_filled(r.translate(Vec2::new(0.0, 3.0)), 11.0, Color32::from_black_alpha(36));
-    gradiente_vertical(p, r, 11.0, pal().lavanda_clara, pal().menta);
-    let corpo = Rect::from_center_size(centro, Vec2::new(tamanho * 0.52, tamanho * 0.72));
-    p.rect_stroke(corpo, 5.0, Stroke::new(2.2, pal().roxo_fundo), StrokeKind::Inside);
-    let tela = Rect::from_min_size(
-        Pos2::new(corpo.left() + 4.0, corpo.top() + 4.0),
-        Vec2::new(corpo.width() - 8.0, corpo.height() * 0.42));
-    p.rect_filled(tela, 3.0, Color32::from_rgb(168, 240, 214));
-    p.rect_stroke(tela, 3.0, Stroke::new(1.6, pal().roxo_fundo), StrokeKind::Inside);
-    let dpad = Pos2::new(corpo.left() + corpo.width() * 0.30, corpo.bottom() - corpo.height() * 0.22);
-    p.line_segment([dpad - Vec2::new(4.5, 0.0), dpad + Vec2::new(4.5, 0.0)],
-        Stroke::new(2.6, pal().roxo_fundo));
-    p.line_segment([dpad - Vec2::new(0.0, 4.5), dpad + Vec2::new(0.0, 4.5)],
-        Stroke::new(2.6, pal().roxo_fundo));
-    p.circle_filled(Pos2::new(corpo.right() - 5.0, corpo.bottom() - corpo.height() * 0.28),
-        2.4, pal().verde_escuro);
-    p.circle_filled(Pos2::new(corpo.right() - 10.0, corpo.bottom() - corpo.height() * 0.16),
-        2.4, pal().lavanda);
+    let uv = Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0));
+    p.add(egui::epaint::RectShape::filled(r, 10.0, Color32::WHITE).with_texture(logo.id(), uv));
 }
 
 /// Cartucho retrô ilustrado do estado vazio (concepção 2).
@@ -6267,7 +6260,7 @@ fn desenhar_cartucho(p: &egui::Painter, centro: Pos2, escala: f32) {
     p.rect_stroke(rotulo, 10.0, Stroke::new(1.0, pal().lavanda_clara), StrokeKind::Inside);
     desenhar_logo(p, Pos2::new(rotulo.center().x, rotulo.top() + 34.0), 44.0);
     p.text(Pos2::new(rotulo.center().x, rotulo.top() + 74.0), Align2::CENTER_CENTER,
-        "capixaba-emu", FontId::proportional(15.0), pal().titulo);
+        "RetroNox", FontId::proportional(15.0), pal().titulo);
     p.text(Pos2::new(rotulo.center().x, rotulo.top() + 94.0), Align2::CENTER_CENTER,
         "GAME BOY • GBA", FontId::proportional(10.0), pal().fraco);
     // Seta de encaixe embaixo.
@@ -6579,7 +6572,9 @@ pub fn rodar() -> eframe::Result {
         viewport: egui::ViewportBuilder::default()
             .with_inner_size([1280.0, 800.0])
             .with_min_inner_size([720.0, 520.0])
-            .with_title("capixaba-emu"),
+            .with_title("RetroNox")
+            .with_icon(eframe::icon_data::from_png_bytes(ECLIPSE_PNG)
+                .expect("ícone Eclipse inválido")),
         ..Default::default()
     };
     eframe::run_native(
