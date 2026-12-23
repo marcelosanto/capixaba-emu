@@ -2916,33 +2916,48 @@ impl App {
             p.text(Pos2::new(area.left() + margem, y), Align2::LEFT_CENTER,
                 "Continuar jogando", FontId::proportional(16.0), pal().titulo);
             y += 14.0;
-            let altura = if paisagem { 118.0 } else { 148.0 };
+            let largura = (area.width() - margem * 2.0).min(600.0);
+            let compacto = largura < 360.0;
+            let altura = if compacto { 96.0 } else { 118.0 };
             let card = Rect::from_min_size(Pos2::new(area.left() + margem, y),
-                Vec2::new(area.width() - margem * 2.0, altura));
-            let resp = ui.interact(card, egui::Id::new("continuar-jogando"), Sense::click());
-            p.rect_filled(card.translate(Vec2::new(0.0, 6.0)), 20.0, Color32::from_black_alpha(40));
-            let capa_rect = Rect::from_min_size(card.min, Vec2::new(card.width() * 0.56, altura));
-            self.desenhar_capa(ui, capa_rect, rom, 20.0);
-            let painel = Rect::from_min_max(Pos2::new(capa_rect.right() - 18.0, card.top()), card.max);
-            gradiente_vertical(&p, painel, 20.0, pal().roxo_medio, pal().roxo_fundo);
-            p.rect_filled(Rect::from_min_max(painel.min, Pos2::new(painel.left() + 18.0, painel.bottom())),
-                0.0, pal().roxo_medio);
-            let play = Pos2::new(painel.center().x, painel.top() + altura * 0.38);
-            p.circle_filled(play, 27.0, pal().menta);
-            p.circle_stroke(play, 27.0, Stroke::new(3.0, Color32::from_white_alpha(160)));
-            p.text(play + Vec2::new(2.0, 0.0), Align2::CENTER_CENTER, "▶",
-                FontId::proportional(20.0), pal().titulo);
-            p.text(Pos2::new(painel.left() + 16.0, painel.bottom() - 40.0),
-                Align2::LEFT_CENTER,
-                texto_que_cabe(&p, &rom.nome, FontId::proportional(13.5),
-                    painel.width() - 32.0),
-                FontId::proportional(13.5), Color32::WHITE);
-            p.text(Pos2::new(painel.left() + 16.0, painel.bottom() - 19.0),
-                Align2::LEFT_CENTER,
-                texto_que_cabe(&p,
-                    &format!("{}  •  {}", rom.sistema, tempo_relativo(*ts)),
-                    FontId::proportional(11.5), painel.width() - 32.0),
-                FontId::proportional(11.5), pal().lavanda_texto);
+                Vec2::new(largura, altura));
+            let resp = ui.interact(card, egui::Id::new("continuar-jogando"), Sense::click())
+                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                .on_hover_text(&rom.nome);
+            p.rect_filled(card.translate(Vec2::new(0.0, 4.0)), 18.0, Color32::from_black_alpha(32));
+            gradiente_vertical(&p, card, 18.0, pal().roxo_medio, pal().roxo_fundo);
+
+            // A capa ocupa uma caixa quadrada, independente da largura da janela.
+            let caixa = Rect::from_min_size(card.min + Vec2::splat(10.0), Vec2::splat(altura - 20.0));
+            if let Some(tex) = self.textura_capa(ui.ctx(), rom) {
+                let imagem = ajustar_capa(caixa, tex.size_vec2());
+                p.add(egui::epaint::RectShape::filled(imagem, 8.0, Color32::WHITE)
+                    .with_texture(tex.id(), Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0))));
+            } else {
+                let (cor, fundo) = cores_do_nome(&rom.nome);
+                gradiente_vertical(&p, caixa, 10.0, cor, fundo);
+                p.text(caixa.center(), Align2::CENTER_CENTER, rom.nome.chars().next().unwrap_or('?'),
+                    FontId::proportional(32.0), Color32::WHITE);
+            }
+            let raio = if compacto { 19.0 } else { 24.0 };
+            let play = Pos2::new(card.right() - raio - 16.0, card.center().y);
+            p.circle_filled(play, raio, pal().menta);
+            p.text(play + Vec2::new(1.5, 0.0), Align2::CENTER_CENTER, "▶",
+                FontId::proportional(raio * 0.8), Color32::from_rgb(44, 34, 77));
+            let x = caixa.right() + if compacto { 10.0 } else { 16.0 };
+            let espaco = (play.x - raio - x - 10.0).max(1.0);
+            let titulo = FontId::proportional(if compacto { 16.0 } else { 20.0 });
+            p.text(Pos2::new(x, play.y - 12.0), Align2::LEFT_CENTER,
+                texto_que_cabe(&p, &rom.nome, titulo.clone(), espaco), titulo, Color32::WHITE);
+            let tempo = tempo_relativo(*ts);
+            let detalhe = if rom.sistema == "ROM" || compacto {
+                tempo
+            } else {
+                format!("{}  •  {tempo}", rom.sistema)
+            };
+            let fonte = FontId::proportional(13.0);
+            p.text(Pos2::new(x, play.y + 14.0), Align2::LEFT_CENTER,
+                texto_que_cabe(&p, &detalhe, fonte.clone(), espaco), fonte, pal().lavanda_texto);
             if resp.clicked() {
                 abrir = Some(rom.clone());
             }
@@ -6219,6 +6234,11 @@ fn encaixar(area: Rect, proporcao: f32) -> Rect {
     Rect::from_center_size(area.center(), Vec2::new(w, h))
 }
 
+fn ajustar_capa(caixa: Rect, tamanho: Vec2) -> Rect {
+    let escala = (caixa.width() / tamanho.x).min(caixa.height() / tamanho.y);
+    Rect::from_center_size(caixa.center(), tamanho * escala)
+}
+
 fn uv_cover(tex: Vec2, alvo: Vec2) -> Rect {
     let escala = (alvo.x / tex.x).max(alvo.y / tex.y);
     let visivel = Vec2::new(alvo.x / (tex.x * escala), alvo.y / (tex.y * escala));
@@ -6708,6 +6728,19 @@ mod tests {
         }
         assert_eq!(App::novo(original, base.join("cache")).roms_dir, nova);
         std::fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn continuar_preserva_proporcao_da_capa() {
+        for lado in [76.0, 98.0] {
+            let caixa = Rect::from_min_size(Pos2::new(30.0, 140.0), Vec2::splat(lado));
+            for tamanho in [Vec2::splat(300.0), Vec2::new(160.0, 240.0), Vec2::new(320.0, 180.0)] {
+                let r = ajustar_capa(caixa, tamanho);
+                assert!(caixa.expand(0.001).contains_rect(r));
+                assert!((r.width() / r.height() - tamanho.x / tamanho.y).abs() < 0.001);
+                assert!((r.width().max(r.height()) - lado).abs() < 0.001);
+            }
+        }
     }
 
     #[test]
