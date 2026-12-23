@@ -1,59 +1,31 @@
-// Casca Android do capixaba-emu (task 89): SDLActivity oficial +
-// libmain.so (Rust) + libSDL2.so, geradas por scripts/build-android.sh
-// em src/main/jniLibs/arm64-v8a (fora do git).
 plugins {
     id "com.android.application"
 }
 
-// Fontes Java da SDL2 (org.libsdl.app), baixadas pelo script.
-def sdlDir = findProperty("sdlDir") ?: System.getenv("SDL2_DIR") ?: ""
-if (!sdlDir) {
-    throw new GradleException(
-        "Defina sdlDir (pasta do SDL2 2.30.11) — scripts/build-android.sh faz isso.")
-}
-
 android {
-    namespace "com.capixabaapps.capixabaemu"
-    compileSdk 34
-
+    namespace "com.capixabaapps.eframeteste"
+    compileSdk 36
     defaultConfig {
-        applicationId "com.capixabaapps.capixabaemu"
-        minSdk 24
-        targetSdk 34
-        // versionCode: patch*10+letra (0.19.7b -> 19072; 0.19.8 ->
-        // 19080; 0.20.0 -> 20000). Atualizar junto no bump.
-        versionCode 20007
-        versionName "0.20.0g"
-        ndk {
-            abiFilters "arm64-v8a"
-        }
+        applicationId "com.capixabaapps.eframeteste"
+        minSdk 26
+        targetSdk 36
+        versionCode 20010
+        versionName "0.20.1"
+        ndk { abiFilters "arm64-v8a" }
     }
-
-    buildTypes {
-        release {
-            minifyEnabled false
-            // Assinatura de release: keystore via secrets no CI
-            // (task 91); sem ela, bundleRelease sai sem assinar.
-        }
-    }
-
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
     }
-
     sourceSets {
         main {
-            java.srcDirs = ["src/main/java", "$sdlDir/android-project/app/src/main/java"]
-            // Banco de cheats gerado (scripts/gerar-banco-cheats.sh)
-            // vira asset; a casca extrai pra memória interna.
-            assets.srcDirs = ["src/main/assets", "../../cheats-assets"]
+            manifest.srcFile "../../eframe/android/AndroidManifest.xml"
+            java.srcDirs = ["../../eframe/android/java"]
+            jniLibs.srcDirs = ["../../eframe/target/bundle/jni"]
+            assets.srcDirs = ["../../eframe/target/bundle/assets"]
         }
     }
-
-    packaging {
-        jniLibs {
-            useLegacyPackaging true
-        }
+    buildTypes {
+        release { minifyEnabled false }
     }
 }

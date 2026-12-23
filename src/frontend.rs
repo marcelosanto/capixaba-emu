@@ -44,12 +44,6 @@ use canvas::Canvas;
 use controls::Action;
 use sdl::*;
 pub use session::{play, play_without_rom};
-/// Capas HTTPS no Android: resolve a classe Java do JNI ainda
-/// na thread do SDL_main (classloader do app).
-#[cfg(target_os = "android")]
-pub(crate) fn init_android_cover_https() {
-    covers::android_init();
-}
 use session::{audio_ready_alvo, truncate_to_width};
 #[cfg(test)]
 use session::{audio_ready, auto_skip, frame_deadline, skip_render_for_step};

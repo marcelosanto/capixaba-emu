@@ -1,6 +1,7 @@
 """Valida um pacote dev -pgo nativo com uma ROM ARM sintética."""
 import csv
 import os
+import platform
 from pathlib import Path
 import shutil
 import struct
@@ -19,6 +20,9 @@ def main(package):
         for name, pgo in (("log-base", "0"), ("log", "1")):
             exe = root / name
             shutil.copy(package / name, exe)
+            if platform.machine() != "aarch64":
+                # No PC a validação usa bench-state, sem abrir uma janela.
+                continue
             output = root / (name + ".csv")
             subprocess.run([exe, "play", rom, "--frames", "120", "--perf-log", output],
                            cwd=root, env=env, check=True)

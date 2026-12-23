@@ -3,44 +3,13 @@
 use std::path::Path;
 
 fn main() {
-    // Só o frontend SDL precisa linkar SDL2; quem consome só o
-    // core (ex.: frontend eframe) compila sem a lib.
-    if std::env::var_os("CARGO_FEATURE_FRONTEND").is_none() {
+    println!("cargo:rustc-check-cfg=cfg(r36s_sdl)");
+    let target = std::env::var("TARGET").unwrap();
+    if target != "aarch64-unknown-linux-gnu" || std::env::var_os("CARGO_FEATURE_R36S").is_none() {
         return;
     }
-    // Cross-compile (ex.: x86_64 -> aarch64 R36S): não usar SDL2 do host.
-    // Aponte SDL2_STUB_DIR para um stub aarch64 libSDL2-2.0.so.0 (só para
-    // linkar); em runtime vale a SDL2 do aparelho.
-    let target = std::env::var("TARGET").unwrap_or_default();
-    let host = std::env::var("HOST").unwrap_or_default();
-    // Windows (task 90): linka SDL2.dll via import lib do pacote
-    // devel oficial (mingw ou VC). Aponte SDL2_LIB_DIR (ou
-    // SDL2_STUB_DIR) pra pasta com libSDL2.dll.a/SDL2.lib;
-    // scripts/build-windows.sh e o CI fazem isso. Em runtime a
-    // SDL2.dll vai ao lado do executável (zip portátil).
-    // Android (task 89): linka libSDL2.so do build NDK da SDL2.
-    // scripts/build-android.sh aponta SDL2_LIB_DIR pra pasta da
-    // .so aarch64; em runtime ela vai dentro do APK.
-    if target.contains("android") {
-        for var in ["SDL2_LIB_DIR", "SDL2_STUB_DIR"] {
-            if let Ok(dir) = std::env::var(var) {
-                println!("cargo:rustc-link-search=native={dir}");
-            }
-            println!("cargo:rerun-if-env-changed={var}");
-        }
-        println!("cargo:rustc-link-lib=dylib=SDL2");
-        return;
-    }
-    if target.contains("windows") {
-        for var in ["SDL2_LIB_DIR", "SDL2_STUB_DIR"] {
-            if let Ok(dir) = std::env::var(var) {
-                println!("cargo:rustc-link-search=native={dir}");
-            }
-            println!("cargo:rerun-if-env-changed={var}");
-        }
-        println!("cargo:rustc-link-lib=dylib=SDL2");
-        return;
-    }
+    println!("cargo:rustc-cfg=r36s_sdl");
+    let host = std::env::var("HOST").unwrap();
     if target != host {
         if let Ok(dir) = std::env::var("SDL2_STUB_DIR") {
             println!("cargo:rustc-link-search=native={dir}");
@@ -52,10 +21,8 @@ fn main() {
     let dirs = [
         "/usr/lib",
         "/usr/lib64",
-        "/usr/lib/x86_64-linux-gnu",
         "/usr/lib/aarch64-linux-gnu",
         "/lib",
-        "/lib/x86_64-linux-gnu",
         "/lib/aarch64-linux-gnu",
     ];
     for dir in dirs {

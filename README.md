@@ -114,6 +114,13 @@ conferir os dados no novo app e selecionar a pasta dos jogos. Os saves
 `.sav` ao lado das ROMs são compartilháveis; estados e ajustes internos
 do outro aplicativo precisam de migração separada.
 
+## Compilação
+
+- Linux e Windows (Git Bash) usam `sh scripts/build-desktop.sh`. O executável gráfico fica em `eframe/target/release/capixaba-emu` (com extensão .exe no Windows).
+- Android usa `sh scripts/build-android.sh` para APK de teste ou `sh scripts/build-android.sh --bundle` para AAB sem assinatura. Use SDK 36, NDK r28 ou superior, JDK 17 e Gradle 9.3.1 no PATH ou em `GRADLE` para o AAB. Confira o identificador `com.capixabaapps.eframeteste` na Play antes de assinar com a chave de upload.
+- R36S usa `sh scripts/build-r36s.sh`. Somente esse alvo ARM64 com a feature `r36s` habilita SDL2.
+- O Cargo da raiz compila o core e a CLI sem janela. Use `cargo test --release --locked` para o core e `cargo test --manifest-path eframe/Cargo.toml --release --locked --lib` para o app.
+
 ## Uso básico
 
 - Abra o menu de pausa com L3, Guide/FN, Select+X, Select+Start ou Esc.
@@ -161,12 +168,12 @@ sob CC BY-SA 4.0, com atribuição no pacote.
 ### Medir PGO no R36S
 
 1. Gere o pacote inicial com `sh scripts/build-dev.sh r36s`. Se usar Zig 0.13, defina `ZIG` com o caminho do executável para usar o adaptador do projeto.
-2. Instale o pacote e abra os jogos em **capixaba_pgo-emu**. Jogue cenas representativas e saia normalmente. O treino é instrumentado e roda com uma cópia da ROM. Copie os arquivos de `/storage/teste-emu/perfis-0200g/` para uma pasta exclusiva no PC (o sufixo corresponde à versão sem pontos).
+2. Instale o pacote e abra os jogos em **capixaba_pgo-emu**. Jogue cenas representativas e saia normalmente. O treino é instrumentado e roda com uma cópia da ROM. Copie os arquivos de `/storage/teste-emu/perfis-0201/` para uma pasta exclusiva no PC (o sufixo corresponde à versão sem pontos).
 3. Na mesma revisão, com o mesmo Rust, alvo e opções, use `PERFIS=/caminho/dos/perfis sh scripts/build-dev.sh r36s`. O script procura o llvm-profdata da mesma versão principal do LLVM. Para escolher explicitamente, defina `LLVM_PROFDATA`. Use apenas perfis desse treino. O pacote otimizado fica em outra pasta, com sufixo `-pgo`.
 4. Na pasta extraída do pacote otimizado no portátil, rode `chmod +x log log-base` e `python3 medir-ab.py dev --rom "copia.gba" --estado "copia.state1"`. Use um estado CAPGBA03 da mesma ROM ou `--inicio` no lugar de `--estado`. Por padrão são três rodadas de 3600 quadros por variante com entrada fixa, seguidas de uma rodada com contadores. O teste interrompe se os hashes divergirem. Compare os tempos em `resultados/dev-*/medidas.csv`. Confira também o áudio e o ritmo em jogo com o LOG do menu.
 5. No CSV de jogo, `pgo=1` indica compilação com perfil. `poll_ram` soma ciclos entre leituras consecutivas do mesmo endereço de RAM pelo mesmo PC, separadas por até 16 instruções sem escrita observada. `pc_ram` e `endereco_ram` mostram a última ocorrência do bloco. Uma repetição pode ser trabalho útil. O diagnóstico não pula instruções.
 
-Para validar um pacote otimizado de PC, execute `python3 scripts/teste-pgo.py /pasta/do/pacote-pc-pgo`. Esse teste cria uma ROM sintética temporária e verifica as duas variantes com SDL dummy.
+No PC, o pacote PGO de diagnóstico usa a CLI sem janela. Use `python3 scripts/teste-pgo.py /pasta/do/pacote-pc-pgo` para comparar as variantes com uma ROM sintética.
 
 Para reproduzir a investigação do menu de Harry Potter Collection no PC, use uma cópia extraída. A sonda envia Start durante quatro quadros a cada 127 e A durante três a cada 53. O CSV cobre 3600 quadros a partir do boot e a sonda não abre arquivos de save.
 

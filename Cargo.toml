@@ -1,18 +1,14 @@
 [package]
 name = "capixaba-emu"
-version = "0.20.0-g"
+version = "0.20.1"
 edition = "2021"
 description = "Emulador GB/GBC/GBA em Rust, standalone, pensado pro R36S (Arch-R) — sem RetroArch"
 license = "MIT"
 authors = ["Marcelo Santos"]
 
-[lib]
-# cdylib = libmain.so no Android (task 89); rlib pros testes/CLI.
-crate-type = ["rlib", "cdylib"]
-
 [features]
-default = ["frontend"]
-frontend = []
+default = []
+r36s = []
 # Ferramentas de desenvolvimento (diag/bench/test e --perf-log).
 # A build pública das releases NÃO ativa: só execução normal.
 dev-tools = []

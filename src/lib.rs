@@ -38,10 +38,8 @@ pub mod cheats;
 pub(crate) mod lzma;
 pub mod apu;
 pub mod font;
-#[cfg(feature = "frontend")]
+#[cfg(r36s_sdl)]
 pub mod frontend;
-#[cfg(all(target_os = "android", feature = "frontend"))]
-pub mod android;
 pub mod gb;
 pub mod gba;
 
@@ -290,7 +288,7 @@ pub(crate) fn verify_state<'a>(data: &'a [u8], rom_fingerprint: u64, magic: &[u8
 
 mod profile;
 pub use profile::CoreProfile;
-#[cfg(feature = "frontend")]
+#[cfg(r36s_sdl)]
 pub(crate) use profile::read_sysinfo;
 pub(crate) use profile::{DMA, PPU, SOUND, TIMERS};
 

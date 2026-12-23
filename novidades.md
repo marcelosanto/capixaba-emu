@@ -1,5 +1,10 @@
 # Novidades do Capixaba Emu
 
+## 0.20.1 — 2026-12-23
+
+- Android, Linux e Windows usam exclusivamente a interface eframe. O R36S mantém a interface SDL2.
+- O pacote Android agora usa o ícone do Capixaba Emu e inclui uma opção de geração de Android App Bundle.
+
 ## 0.20.0g — 2026-12-22
 
 - Otimizamos a avaliação de condições ARM e Thumb e a composição de linhas sem efeitos de brilho no GBA.

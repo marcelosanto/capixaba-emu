@@ -15,6 +15,13 @@ cp "eframe/target/release/capixaba-eframe-teste$ext" "$bin"
 actual=$("$bin" --version)
 test "$(printf '%s' "$actual" | tr -d '\r')" = "capixaba-emu $version"
 echo "$actual"
-if [ -z "$ext" ] && ldd "$bin" | grep -qi libsdl; then
+if [ -z "$ext" ]; then
+    deps=$(readelf -d "$bin")
+elif command -v llvm-readobj >/dev/null; then
+    deps=$(llvm-readobj --coff-imports "$bin" | grep "Name:")
+else
+    deps=$(objdump -p "$bin" | grep 'DLL Name:')
+fi
+if printf '%s\n' "$deps" | grep -qi sdl2; then
     echo "Dependência SDL inesperada" >&2; exit 1
 fi

@@ -10,7 +10,9 @@ use std::time::{Duration, Instant};
 
 const INDEX: &str =
     "https://raw.githubusercontent.com/libretro/libretro-database/master/metadat/no-intro/";
+#[cfg(any(test, not(target_os = "android")))]
 const MIRROR: &str = "https://raw.githubusercontent.com/libretro-thumbnails/";
+#[cfg(not(target_os = "android"))]
 fn limit(url: &str) -> Option<usize> {
     if url.starts_with(INDEX) {
         Some(8 * 1024 * 1024)
@@ -21,6 +23,7 @@ fn limit(url: &str) -> Option<usize> {
     }
 }
 const HOST: &str = "thumbnails.libretro.com";
+#[cfg(not(target_os = "android"))]
 const MAX_BYTES: usize = 4 * 1024 * 1024;
 const RETRY_AFTER: Duration = Duration::from_secs(60);
 
@@ -341,11 +344,7 @@ fn ranked(
 }
 
 pub fn https_fetch(url: &str) -> Option<Vec<u8>> {
-    #[cfg(all(target_os = "android", feature = "frontend"))]
-    {
-        android_https::fetch(url)
-    }
-    #[cfg(all(target_os = "android", not(feature = "frontend")))]
+    #[cfg(target_os = "android")]
     {
         // Sem SDL/Java (ex.: eframe): quem chama injeta o
         // próprio fetcher via CoverManager::with_fetcher.
@@ -397,270 +396,9 @@ fn https_fetch_external(url: &str) -> Option<Vec<u8>> {
     (read.is_ok() && status.success() && !data.is_empty() && data.len() <= max).then_some(data)
 }
 
-/// HTTPS no Android via JNI: chama `CoverHttps.fetch(String)`
-/// da casca Java, que usa o `HttpsURLConnection` do sistema
-/// (TLS validado pela plataforma). Sem crate de TLS e sem
-/// curl/wget, que o Android não tem.
-///
-/// A classe é resolvida e guardada como referência global em
-/// `init`, chamado do `SDL_main` — thread criada pela Java, com
-/// o classloader do app. Na thread de download (criada pelo
-/// Rust) `FindClass` usaria o classloader do sistema e não
-/// acharia a classe; por isso só a chamada vai pra lá, com o
-/// `JNIEnv` do SDL, que anexa a thread e a desanexa sozinho
-/// no fim dela (destrutor pthread_key do SDL). NÃO desanexar
-/// na mão: o SDL guarda o JNIEnv em TLS e a próxima chamada
-/// na mesma thread reusaria env de thread desanexada,
-/// abortando o app (crash da 0.19.7 ao baixar capas).
-#[cfg(all(target_os = "android", feature = "frontend"))]
-mod android_https {
-    use std::ffi::CString;
-    use std::os::raw::{c_char, c_int, c_void};
-    use std::sync::OnceLock;
-
-    extern "C" {
-        fn SDL_AndroidGetJNIEnv() -> *mut c_void;
-        fn SDL_AndroidGetActivity() -> *mut c_void;
-    }
-
-    type JObject = *mut c_void;
-    type JClass = *mut c_void;
-    type JMethodId = *mut c_void;
-    /// `JNIEnv*`: ponteiro pra tabela de funções JNI.
-    type JEnv = *mut *const usize;
-
-    // Índices na tabela JNINativeInterface (conferidos no
-    // jni.h do JDK 17; a ordem é a da especificação JNI).
-    const FIND_CLASS: usize = 6;
-    const GET_OBJECT_CLASS: usize = 31;
-    const GET_METHOD_ID: usize = 33;
-    const CALL_OBJECT_METHOD: usize = 34;
-    const EXCEPTION_CLEAR: usize = 17;
-    const NEW_GLOBAL_REF: usize = 21;
-    const DELETE_LOCAL_REF: usize = 23;
-    const GET_STATIC_METHOD_ID: usize = 113;
-    const CALL_STATIC_OBJECT_METHOD: usize = 114;
-    const NEW_STRING_UTF: usize = 167;
-    const GET_ARRAY_LENGTH: usize = 171;
-    const GET_BYTE_ARRAY_REGION: usize = 200;
-    const EXCEPTION_CHECK: usize = 228;
-
-    /// (jclass global, jmethodID de CoverHttps.fetch).
-    static COVER_HTTPS: OnceLock<Option<(usize, usize)>> = OnceLock::new();
-
-    /// Função da tabela JNI pelo índice. O chamador garante a
-    /// assinatura certa de `T`.
-    unsafe fn jni_fn<T>(env: JEnv, index: usize) -> T {
-        let slot = (*env).add(index).read();
-        std::mem::transmute_copy(&slot)
-    }
-
-    unsafe fn clear_exception(env: JEnv) {
-        let check: unsafe extern "C" fn(JEnv) -> u8 = jni_fn(env, EXCEPTION_CHECK);
-        if check(env) != 0 {
-            let clear: unsafe extern "C" fn(JEnv) = jni_fn(env, EXCEPTION_CLEAR);
-            clear(env);
-        }
-    }
-
-    fn env() -> Option<JEnv> {
-        let env = unsafe { SDL_AndroidGetJNIEnv() } as JEnv;
-        (!env.is_null()).then_some(env)
-    }
-
-    /// Resolve e guarda a classe/método. Chamado do SDL_main
-    /// (classloader do app); falha aqui só desliga o fallback
-    /// HTTPS — o cache segue valendo.
-    pub fn status() -> &'static str {
-        match COVER_HTTPS.get() {
-            Some(Some(_)) => "https android pronto",
-            Some(None) => "https android FALHOU no init",
-            None => "https android sem init",
-        }
-    }
-
-    /// FindClass pode falhar se a thread do SDL_main não tiver o
-    /// classloader do app; aí carrega via Activity.getClassLoader.
-    unsafe fn load_cover_class(env: JEnv) -> JClass {
-        let find_class: unsafe extern "C" fn(JEnv, *const c_char) -> JClass =
-            jni_fn(env, FIND_CLASS);
-        let class = find_class(env, c"com/capixabaapps/capixabaemu/CoverHttps".as_ptr());
-        if !class.is_null() {
-            return class;
-        }
-        clear_exception(env);
-        let activity = SDL_AndroidGetActivity();
-        if activity.is_null() {
-            return std::ptr::null_mut();
-        }
-        let get_object_class: unsafe extern "C" fn(JEnv, JObject) -> JClass =
-            jni_fn(env, GET_OBJECT_CLASS);
-        let get_method_id: unsafe extern "C" fn(
-            JEnv,
-            JClass,
-            *const c_char,
-            *const c_char,
-        ) -> JMethodId = jni_fn(env, GET_METHOD_ID);
-        let call_object_method: unsafe extern "C" fn(JEnv, JObject, JMethodId) -> JObject =
-            jni_fn(env, CALL_OBJECT_METHOD);
-        let call_object_method_arg: unsafe extern "C" fn(
-            JEnv,
-            JObject,
-            JMethodId,
-            JObject,
-        ) -> JObject = jni_fn(env, CALL_OBJECT_METHOD);
-        let delete_local_ref: unsafe extern "C" fn(JEnv, JObject) = jni_fn(env, DELETE_LOCAL_REF);
-        let act_class = get_object_class(env, activity);
-        let get_loader = get_method_id(
-            env,
-            act_class,
-            c"getClassLoader".as_ptr(),
-            c"()Ljava/lang/ClassLoader;".as_ptr(),
-        );
-        if get_loader.is_null() {
-            clear_exception(env);
-            return std::ptr::null_mut();
-        }
-        let loader = call_object_method(env, activity, get_loader);
-        if loader.is_null() {
-            clear_exception(env);
-            return std::ptr::null_mut();
-        }
-        let loader_class = get_object_class(env, loader);
-        let load_class = get_method_id(
-            env,
-            loader_class,
-            c"loadClass".as_ptr(),
-            c"(Ljava/lang/String;)Ljava/lang/Class;".as_ptr(),
-        );
-        if load_class.is_null() {
-            clear_exception(env);
-            return std::ptr::null_mut();
-        }
-        let new_string_utf: unsafe extern "C" fn(JEnv, *const c_char) -> JObject =
-            jni_fn(env, NEW_STRING_UTF);
-        let name = new_string_utf(env, c"com.capixabaapps.capixabaemu.CoverHttps".as_ptr());
-        if name.is_null() {
-            clear_exception(env);
-            return std::ptr::null_mut();
-        }
-        let class = call_object_method_arg(env, loader, load_class, name);
-        delete_local_ref(env, name);
-        if class.is_null() {
-            clear_exception(env);
-        }
-        class
-    }
-
-    pub fn init() {
-        COVER_HTTPS.get_or_init(|| unsafe {
-            let env = env()?;
-            let class = load_cover_class(env);
-            if class.is_null() {
-                clear_exception(env);
-                return None;
-            }
-            let new_global_ref: unsafe extern "C" fn(JEnv, JObject) -> JObject =
-                jni_fn(env, NEW_GLOBAL_REF);
-            let global = new_global_ref(env, class);
-            let get_static_method_id: unsafe extern "C" fn(
-                JEnv,
-                JClass,
-                *const c_char,
-                *const c_char,
-            ) -> JMethodId = jni_fn(env, GET_STATIC_METHOD_ID);
-            let method = get_static_method_id(
-                env,
-                class,
-                c"fetch".as_ptr(),
-                c"(Ljava/lang/String;)[B".as_ptr(),
-            );
-            let delete_local_ref: unsafe extern "C" fn(JEnv, JObject) =
-                jni_fn(env, DELETE_LOCAL_REF);
-            delete_local_ref(env, class);
-            if global.is_null() || method.is_null() {
-                clear_exception(env);
-                return None;
-            }
-            Some((global as usize, method as usize))
-        });
-    }
-
-    /// Mesmo contrato do caminho curl/wget: só o espelho
-    /// oficial e catálogo, corpo com limite por URL, None em qualquer falha.
-    /// Roda na thread de download do CoverManager.
-    pub fn fetch(url: &str) -> Option<Vec<u8>> {
-        if super::limit(url).is_none() {
-            return None;
-        }
-        // Sem init aqui: FindClass nesta thread usaria o
-        // classloader do sistema e envenenaria o OnceLock com
-        // None. Quem resolve é o SDL_main; se falhou lá, o
-        // fallback HTTPS fica desligado e vale o cache.
-        let (class, method) = (*COVER_HTTPS.get()?)?;
-        let env = env()?;
-        unsafe { fetch_attached(env, class as JClass, method as JMethodId, url) }
-    }
-
-    unsafe fn fetch_attached(
-        env: JEnv,
-        class: JClass,
-        method: JMethodId,
-        url: &str,
-    ) -> Option<Vec<u8>> {
-        let delete_local_ref: unsafe extern "C" fn(JEnv, JObject) = jni_fn(env, DELETE_LOCAL_REF);
-        let c_url = CString::new(url).ok()?;
-        let new_string_utf: unsafe extern "C" fn(JEnv, *const c_char) -> JObject =
-            jni_fn(env, NEW_STRING_UTF);
-        let j_url = new_string_utf(env, c_url.as_ptr());
-        if j_url.is_null() {
-            clear_exception(env);
-            return None;
-        }
-        let call_static_object_method: unsafe extern "C" fn(
-            JEnv,
-            JClass,
-            JMethodId,
-            JObject,
-        ) -> JObject = jni_fn(env, CALL_STATIC_OBJECT_METHOD);
-        let array = call_static_object_method(env, class, method, j_url);
-        delete_local_ref(env, j_url);
-        if array.is_null() {
-            clear_exception(env);
-            return None;
-        }
-        let get_array_length: unsafe extern "C" fn(JEnv, JObject) -> c_int =
-            jni_fn(env, GET_ARRAY_LENGTH);
-        let len = get_array_length(env, array);
-        let bytes = if len > 0 && (len as usize) <= super::limit(url)? {
-            let mut out = vec![0u8; len as usize];
-            let get_byte_array_region: unsafe extern "C" fn(JEnv, JObject, c_int, c_int, *mut u8) =
-                jni_fn(env, GET_BYTE_ARRAY_REGION);
-            get_byte_array_region(env, array, 0, len, out.as_mut_ptr());
-            Some(out)
-        } else {
-            None
-        };
-        delete_local_ref(env, array);
-        clear_exception(env);
-        bytes
-    }
-}
-
-/// Prepara o HTTPS das capas no Android (chamado do SDL_main,
-/// onde o classloader é o do app).
-#[cfg(all(target_os = "android", feature = "frontend"))]
-pub fn android_init() {
-    android_https::init();
-}
-
 /// Estado do caminho HTTPS pra diagnóstico (capas.log).
 pub fn https_status() -> &'static str {
-    #[cfg(all(target_os = "android", feature = "frontend"))]
-    {
-        android_https::status()
-    }
-    #[cfg(all(target_os = "android", not(feature = "frontend")))]
+    #[cfg(target_os = "android")]
     {
         "fetcher externo"
     }

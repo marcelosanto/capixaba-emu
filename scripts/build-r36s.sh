@@ -45,5 +45,5 @@ fi
 flags=${RUSTFLAGS:-${CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_RUSTFLAGS:-}}
 unset CARGO_ENCODED_RUSTFLAGS
 export RUSTFLAGS="$flags -Ctarget-cpu=cortex-a35"
-cargo build --locked --profile r36s --target "$target" "$@"
+cargo build --locked --profile r36s --features r36s --target "$target" "$@"
 echo "${CARGO_TARGET_DIR:-target}/$target/r36s/capixaba-emu"

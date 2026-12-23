@@ -57,6 +57,7 @@ fi
 if [ "$alvo" = r36s ]; then
     sh scripts/build-r36s.sh --offline "$@"
 else
+    set -- --features dev-tools
     cargo build --offline --locked --release --target "$target" "$@"
 fi
 cp "$CARGO_TARGET_DIR/$target/$profile/capixaba-emu" "$dir/$nome"

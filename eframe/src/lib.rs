@@ -1,7 +1,7 @@
 //! capixaba-emu em eframe/egui (Android primeiro, PC depois).
 //!
 //! Frontend novo e separado: core compartilhado do capixaba-emu
-//! (crate por path, sem feature `frontend`/SDL), home concepção 2 (lavanda/menta, continuar jogando,
+//! (crate por path, sem SDL), home concepção 2 (lavanda/menta, continuar jogando,
 //! favoritos) com capas cache/download por
 //! nome (módulo `covers` do core: catálogo No-Intro por CRC32/
 //! título/header, espelho GitHub/libretro, só o título sai),

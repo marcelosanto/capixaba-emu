@@ -14,8 +14,6 @@ jobs:
             - uses: dtolnay/rust-toolchain@stable
               with:
                   components: clippy
-            - name: Instalar SDL2 (runtime)
-              run: sudo apt-get update && sudo apt-get install -y libsdl2-2.0-0
             - name: Testes
               run: cargo test --release
             - name: Clippy
@@ -42,7 +40,9 @@ jobs:
             - name: Instalar SDL2 (runtime)
               run: sudo apt-get update && sudo apt-get install -y libsdl2-2.0-0
             - name: Build R36S (aarch64, Cortex-A35)
-              run: sh scripts/build-r36s.sh
+              run: |
+                  cargo test --release --locked --features r36s
+                  sh scripts/build-r36s.sh
             - uses: actions/upload-artifact@v4
               with:
                   name: capixaba-emu-aarch64
@@ -79,10 +79,20 @@ jobs:
             - name: Instalar NDK e SDK
               run: |
                   yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
-                      "ndk;26.3.11579264" "platforms;android-34" "build-tools;34.0.0"
+                      "ndk;28.2.13676358" "platforms;android-36" "build-tools;36.0.0"
             - name: Gerar banco de cheats (Android)
               run: sh scripts/gerar-banco-cheats.sh
-            - name: Build APK debug (Android, task 89)
+            - uses: gradle/actions/setup-gradle@v4
+              with:
+                  gradle-version: "9.3.1"
+            - name: Validar AAB eframe sem assinatura
+              run: sh scripts/build-android.sh --bundle
+            - uses: actions/upload-artifact@v4
+              with:
+                  name: capixaba-emu-android-unsigned
+                  path: eframe/target/capixaba-emu-release.aab
+                  if-no-files-found: error
+            - name: Build APK debug eframe
               run: sh scripts/build-android.sh
             - uses: actions/upload-artifact@v4
               with:

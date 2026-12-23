@@ -1,10 +1,7 @@
 # capixaba-emu em eframe/egui (Android + desktop)
 
 Frontend eframe/egui integrado à fonte em `eframe/`, reusando
-o core Rust da raiz por path (`..`, sem feature
-`frontend`/SDL). Arquitetura (21/12): **SDL só no R36S;
-desktop Linux/Windows e Android só eframe**; ferramentas
-Linux em eframe. Versão própria do app (0.9.0).
+o core Rust da raiz por path (`..`). Android, Linux e Windows usam eframe e acompanham a versão do core. SDL2 é exclusivo do R36S.
 
 ## O que funciona
 - **0.9.0 — funcionalidades completas + desktop**: moldura/skin
@@ -161,6 +158,7 @@ Linux em eframe. Versão própria do app (0.9.0).
   SAF não precisa de permissão de armazenamento.
 
 ## Build
+- AAB arm64 sem assinatura com Gradle 9.3.1 e SDK 36: `sh build-apk.sh --bundle`.
 - APK debug arm64: `sh build-apk.sh` (cargo + javac/d8 da
   MainActivity + aapt2 + apksigner, toolchain em
   `~/workspace/.android-toolchain`).

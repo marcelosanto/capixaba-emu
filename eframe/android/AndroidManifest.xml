@@ -5,10 +5,9 @@
      enableOnBackInvokedCallback: o gesto/botão voltar chega
      no callback da MainActivity (API 33+) em vez de fechar a
      Activity; o Rust decide (diálogo de sair etc.). -->
-<manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="com.capixabaapps.eframeteste">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="34" />
+    <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="36" />
     <uses-feature android:glEsVersion="0x00020000" android:required="true" />
 
     <!-- Capas baixam da internet: sem INTERNET nada baixa. -->
@@ -24,12 +23,13 @@
         android:maxSdkVersion="29" />
 
     <application
+        android:icon="@drawable/ic_launcher"
         android:label="Capixaba Emu"
         android:enableOnBackInvokedCallback="true"
         android:requestLegacyExternalStorage="true"
         android:theme="@android:style/Theme.NoTitleBar.Fullscreen">
         <activity
-            android:name=".MainActivity"
+            android:name="com.capixabaapps.eframeteste.MainActivity"
             android:exported="true"
             android:screenOrientation="sensor"
             android:configChanges="orientation|keyboardHidden|screenSize|density">

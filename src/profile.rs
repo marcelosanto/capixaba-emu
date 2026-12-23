@@ -6,7 +6,7 @@
 //! CPU/barramento/IRQ são separados por contadores de ciclos (51):
 //! o frontend reparte o resíduo do core proporcionalmente aos ciclos
 //! de barramento e de entrada de IRQ registrados aqui.
-#[cfg(any(feature = "frontend", test))]
+#[cfg(any(r36s_sdl, test))]
 use std::path::Path;
 use std::time::Instant;
 
@@ -16,20 +16,20 @@ use std::time::Instant;
 /// quadro. Sem sysfs (PC sem bateria, Android, Windows) os campos
 /// ficam None e as colunas do CSV saem vazias.
 #[derive(Default, Clone, Copy, Debug, PartialEq)]
-#[cfg(any(feature = "frontend", test))]
+#[cfg(any(r36s_sdl, test))]
 pub struct SysInfo {
     pub bateria_pct: Option<u8>,
     pub temperatura_c: Option<f32>,
     pub cpu_mhz: Option<u32>,
 }
 
-#[cfg(any(feature = "frontend", test))]
+#[cfg(any(r36s_sdl, test))]
 fn read_trim(path: &Path) -> Option<String> {
     std::fs::read_to_string(path).ok().map(|s| s.trim().to_owned())
 }
 
 /// Política do cluster do R36S. Somente leitura, uma amostra por bloco de LOG.
-#[cfg(any(feature = "frontend", test))]
+#[cfg(any(r36s_sdl, test))]
 pub fn cpu_policy_csv(root: &Path) -> String {
     let cpu = root.join("sys/devices/system/cpu");
     let field = |key: &str| {
@@ -45,7 +45,7 @@ pub fn cpu_policy_csv(root: &Path) -> String {
 }
 
 /// Lê de `root` ("/" no aparelho; diretório falso nos testes).
-#[cfg(any(feature = "frontend", test))]
+#[cfg(any(r36s_sdl, test))]
 pub fn read_sysinfo(root: &Path) -> SysInfo {
     SysInfo {
         bateria_pct: read_battery(root),
@@ -54,7 +54,7 @@ pub fn read_sysinfo(root: &Path) -> SysInfo {
     }
 }
 
-#[cfg(any(feature = "frontend", test))]
+#[cfg(any(r36s_sdl, test))]
 fn read_battery(root: &Path) -> Option<u8> {
     // /sys/class/power_supply/<nome>/{type,capacity}: prefere
     // type=Battery; aceita qualquer capacity válido como reserva
@@ -77,7 +77,7 @@ fn read_battery(root: &Path) -> Option<u8> {
     fallback
 }
 
-#[cfg(any(feature = "frontend", test))]
+#[cfg(any(r36s_sdl, test))]
 fn read_temperature(root: &Path) -> Option<f32> {
     // /sys/class/thermal/thermal_zone*/temp em miligraus. Prefere
     // zona de CPU/SoC pelo type; senão a maior leitura plausível
@@ -105,7 +105,7 @@ fn read_temperature(root: &Path) -> Option<f32> {
     best
 }
 
-#[cfg(any(feature = "frontend", test))]
+#[cfg(any(r36s_sdl, test))]
 fn read_cpu_mhz(root: &Path) -> Option<u32> {
     // scaling_cur_freq em kHz, por CPU; vale a maior (cluster
     // ativo). Sem cpufreq (VM, Android restrito) fica vazio.

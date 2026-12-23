@@ -1,6 +1,6 @@
 #!/bin/sh
 # Pacote de DESENVOLVIMENTO (gerado no PC, não vai pra release):
-# três binários separados da mesma versão —
+# No PC, apenas ferramentas de diagnóstico sem janela. No R36S —
 #   capixaba-emu  normal, idêntico ao da release pública
 #   treino        instrumentado (PGO), gera .profraw
 #   log           normal + dev-tools, gera .csv de desempenho
@@ -44,6 +44,17 @@ cp "$dir/log-$modo" "$saida/log"
 if [ "$modo" = otimizado ]; then
     cp "$dir/log-normal" "$saida/log-base"
     cp scripts/medir-ab.py "$saida/"
+fi
+if [ "$alvo" = pc ]; then
+    cat > "$saida/LEIA-ME-DEV.md" <<EOF
+# Diagnóstico do core $versao no PC
+
+Neste pacote, os binários são ferramentas sem janela. Para jogar, use a distribuição eframe do desktop.
+Use log para bench-state e treino para gerar o perfil com o mesmo conjunto de ROMs de teste.
+EOF
+    chmod +x "$saida/capixaba-emu" "$saida/treino" "$saida/log"
+    echo "$saida"
+    exit 0
 fi
 cp scripts/instalar-archr.sh scripts/treinar-archr.py scripts/log-archr.py "$saida/"
 cp README.md LEIA-ME.md LICENSE novidades.md "$saida/" 2>/dev/null || true
