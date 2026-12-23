@@ -18,7 +18,11 @@ fi
 export PATH="$JAVA_HOME/bin:$HOME/.cargo/bin:$PATH"
 sdk=${ANDROID_HOME:-$tc/android-sdk}
 [ -d "$sdk/ndk" ] || sdk="$HOME/Android/Sdk"
-ndk=$(ls -d "$sdk"/ndk/* | sort -V | tail -1)
+if [ -n "${CAPIXABA_NDK_VERSION:-}" ]; then
+    ndk="$sdk/ndk/$CAPIXABA_NDK_VERSION"
+else
+    ndk=$(ls -d "$sdk"/ndk/* | sort -V | tail -1)
+fi
 bt=$(ls -d "$sdk"/build-tools/* | sort -V | tail -1)
 android_jar="$sdk/platforms/android-36/android.jar"
 test -f "$android_jar" || { echo "Instale platforms;android-36" >&2; exit 1; }
@@ -28,9 +32,16 @@ test -n "$code"
 abi=arm64-v8a
 target=aarch64-linux-android
 
-clang="$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android26-clang"
-export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$clang"
-export CC_aarch64_linux_android="$clang"
+bin="$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin"
+for tool in aarch64-linux-android26-clang aarch64-linux-android26-clang++ llvm-ar llvm-ranlib; do
+    test -x "$bin/$tool" || { echo "Ferramenta do NDK ausente: $bin/$tool" >&2; exit 1; }
+done
+echo "NDK Android: $ndk"
+export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$bin/aarch64-linux-android26-clang"
+export CC_aarch64_linux_android="$CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER"
+export CXX_aarch64_linux_android="$bin/aarch64-linux-android26-clang++"
+export AR_aarch64_linux_android="$bin/llvm-ar"
+export RANLIB_aarch64_linux_android="$bin/llvm-ranlib"
 rustup target list --installed | grep -qx "$target" || rustup target add "$target"
 if [ ! -s ../cheats/indice.txt ] || [ ! -d ../cheats/gba ]; then
     sh ../scripts/gerar-banco-cheats.sh
