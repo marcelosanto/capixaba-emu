@@ -1,0 +1,16 @@
+RetroNox • Capixaba Apps & Games • 23 de dezembro de 2026
+
+Biblioteca e progresso
+O RetroNox funciona sem conta. Você escolhe uma pasta para listar e abrir jogos. No Android, o aplicativo mantém a autorização da pasta para as próximas sessões. Ele pode ler e gravar progresso, cópias de segurança e códigos de jogo nessa pasta. Preferências, favoritos, histórico, caminhos, capas e estados também podem ficar no armazenamento do aplicativo.
+
+Capas e conexão
+O aplicativo pode buscar capas automaticamente e quando você faz uma pesquisa. Ele consulta catálogos e imagens por HTTPS em raw.githubusercontent.com e thumbnails.libretro.com. Os pedidos podem revelar o sistema, o título do jogo ou nomes derivados do arquivo. Os servidores do GitHub e do Libretro recebem o endereço IP e podem manter registros conforme suas próprias políticas. A busca de capas não envia o conteúdo das ROMs nem os saves.
+
+Serviços e compartilhamento
+O RetroNox não inclui publicidade, rastreadores de uso ou sincronização própria de jogos. Se você escolher uma pasta de um provedor de nuvem no seletor do sistema, esse provedor poderá sincronizar os arquivos segundo suas configurações.
+
+Controle dos dados
+Os dados locais permanecem até serem apagados ou substituídos. No Android, limpe os dados do aplicativo ou desinstale-o para remover seus dados privados. Saves, arquivos exportados e backups fora do aplicativo precisam ser excluídos separadamente. No computador, você pode apagar os dados locais na pasta de configurações e os saves na pasta dos jogos. Antes de excluir dados, guarde uma cópia do progresso que deseja manter.
+
+Contato
+Para dúvidas ou solicitações sobre privacidade, escreva para Capixaba Apps & Games em spacebr25@gmail.com.
