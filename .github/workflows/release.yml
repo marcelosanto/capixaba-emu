@@ -124,16 +124,31 @@ jobs:
                       "ndk;28.2.13676358" "platforms;android-36" "build-tools;36.0.0"
             - name: Gerar banco de cheats (Android)
               run: sh scripts/gerar-banco-cheats.sh
-            - name: Build APK Android (debug, instalável)
+            - uses: gradle/actions/setup-gradle@v4
+              with:
+                  gradle-version: "9.3.1"
+            - name: Gerar AAB e APK alinhado
               run: |
-                  sh scripts/build-android.sh
-                  mkdir -p dist
-                  cp eframe/target/capixaba-emu-debug.apk \
-                      "dist/capixaba-emu-android-v${GITHUB_REF_NAME#v}.apk"
+                  sh scripts/build-android.sh --bundle
+                  sh scripts/build-android.sh --aligned
+            - name: Assinar e verificar RetroNox
+              env:
+                  ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+                  ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+                  ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+                  ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+              run: |
+                  sh scripts/assinar-android.sh eframe/target/capixaba-emu-release.aab \
+                      eframe/target/apk-manual/aligned.apk "dist/RetroNox-${GITHUB_REF_NAME}"
             - uses: actions/upload-artifact@v4
               with:
                   name: release-android
                   path: dist/*.apk
+                  if-no-files-found: error
+            - uses: actions/upload-artifact@v4
+              with:
+                  name: retronox-play
+                  path: dist/*.aab
                   if-no-files-found: error
 
     release:
@@ -144,6 +159,7 @@ jobs:
             - uses: actions/download-artifact@v4
               with:
                   path: dist
+                  pattern: release-*
                   merge-multiple: true
             - name: Notas da versão (novidades.md) e SHA-256
               run: |

@@ -566,13 +566,14 @@ mod tests {
 /// config por jogo. Saves ao lado das ROMs não são copiados
 /// (ficam na pasta do usuário); devolve nº de arquivos.
 pub fn exportar_backup(cache: &Path, destino: &Path) -> Result<usize, String> {
-    fn coletar(dir: &Path, base: &Path, out: &mut Vec<(String, Vec<u8>)>) {
+    fn coletar(dir: &Path, base: &Path, destino: &Path, out: &mut Vec<(String, Vec<u8>)>) {
         let Ok(itens) = std::fs::read_dir(dir) else { return };
         for item in itens.flatten() {
             let caminho = item.path();
+            if caminho.is_symlink() || caminho == destino { continue; }
             if caminho.is_dir() {
                 let nome = caminho.file_name().unwrap_or_default().to_string_lossy();
-                if nome != "capas" { coletar(&caminho, base, out); }
+                if nome != "capas" && nome != "roms" { coletar(&caminho, base, destino, out); }
             } else if let Ok(dados) = std::fs::read(&caminho) {
                 if dados.len() <= 64 * 1024 * 1024 {
                     let rel = caminho.strip_prefix(base).unwrap_or(&caminho)
@@ -591,7 +592,7 @@ pub fn exportar_backup(cache: &Path, destino: &Path) -> Result<usize, String> {
         !crc
     }
     let mut arquivos = Vec::new();
-    coletar(cache, cache, &mut arquivos);
+    coletar(cache, cache, destino, &mut arquivos);
     arquivos.retain(|(n, _)| !n.ends_with(".tmp") && n != "backup-capixaba.zip");
     if arquivos.is_empty() { return Err("nada pra exportar ainda".into()); }
     let mut zip = Vec::new();
@@ -637,8 +638,6 @@ pub fn exportar_backup(cache: &Path, destino: &Path) -> Result<usize, String> {
     zip.extend_from_slice(&inicio_central.to_le_bytes());
     zip.extend_from_slice(&0u16.to_le_bytes());
     if let Some(pai) = destino.parent() { let _ = std::fs::create_dir_all(pai); }
-    let tmp = destino.with_extension("zip.tmp");
-    std::fs::write(&tmp, zip).map_err(|e| e.to_string())?;
-    std::fs::rename(&tmp, destino).map_err(|e| e.to_string())?;
+    capixaba_emu::write_atomic(destino, &zip).map_err(|e| e.to_string())?;
     Ok(arquivos.len())
 }

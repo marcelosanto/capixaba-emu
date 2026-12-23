@@ -6,8 +6,8 @@ do Windows. O executável fica em `eframe/target/release/capixaba-emu`
 (com extensão `.exe` no Windows). Use `--version` para conferir a versão.
 
 No Android ARM64, `sh scripts/build-android.sh` cria
-`eframe/target/capixaba-emu-debug.apk`. Ele mantém o identificador
-`com.capixabaapps.eframeteste`. Se você usava o aplicativo SDL antigo,
+`eframe/target/capixaba-emu-debug.apk`. Ele usa o identificador
+`br.com.capixabaapps.retronox`. Se você usava o aplicativo SDL antigo,
 mantenha-o instalado até conferir os dados. Selecione a pasta dos jogos
 no novo app. Os saves .sav ao lado das ROMs são compartilháveis. Estados
 e ajustes internos de outro aplicativo precisam de migração separada.
@@ -43,3 +43,20 @@ sem menu, nas duas versões. O arquivo CSV continua em
   distância. Divida pelo valor de `ciclos_total` quando positivo. Os campos
   `pc_*` registram o último PC candidato em hexadecimal, não necessariamente
   o mais frequente. O LOG observa os laços sem pular instruções.
+
+## RetroNox na Google Play
+
+A nova ficha usa `br.com.capixabaapps.retronox`. O pacote de testes `com.capixabaapps.eframeteste` pode coexistir com ele. Mantenha o antigo até conferir o progresso. Escolha a mesma pasta de ROMs e faça uma cópia dos saves antes de jogar. O Android separa estados e preferências privados de pacotes diferentes. Não existe migração automática entre eles.
+
+A política offline está em Ajustes → Sistema. A versão para o portfólio está em `docs/privacidade-retronox.html`. Verifique se a URL pública funciona antes de preencher a ficha da Play.
+
+Para a release por tag `v*`, configure os secrets do repositório em Settings → Secrets and variables → Actions.
+
+| Secret | Conteúdo |
+| --- | --- |
+| ANDROID_KEYSTORE_BASE64 | Arquivo de upload em base64, sem quebras de linha |
+| ANDROID_KEYSTORE_PASSWORD | Senha do arquivo |
+| ANDROID_KEY_ALIAS | Alias da chave |
+| ANDROID_KEY_PASSWORD | Senha da chave |
+
+O job Android interrompe a release se faltar algum segredo. O AAB assinado fica no artefato `retronox-play`. O APK assinado segue para a release do GitHub. O workflow não envia versões à Play. Se a chave de assinatura da Play for diferente da de upload, instalações do APK do GitHub não poderão ser atualizadas diretamente pela loja. Use o teste interno para validar atualizações distribuídas pela Play.

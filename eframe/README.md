@@ -11,8 +11,7 @@ o core Rust da raiz por path (`..`). Android, Linux e Windows usam eframe e acom
   (permissão VIBRATE), latência de áudio 20/50/100/150 ms,
   exportar backup .zip (ajustes/estados/listas), remapear
   teclas no desktop e controle físico USB/Bluetooth (gilrs).
-  RetroAchievements e nuvem seguem "em breve": exigem conta/
-  serviço externo. Desktop Linux/Windows em eframe: janela
+  Desktop Linux/Windows em eframe: janela
   1280×800, tela grande sem botões touch, áudio cpal, teclado
   remapeável + gamepad, ROMs em `roms/` ao lado do executável
   ou `~/roms`/`$CAPIXABA_ROMS`, dados em `~/.cache/capixaba-eframe`
@@ -61,8 +60,8 @@ o core Rust da raiz por path (`..`). Android, Linux e Windows usam eframe e acom
   ROM abre por stream (`.zip`/`.7z` descompacta dos bytes) e o
   `.sav` nasce ao lado da ROM na pasta concedida.
 - Fallbacks: pasta externa do app
-  (`Android/data/com.capixabaapps.eframeteste/files/roms/`) e,
-  como alternativa, navegador interno de pastas locais (PC ou
+  (`Android/data/br.com.capixabaapps.retronox/files/roms/`) e,
+  como alternativa, navegador interno da pasta do app (em caso de
   falha do SAF). Se a permissão da pasta concedida for
   revogada, o app avisa e mostra a pasta do app.
 - Capas igual ao GBA Forge, sem capa local: download
@@ -100,9 +99,7 @@ o core Rust da raiz por path (`..`). Android, Linux e Windows usam eframe e acom
   0,5×/1×/2×/4× (passos intermediários sem render e sem
   áudio excedente), frameskip desligado/auto/1/2, mostrar
   FPS, carregar estado ao abrir, opacidade dos botões.
-  Desenhado com selo **"em breve"**: só conquistas
-  (RetroAchievements) e sincronizar estados na nuvem, que
-  exigem conta/serviço externo. No topo dos
+  No topo dos
   ajustes, **prévia de vídeo ao vivo**: frame do jogo atual
   (ou imagem de exemplo fora do jogo) com filtro, escala,
   grade/scanlines, ghosting, cor, upscale e paleta cinza
@@ -147,15 +144,7 @@ o core Rust da raiz por path (`..`). Android, Linux e Windows usam eframe e acom
   cima do `.sav` (backup já feito) e apaga o temporário.
 
 ## Permissões (Android)
-- `INTERNET` + `ACCESS_NETWORK_STATE`: download automático e
-  busca de capas. (A 0.3.0 não declarava nenhuma; corrigido
-  na 0.3.1 e mantido aqui — conferido com
-  `aapt2 dump permissions` no APK final.)
-- `READ_EXTERNAL_STORAGE` (até SDK 32) +
-  `WRITE_EXTERNAL_STORAGE` (até SDK 29) +
-  `requestLegacyExternalStorage`: só pro navegador interno
-  de pastas locais em Android antigo. A pasta concedida pelo
-  SAF não precisa de permissão de armazenamento.
+O app usa INTERNET para capas e VIBRATE para o controle tátil. A pasta de ROMs é autorizada pelo seletor do sistema. Consulte a política offline em Ajustes → Sistema.
 
 ## Build
 - AAB arm64 sem assinatura com Gradle 9.3.1 e SDK 36: `sh build-apk.sh --bundle`.

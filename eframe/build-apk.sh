@@ -7,8 +7,8 @@
 set -eu
 cd "$(dirname "$0")"
 case "$*" in
-    ""|--bundle) ;;
-    *) echo "Uso: sh scripts/build-android.sh [--bundle]" >&2; exit 2 ;;
+    ""|--bundle|--aligned) ;;
+    *) echo "Uso: sh scripts/build-android.sh [--bundle|--aligned]" >&2; exit 2 ;;
 esac
 tc=${ANDROID_TOOLCHAIN:-$HOME/workspace/.android-toolchain}
 if [ ! -x "${JAVA_HOME:-}/bin/javac" ]; then
@@ -62,10 +62,10 @@ cp "target/$target/release/libcapixaba_eframe_teste.so" "$work/lib/$abi/"
 # MainActivity Java (SAF): compila contra o android.jar e gera
 # classes.dex com o d8 do build-tools.
 javac -encoding UTF-8 -source 17 -target 17 -cp "$android_jar" -d "$work/classes" \
-    android/java/com/capixabaapps/eframeteste/MainActivity.java
+    android/java/br/com/capixabaapps/retronox/MainActivity.java
 "$bt/d8" --lib "$android_jar" --min-api 26 --output "$work" \
-    "$work/classes/com/capixabaapps/eframeteste/"*.class
-sed 's/<manifest /<manifest package="com.capixabaapps.eframeteste" /' android/AndroidManifest.xml > "$work/AndroidManifest.xml"
+    "$work/classes/br/com/capixabaapps/retronox/"*.class
+sed 's/<manifest /<manifest package="br.com.capixabaapps.retronox" /' android/AndroidManifest.xml > "$work/AndroidManifest.xml"
 "$bt/aapt2" compile --dir ../android/app/src/main/res -o "$work/res.zip"
 "$bt/aapt2" link -o "$work/unsigned.apk" -I "$android_jar" \
     --manifest "$work/AndroidManifest.xml" "$work/res.zip" \
@@ -73,6 +73,7 @@ sed 's/<manifest /<manifest package="com.capixabaapps.eframeteste" /' android/An
     --version-code "$code" --version-name "$version"
 (cd "$work" && mkdir -p assets/cheats && cp ../../../cheats/LICENCA.txt assets/cheats/ && zip -q -0 unsigned.apk assets/cheats/LICENCA.txt "lib/$abi/libcapixaba_eframe_teste.so" classes.dex)
 "$bt/zipalign" -P 16 -f 4 "$work/unsigned.apk" "$work/aligned.apk"
+[ "${1:-}" != --aligned ] || exit 0
 ks=${CAPIXABA_DEBUG_KEYSTORE:-$HOME/.android/debug.keystore}
 mkdir -p "$(dirname "$ks")"
 [ -f "$ks" ] || keytool -genkeypair -keystore "$ks" \

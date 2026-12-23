@@ -76,7 +76,6 @@ struct Paleta {
     rosa_suave: Color32,
     desativado: Color32,
     texto_desativado: Color32,
-    em_breve: Color32,
     chip_fps: Color32,
     corpo_topo: Color32,
     corpo_base: Color32,
@@ -119,7 +118,6 @@ const PALETA_CLARA: Paleta = Paleta {
     rosa_suave: rgb(252, 231, 243),
     desativado: rgb(238, 236, 246),
     texto_desativado: rgb(190, 184, 214),
-    em_breve: rgb(160, 152, 190),
     chip_fps: rgb(214, 246, 231),
     corpo_topo: rgb(232, 226, 252),
     corpo_base: rgb(203, 240, 224),
@@ -160,7 +158,6 @@ const PALETA_ESCURA: Paleta = Paleta {
     rosa_suave: rgb(80, 40, 62),
     desativado: rgb(56, 52, 80),
     texto_desativado: rgb(134, 126, 166),
-    em_breve: rgb(146, 138, 178),
     chip_fps: rgb(28, 66, 54),
     corpo_topo: rgb(62, 54, 98),
     corpo_base: rgb(38, 74, 66),
@@ -524,6 +521,7 @@ pub struct App {
     erro_pasta: String,
     /// Pasta concedida pelo seletor do Android (SAF): URI da
     /// árvore + nome amigável pra UI (nunca path cru).
+    privacidade: bool,
     pasta_saf: Option<(String, String)>,
     #[cfg(target_os = "android")]
     aguardando_saf: bool,
@@ -640,6 +638,7 @@ impl App {
             escolhendo_pasta: false,
             pasta_atual,
             erro_pasta: String::new(),
+            privacidade: false,
             pasta_saf,
             #[cfg(target_os = "android")]
             aguardando_saf: false,
@@ -2076,6 +2075,10 @@ impl App {
             return;
         }
         self.ultimo_voltar_android = Some(Instant::now());
+        if self.privacidade {
+            self.privacidade = false;
+            return;
+        }
         let acao = decidir_voltar(EstadoVoltar {
             jogando: self.sessao.is_some(),
             dialogo_sair: self.dialogo_sair,
@@ -2112,6 +2115,29 @@ impl App {
     }
 
     pub fn desenhar(&mut self, ctx: &egui::Context) {
+        if self.privacidade {
+            if saf::consumir_voltar(&self.cache_dir) || ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+                self.privacidade = false;
+                return;
+            }
+            egui::CentralPanel::default().show(ctx, |ui| {
+                if ui.button("← Voltar").clicked() { self.privacidade = false; }
+                ui.heading("Política de privacidade");
+                egui::ScrollArea::vertical().show(ui, |ui| {
+                    ui.set_max_width(720.0);
+                    for bloco in include_str!("../../docs/privacidade-retronox.txt").split("\n\n") {
+                        ui.add_space(12.0);
+                        if let Some((titulo, texto)) = bloco.trim().split_once('\n') {
+                            ui.strong(titulo);
+                            ui.label(texto);
+                        } else {
+                            ui.label(bloco);
+                        }
+                    }
+                });
+            });
+            return;
+        }
         self.frames += 1;
         if let Some(i) = self.remapeando {
             let tecla = ctx.input(|inp| inp.events.iter().find_map(|e| match e {
@@ -2234,9 +2260,8 @@ impl App {
             self.selecionar_pasta();
         }
         // Atalhos locais (alternativa)
-        let atalhos: [(&str, PathBuf); 2] = [
+        let atalhos = [
             ("Pasta do app", self.pasta_padrao.clone()),
-            ("Armazenamento", PathBuf::from("/storage/emulated/0")),
         ];
         let mut navegar: Option<PathBuf> = None;
         for (i, (rotulo, destino)) in atalhos.iter().enumerate() {
@@ -2256,7 +2281,7 @@ impl App {
         let topo = area.top() + 230.0;
         let rodape = area.bottom() - 76.0;
         let mut entradas: Vec<(String, PathBuf)> = Vec::new();
-        if let Some(pai) = self.pasta_atual.parent() {
+        if let Some(pai) = self.pasta_atual.parent().filter(|p| p.starts_with(&self.pasta_padrao)) {
             entradas.push((".. (voltar)".to_string(), pai.to_path_buf()));
         }
         match std::fs::read_dir(&self.pasta_atual) {
@@ -3193,8 +3218,7 @@ impl App {
 
     /// Tela de configurações completa (concepção 2): vídeo,
     /// áudio, jogo, estados/rewind, cheats, biblioteca,
-    /// controles e sistema. O que ainda não está ligado no
-    /// core aparece desenhado com selo "em breve".
+    /// controles e sistema.
     fn conteudo_ajustes(&mut self, ui: &mut egui::Ui, area: Rect, no_jogo: bool) {
         #[derive(Clone, Copy)]
         enum Acao {
@@ -3208,6 +3232,7 @@ impl App {
             Hardcore(bool),
             ApagarConfigJogo,
             RestaurarPadrao,
+            Privacidade,
             ExportarBackup,
             RemapearTecla(usize),
             Aviso(&'static str),
@@ -3244,7 +3269,6 @@ impl App {
                 acao: Acao,
             },
             Hardcore { ligado: bool },
-            EmBreve { rotulo: &'static str, desc: &'static str },
             Info { rotulo: &'static str, desc: String },
         }
 
@@ -3458,10 +3482,6 @@ impl App {
                     linhas.push(Linha::Info { rotulo: "Modo hardcore",
                         desc: "Liga dentro do jogo, só pra ele (reinicia)".into() });
                 }
-                linhas.push(Linha::EmBreve { rotulo: "Conquistas",
-                    desc: "RetroAchievements" });
-                linhas.push(Linha::EmBreve { rotulo: "Sincronizar estados",
-                    desc: "Backup dos savestates na nuvem" });
                 linhas
             }),
             ("★", "Cheats", {
@@ -3492,7 +3512,7 @@ impl App {
                 Linha::Acao { rotulo: "Escolher pasta de jogos",
                     desc: if cfg!(target_os="android") { "Seletor de pastas do Android".into() } else { "Abrir o seletor de pastas do sistema".into() }, acao: Acao::EscolherPasta },
                 #[cfg(target_os = "android")]
-                Linha::Acao { rotulo: "Navegar pelas pastas do aparelho",
+                Linha::Acao { rotulo: "Pasta local do aplicativo",
                     desc: "Alternativa sem o seletor do sistema".into(),
                     acao: Acao::NavegarPastas },
             ]),
@@ -3546,6 +3566,8 @@ impl App {
                 let mut linhas = vec![
                     Linha::Info { rotulo: "RetroNox",
                         desc: format!("Versão {} • GB/GBC/GBA, save com backup", capixaba_emu::VERSION) },
+                    Linha::Acao { rotulo: "Política de privacidade",
+                        desc: "Dados locais, capas e contato".into(), acao: Acao::Privacidade },
                     Linha::Info { rotulo: "Onde ficam os ajustes",
                         desc: "No app: configuracoes.txt e config-por-jogo/".into() },
                     Linha::Acao { rotulo: "Restaurar configurações padrão",
@@ -3558,7 +3580,7 @@ impl App {
                         acao: Acao::ApagarConfigJogo });
                 }
                 linhas.push(Linha::Acao { rotulo: "Exportar backup",
-                    desc: "Ajustes, estados e listas num .zip".into(), acao: Acao::ExportarBackup });
+                    desc: "Dados internos em ZIP. Saves externos ficam na pasta dos jogos".into(), acao: Acao::ExportarBackup });
                 linhas
             }),
         ];
@@ -3653,21 +3675,14 @@ impl App {
                             Linha::Hardcore { .. } => (
                                 "Modo hardcore",
                                 "Sem load/cheats/rewind (reinicia)"),
-                            Linha::EmBreve { rotulo, desc } => (rotulo, desc),
                             Linha::Info { rotulo, desc } => (rotulo, desc),
                         };
-                        let em_breve = matches!(linha, Linha::EmBreve { .. });
-                        let cor_rotulo = if em_breve {
-                            pal().em_breve
-                        } else {
-                            pal().texto
-                        };
+                        let cor_rotulo = pal().texto;
                         // Controle à direita; rótulo ocupa o resto.
                         let largura_controle = match linha {
                             Linha::Chips { .. } => 0.0,
                             Linha::Slider { .. } => (r.width() * 0.44).min(280.0),
                             Linha::Interruptor { .. } | Linha::Hardcore { .. } => 52.0,
-                            Linha::EmBreve { .. } => 76.0,
                             _ => 24.0,
                         };
                         let texto_largura = r.width() - largura_controle - 16.0;
@@ -3754,15 +3769,6 @@ impl App {
                                     acoes.push(Acao::Hardcore(!ligado));
                                 }
                             }
-                            Linha::EmBreve { .. } => {
-                                let resp = ui.interact(r,
-                                    egui::Id::new(("ajuste-breve", rotulo)), Sense::click());
-                                selo_em_breve(&p, Pos2::new(r.right(), r.center().y));
-                                if resp.clicked() {
-                                    acoes.push(Acao::Aviso(
-                                        "Isso ainda está desenhado — chega numa próxima versão"));
-                                }
-                            }
                             Linha::Info { .. } => {}
                         }
                         ry += altura_de(linha);
@@ -3840,6 +3846,7 @@ impl App {
                     self.escopo_jogo = escopo_jogo;
                     self.confirmacao = Some(Confirmacao::RestaurarPadrao);
                 }
+                Acao::Privacidade => self.privacidade = true,
                 Acao::ExportarBackup => {
                     let destino = self.cache_dir.join("backup-capixaba.zip");
                     let msg = match ajustes::exportar_backup(&self.cache_dir, &destino) {
@@ -5897,20 +5904,6 @@ fn chips(ui: &mut egui::Ui, p: &egui::Painter, rect: Rect, opcoes: &[&str],
     tocado
 }
 
-/// Selo discreto de placeholder desenhado.
-fn selo_em_breve(p: &egui::Painter, centro_direita: Pos2) {
-    let texto = "em breve";
-    let largura = p.layout_no_wrap(texto.into(), FontId::proportional(11.0), pal().fraco)
-        .size().x + 18.0;
-    let r = Rect::from_min_size(
-        Pos2::new(centro_direita.x - largura, centro_direita.y - 11.0),
-        Vec2::new(largura, 22.0));
-    p.rect_filled(r, 11.0, pal().superficie);
-    p.rect_stroke(r, 11.0, Stroke::new(1.0, pal().lavanda), StrokeKind::Inside);
-    p.text(r.center(), Align2::CENTER_CENTER, texto,
-        FontId::proportional(11.0), pal().roxo_vivo);
-}
-
 /// Campo de texto no tema (fundo lavanda claro, sem borda dura).
 fn campo_texto(ui: &mut egui::Ui, rect: Rect, texto: &mut String, dica: &str) {
     let p = ui.painter().clone();
@@ -6757,6 +6750,43 @@ mod tests {
         assert!(v.x > 0.35 && v.y < -0.35, "{v:?}");
         // Fora do círculo: nada.
         assert_eq!(vetor_analogico(&[Pos2::new(400.0, 100.0)], &layout), None);
+    }
+
+    #[test]
+    fn atualizacao_preserva_save_backup_estado_e_preferencias() {
+        let (mut app, base, rom) = app_teste("atualizacao");
+        let mut bytes = rom_gba_sintetica();
+        bytes[512..520].copy_from_slice(b"SRAM_V11");
+        std::fs::write(&rom.path, bytes).unwrap();
+        app.abrir(&rom);
+        let sys = &mut app.sessao.as_mut().unwrap().sys;
+        let tamanho = sys.save_ram().len();
+        assert!(tamanho > 0);
+        let antiga = vec![3; tamanho];
+        let nova = vec![7; tamanho];
+        sys.load_save_ram(&antiga);
+        app.salvar_estado(2);
+        let s = app.sessao.as_mut().unwrap();
+        s.sys.load_save_ram(&nova);
+        gravar_save(s, true);
+        let cache = base.join("cache");
+        app.salvar_cfg_global();
+        let zip = cache.join("backup-capixaba.zip");
+        let n = ajustes::exportar_backup(&cache, &zip).unwrap();
+        assert!(n > 0);
+        let copia = std::fs::read(&zip).unwrap();
+        assert!(copia.starts_with(b"PK"));
+        drop(app);
+        let mut atualizado = App::novo(base.join("roms"), cache.clone());
+        atualizado.abrir(&rom);
+        atualizado.carregar_estado(2);
+        assert_eq!(atualizado.toast.as_ref().unwrap().0, "Estado 2 carregado");
+        assert_eq!(atualizado.sessao.as_ref().unwrap().sys.save_ram(), nova);
+        assert_eq!(std::fs::read(rom.path.with_extension("sav")).unwrap(), nova);
+        assert_eq!(std::fs::read(rom.path.with_extension("sav.bak")).unwrap(), antiga);
+        assert_eq!(std::fs::read(&zip).unwrap(), copia);
+        assert_eq!(ajustes::exportar_backup(&cache, &zip).unwrap(), n);
+        std::fs::remove_dir_all(base).unwrap();
     }
 
     #[test]

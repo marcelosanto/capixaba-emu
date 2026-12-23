@@ -1,5 +1,11 @@
 # Novidades do Capixaba Emu
 
+## 0.20.3 — 2026-12-23
+
+- RetroNox para Android agora usa o seletor do sistema sem permissões gerais de armazenamento e oferece a política de privacidade offline nos ajustes.
+- O desktop usa o seletor nativo de pastas. A capa do último jogo mantém as proporções na tela inicial.
+- Simplificamos os ajustes e reforçamos a proteção dos backups.
+
 ## 0.20.2 — 2026-12-23
 
 - RetroNox estreia com o ícone Eclipse no Android, Linux e Windows e com o novo nome na interface.

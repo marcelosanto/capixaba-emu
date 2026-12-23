@@ -117,7 +117,7 @@ do outro aplicativo precisam de migração separada.
 ## Compilação
 
 - Linux e Windows (Git Bash) usam `sh scripts/build-desktop.sh`. O executável gráfico fica em `eframe/target/release/capixaba-emu` (com extensão .exe no Windows).
-- Android usa `sh scripts/build-android.sh` para APK de teste ou `sh scripts/build-android.sh --bundle` para AAB sem assinatura. Use SDK 36, NDK r28 ou superior, JDK 17 e Gradle 9.3.1 no PATH ou em `GRADLE` para o AAB. Confira o identificador `com.capixabaapps.eframeteste` na Play antes de assinar com a chave de upload.
+- Android usa `sh scripts/build-android.sh` para APK de teste ou `sh scripts/build-android.sh --bundle` para AAB sem assinatura. Use SDK 36, NDK r28 ou superior, JDK 17 e Gradle 9.3.1 no PATH ou em `GRADLE` para o AAB. Confira o identificador `br.com.capixabaapps.retronox` na Play antes de assinar com a chave de upload.
 - R36S usa `sh scripts/build-r36s.sh`. Somente esse alvo ARM64 com a feature `r36s` habilita SDL2.
 - O Cargo da raiz compila o core e a CLI sem janela. Use `cargo test --release --locked` para o core e `cargo test --manifest-path eframe/Cargo.toml --release --locked --lib` para o app.
 
