@@ -20,6 +20,7 @@ eframe = { version = "0.32", default-features = false, features = ["x11"] }
 # Android, que usa AAudio + touch (sem essas deps no APK).
 cpal = "0.18"
 gilrs = "0.11"
+rfd = "0.17.2"
 
 [target.'cfg(target_os = "android")'.dependencies]
 eframe = { version = "0.32", default-features = false, features = ["android-native-activity"] }

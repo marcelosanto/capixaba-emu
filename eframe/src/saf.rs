@@ -338,12 +338,8 @@ mod imp {
 mod imp {
     use super::ItemSaf;
 
-    pub fn registrar(_vm: *mut std::ffi::c_void, _activity: *mut std::ffi::c_void) {}
     fn indisponivel<T>() -> Result<T, String> {
         Err("seletor de pasta do Android só existe no Android".into())
-    }
-    pub fn abrir_seletor() -> Result<(), String> {
-        indisponivel()
     }
     pub fn vibrar(_ms: i64) {}
     pub fn fechar_app() -> Result<(), String> {
@@ -375,15 +371,16 @@ mod imp {
     }
 }
 
-pub use imp::{
-    abrir_seletor, apagar, criar, escrever, fechar_app, ler, listar, registrar, uri_documento, vibrar,
-};
+#[cfg(target_os = "android")]
+pub use imp::{abrir_seletor, registrar};
+pub use imp::{apagar, criar, escrever, fechar_app, ler, listar, uri_documento, vibrar};
 #[allow(unused_imports)]
 pub use imp::{nome_arvore, renomear};
 
 /// Resultado do seletor gravado pela MainActivity em
 /// filesDir/saf-pasta.txt: "URI\nNome" | "CANCELADO" | "ERRO\nmsg".
 /// Devolve e apaga o arquivo (consumo único).
+#[cfg(target_os = "android")]
 pub fn consumir_resultado(cache_dir: &std::path::Path) -> Option<Result<(String, String), String>> {
     let caminho: PathBuf = cache_dir.join("saf-pasta.txt");
     let texto = std::fs::read_to_string(&caminho).ok()?;

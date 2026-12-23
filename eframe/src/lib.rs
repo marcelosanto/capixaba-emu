@@ -525,7 +525,10 @@ pub struct App {
     /// Pasta concedida pelo seletor do Android (SAF): URI da
     /// árvore + nome amigável pra UI (nunca path cru).
     pasta_saf: Option<(String, String)>,
+    #[cfg(target_os = "android")]
     aguardando_saf: bool,
+    #[cfg(not(target_os = "android"))]
+    seletor_desktop: Option<std::thread::JoinHandle<Option<PathBuf>>>,
     cache_dir: PathBuf,
     roms: Vec<RomInfo>,
     busca: String,
@@ -610,13 +613,16 @@ impl App {
         // sem escolha, vale a pasta externa do app.
         let pasta_escolhida = std::fs::read_to_string(cache_dir.join("pasta-roms.txt"))
             .ok()
-            .map(|t| PathBuf::from(t.trim()))
+            .map(|t| PathBuf::from(t))
             .filter(|p| p.is_dir());
         let pasta_padrao = roms_dir.clone();
         let roms_dir = pasta_escolhida.unwrap_or(roms_dir);
         let pasta_atual = roms_dir.clone();
         // Pasta concedida pelo SAF numa sessão anterior (a
         // permissão persistida é do Android; aqui só a URI+nome).
+        #[cfg(not(target_os = "android"))]
+        let pasta_saf = None;
+        #[cfg(target_os = "android")]
         let pasta_saf = std::fs::read_to_string(cache_dir.join("pasta-saf.txt"))
             .ok()
             .and_then(|t| {
@@ -635,7 +641,10 @@ impl App {
             pasta_atual,
             erro_pasta: String::new(),
             pasta_saf,
+            #[cfg(target_os = "android")]
             aguardando_saf: false,
+            #[cfg(not(target_os = "android"))]
+            seletor_desktop: None,
             cache_dir,
             roms: Vec::new(),
             busca: String::new(),
@@ -719,15 +728,66 @@ impl App {
         }
     }
 
-    /// Botão principal: seletor de pasta DO Android (SAF).
-    fn selecionar_pasta_android(&mut self) {
+    #[cfg(not(target_os = "android"))]
+    fn selecionar_pasta(&mut self) {
+        if self.seletor_desktop.is_some() {
+            return;
+        }
+        let atual = self.roms_dir.clone();
+        self.seletor_desktop = Some(std::thread::spawn(move || {
+            let mut dialogo = rfd::FileDialog::new().set_title("Escolher pasta de jogos");
+            if atual.is_dir() {
+                dialogo = dialogo.set_directory(atual);
+            }
+            dialogo.pick_folder()
+        }));
+    }
+
+    #[cfg(not(target_os = "android"))]
+    fn verificar_pasta_desktop(&mut self) {
+        if self.seletor_desktop.as_ref().is_some_and(|t| t.is_finished()) {
+            match self.seletor_desktop.take().unwrap().join() {
+                Ok(Some(pasta)) => {
+                    if let Err(e) = self.usar_pasta_local(pasta) {
+                        self.mensagem = e;
+                    }
+                }
+                Ok(None) => {} // Cancelamento preserva a biblioteca.
+                Err(_) => self.mensagem = "Falha ao abrir o seletor de pastas.".into(),
+            }
+        }
+    }
+
+    fn usar_pasta_local(&mut self, pasta: PathBuf) -> Result<(), String> {
+        std::fs::read_dir(&pasta).map_err(|e| format!("Não consegui ler esta pasta ({e})."))?;
+        let texto = pasta.to_str().ok_or("O caminho da pasta não é UTF-8.")?;
+        capixaba_emu::write_atomic(&self.cache_dir.join("pasta-roms.txt"), texto.as_bytes())
+            .map_err(|e| format!("Não consegui salvar a escolha da pasta ({e})."))?;
+        self.pasta_saf = None;
+        #[cfg(target_os = "android")]
+        let _ = std::fs::remove_file(self.cache_dir.join("pasta-saf.txt"));
+        self.pasta_atual = pasta.clone();
+        self.roms_dir = pasta;
+        self.texturas_capa.clear();
+        self.capas_falhas.clear();
+        self.capas_sem.clear();
+        self.capas_pedidas.clear();
+        self.busca.clear();
+        self.escolhendo_pasta = false;
+        self.mensagem.clear();
+        self.recarregar();
+        Ok(())
+    }
+
+    #[cfg(target_os = "android")]
+    fn selecionar_pasta(&mut self) {
         match saf::abrir_seletor() {
             Ok(()) => {
                 self.aguardando_saf = true;
                 self.mensagem.clear();
             }
             Err(e) => {
-                // PC ou falha do JNI: alternativa é o navegador
+                // Falha do JNI: alternativa é o navegador
                 // interno de pastas locais.
                 self.mensagem = e;
                 self.abrir_seletor_pasta();
@@ -736,6 +796,7 @@ impl App {
     }
 
     /// Resultado do seletor do Android, quando a pessoa volta.
+    #[cfg(target_os = "android")]
     fn verificar_resultado_saf(&mut self) {
         if !self.aguardando_saf {
             return;
@@ -2065,7 +2126,10 @@ impl App {
             }
         }
         self.processar_voltar_android();
+        #[cfg(target_os = "android")]
         self.verificar_resultado_saf();
+        #[cfg(not(target_os = "android"))]
+        self.verificar_pasta_desktop();
         ctx.request_repaint();
         // Multitouch: acompanha cada dedo pelo id.
         ctx.input(|i| {
@@ -2167,7 +2231,7 @@ impl App {
             "Selecionar pelo Android (Arquivos)", FontId::proportional(15.0),
             Color32::from_rgb(10, 40, 38));
         if resp_saf.clicked() {
-            self.selecionar_pasta_android();
+            self.selecionar_pasta();
         }
         // Atalhos locais (alternativa)
         let atalhos: [(&str, PathBuf); 2] = [
@@ -2267,27 +2331,8 @@ impl App {
             self.escolhendo_pasta = false;
         }
         if resp_usar.clicked() {
-            match std::fs::read_dir(&self.pasta_atual) {
-                Ok(_) => {
-                    self.pasta_saf = None;
-                    let _ = std::fs::remove_file(self.cache_dir.join("pasta-saf.txt"));
-                    self.roms_dir = self.pasta_atual.clone();
-                    let _ = std::fs::create_dir_all(&self.cache_dir);
-                    let _ = std::fs::write(
-                        self.cache_dir.join("pasta-roms.txt"),
-                        self.roms_dir.display().to_string(),
-                    );
-                    self.texturas_capa.clear();
-                    self.capas_falhas.clear();
-                    self.recarregar();
-                    self.escolhendo_pasta = false;
-                    self.mensagem.clear();
-                }
-                Err(e) => {
-                    self.erro_pasta = format!(
-                        "Não consegui ler esta pasta ({e}); mantive a pasta anterior."
-                    );
-                }
+            if let Err(e) = self.usar_pasta_local(self.pasta_atual.clone()) {
+                self.erro_pasta = e;
             }
         }
     }
@@ -2816,7 +2861,7 @@ impl App {
         p.text(botao.center(), Align2::CENTER_CENTER, "Escolher pasta de jogos",
             FontId::proportional(16.5), Color32::WHITE);
         if resp.clicked() {
-            self.selecionar_pasta_android();
+            self.selecionar_pasta();
         }
         y = botao.bottom() + 18.0;
         // Passos 1 → 2
@@ -2950,7 +2995,7 @@ impl App {
         p.text(trocar.center(), Align2::CENTER_CENTER, "Trocar pasta",
             FontId::proportional(12.5), pal().titulo);
         if resp_trocar.clicked() {
-            self.selecionar_pasta_android();
+            self.selecionar_pasta();
         }
         y += 48.0;
 
@@ -3139,6 +3184,7 @@ impl App {
         #[derive(Clone, Copy)]
         enum Acao {
             EscolherPasta,
+            #[cfg(target_os = "android")]
             NavegarPastas,
             EditarBotoes,
             RestaurarLayout,
@@ -3429,7 +3475,8 @@ impl App {
                 Linha::Info { rotulo: "Pasta de jogos",
                     desc: format!("{}  •  {} jogos", self.nome_pasta_atual(), self.roms.len()) },
                 Linha::Acao { rotulo: "Escolher pasta de jogos",
-                    desc: if cfg!(target_os="android") { "Seletor de pastas do Android".into() } else { "Navegar pelas pastas do computador".into() }, acao: Acao::EscolherPasta },
+                    desc: if cfg!(target_os="android") { "Seletor de pastas do Android".into() } else { "Abrir o seletor de pastas do sistema".into() }, acao: Acao::EscolherPasta },
+                #[cfg(target_os = "android")]
                 Linha::Acao { rotulo: "Navegar pelas pastas do aparelho",
                     desc: "Alternativa sem o seletor do sistema".into(),
                     acao: Acao::NavegarPastas },
@@ -3728,7 +3775,8 @@ impl App {
         }
         for acao in acoes {
             match acao {
-                Acao::EscolherPasta => self.selecionar_pasta_android(),
+                Acao::EscolherPasta => self.selecionar_pasta(),
+                #[cfg(target_os = "android")]
                 Acao::NavegarPastas => {
                     self.painel_jogo = None;
                     self.escolhendo_pasta = true;
@@ -6638,6 +6686,28 @@ mod tests {
         let app = App::novo(roms, cache);
         let rom = app.roms.first().cloned().expect("ROM de teste listada");
         (app, base, rom)
+    }
+
+    #[cfg(not(target_os = "android"))]
+    #[test]
+    fn seletor_desktop_preserva_cancelamento_e_reabre_pasta() {
+        let (mut app, base, _) = app_teste("pasta-desktop");
+        let original = app.roms_dir.clone();
+        let nova = base.join("Jogos de ação");
+        std::fs::create_dir(&nova).unwrap();
+        std::fs::write(nova.join("novo.gba"), rom_gba_sintetica()).unwrap();
+        for escolha in [Some(nova.clone()), None, Some(base.join("ausente"))] {
+            app.seletor_desktop = Some(std::thread::spawn(move || escolha));
+            while app.seletor_desktop.is_some() {
+                app.verificar_pasta_desktop();
+                std::thread::yield_now();
+            }
+            assert_eq!(app.roms_dir, nova);
+            assert_eq!(app.roms[0].path, nova.join("novo.gba"));
+            assert!(!app.escolhendo_pasta);
+        }
+        assert_eq!(App::novo(original, base.join("cache")).roms_dir, nova);
+        std::fs::remove_dir_all(base).unwrap();
     }
 
     #[test]
