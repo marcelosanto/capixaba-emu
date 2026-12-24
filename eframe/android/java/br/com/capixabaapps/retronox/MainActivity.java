@@ -267,7 +267,7 @@ public class MainActivity extends NativeActivity {
     }
 
     /** Lê um documento inteiro (ROM/save). null em erro. */
-    public byte[] lerDocumento(String docUri) {
+    public byte[] lerDocumento(String docUri, int limite) {
         ultimoErro = "";
         try (InputStream in = getContentResolver().openInputStream(Uri.parse(docUri))) {
             if (in == null) {
@@ -278,11 +278,11 @@ public class MainActivity extends NativeActivity {
             byte[] buf = new byte[64 * 1024];
             int n;
             while ((n = in.read(buf)) > 0) {
-                out.write(buf, 0, n);
-                if (out.size() > MAX_BYTES) {
+                if (out.size() + n > Math.min(limite, MAX_BYTES)) {
                     ultimoErro = "arquivo grande demais";
                     return null;
                 }
+                out.write(buf, 0, n);
             }
             return out.toByteArray();
         } catch (Exception e) {

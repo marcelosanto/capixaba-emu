@@ -1,5 +1,9 @@
 # Novidades do Capixaba Emu
 
+## 0.20.4 — 2026-12-24
+
+- Use uma capa PNG com o mesmo nome do jogo na pasta de ROMs. No Android e no computador, o RetroNox dá preferência à sua imagem antes de buscar uma capa online.
+
 ## 0.20.3 — 2026-12-23
 
 - RetroNox para Android agora usa o seletor do sistema sem permissões gerais de armazenamento e oferece a política de privacidade offline nos ajustes.

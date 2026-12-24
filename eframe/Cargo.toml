@@ -1,6 +1,6 @@
 [package]
 name = "capixaba-eframe-teste"
-version = "0.20.3"
+version = "0.20.4"
 edition = "2021"
 description = "capixaba-emu em eframe/egui: emulador GB/GBC/GBA (Android primeiro, PC depois)"
 

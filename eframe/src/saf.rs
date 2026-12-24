@@ -225,6 +225,10 @@ mod imp {
     }
 
     pub fn ler(doc_uri: &str) -> Result<Vec<u8>, String> {
+        ler_limitado(doc_uri, 96 * 1024 * 1024)
+    }
+
+    pub fn ler_limitado(doc_uri: &str, limite: i32) -> Result<Vec<u8>, String> {
         com_env(|env, activity| {
             let uri = env
                 .new_string(doc_uri)
@@ -233,8 +237,8 @@ mod imp {
                 .call_method(
                     activity,
                     jni_str!("lerDocumento"),
-                    jni_sig!("(Ljava/lang/String;)[B"),
-                    &[JValue::Object(uri.as_ref())],
+                    jni_sig!("(Ljava/lang/String;I)[B"),
+                    &[JValue::Object(uri.as_ref()), JValue::Int(limite)],
                 )
                 .map_err(|e| {
                     let _ = env.exception_clear();
@@ -354,6 +358,9 @@ mod imp {
     pub fn uri_documento(_tree_uri: &str, _doc_id: &str) -> Result<String, String> {
         indisponivel()
     }
+    pub fn ler_limitado(uri: &str, _: i32) -> Result<Vec<u8>, String> {
+        ler(uri)
+    }
     pub fn ler(_doc_uri: &str) -> Result<Vec<u8>, String> {
         indisponivel()
     }
@@ -373,7 +380,7 @@ mod imp {
 
 #[cfg(target_os = "android")]
 pub use imp::{abrir_seletor, registrar};
-pub use imp::{apagar, criar, escrever, fechar_app, ler, listar, uri_documento, vibrar};
+pub use imp::{apagar, criar, escrever, fechar_app, ler, ler_limitado, listar, uri_documento, vibrar};
 #[allow(unused_imports)]
 pub use imp::{nome_arvore, renomear};
 

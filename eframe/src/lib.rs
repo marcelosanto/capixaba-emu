@@ -32,6 +32,7 @@ pub mod ajustes;
 #[cfg(not(target_os = "android"))]
 mod desktop;
 mod saf;
+mod capas_locais;
 
 const TURQUESA: Color32 = Color32::from_rgb(45, 212, 191);
 const TURQUESA_ESCURO: Color32 = Color32::from_rgb(13, 148, 136);
@@ -220,6 +221,7 @@ struct RomSaf {
 
 #[derive(Clone)]
 struct RomInfo {
+    capa: Option<capas_locais::Fonte>,
     /// Arquivo local, ou caminho sintético `saf/<arquivo>` quando
     /// a ROM mora na pasta concedida (capas usam o nome daqui).
     path: PathBuf,
@@ -533,6 +535,7 @@ pub struct App {
     /// Lupa do topo aberta (campinho de busca expandido).
     busca_aberta: bool,
     covers: Option<CoverManager>,
+    locais: capas_locais::Locais,
     texturas_capa: HashMap<PathBuf, egui::TextureHandle>,
     capas_falhas: HashSet<PathBuf>,
     capas_sem: HashSet<PathBuf>,
@@ -649,6 +652,7 @@ impl App {
             busca: String::new(),
             busca_aberta: false,
             covers: None,
+            locais: Default::default(),
             texturas_capa: HashMap::new(),
             capas_falhas: HashSet::new(),
             capas_sem: HashSet::new(),
@@ -694,6 +698,7 @@ impl App {
     }
 
     fn recarregar(&mut self) {
+        self.locais = Default::default();
         if let Some((uri, nome)) = self.pasta_saf.clone() {
             match listar_roms_saf(&uri) {
                 Ok(roms) => {
@@ -1118,6 +1123,7 @@ impl App {
     fn rom_info_da_sessao(&self) -> Option<RomInfo> {
         let s = self.sessao.as_ref()?;
         Some(RomInfo {
+            capa: None,
             path: s.rom_path.clone(),
             nome: s.nome.clone(),
             sistema: s.sistema,
@@ -1486,6 +1492,8 @@ fn listar_roms(dir: &Path) -> Vec<RomInfo> {
     let mut pilha = vec![dir.to_path_buf()];
     while let Some(d) = pilha.pop() {
         let Ok(itens) = std::fs::read_dir(&d) else { continue };
+        let inicio = out.len();
+        let mut indice = capas_locais::Indice::default();
         for item in itens.flatten() {
             let path = item.path();
             if path.is_dir() {
@@ -1498,6 +1506,10 @@ fn listar_roms(dir: &Path) -> Vec<RomInfo> {
                 .extension()
                 .map(|e| e.to_string_lossy().to_ascii_lowercase())
                 .unwrap_or_default();
+            if ext == "png" && item.file_type().is_ok_and(|t| t.is_file()) {
+                indice.incluir(&item.file_name().to_string_lossy(), capas_locais::Fonte::Arquivo(path));
+                continue;
+            }
             if !matches!(ext.as_str(), "gb" | "gbc" | "gba" | "zip" | "7z") {
                 continue;
             }
@@ -1511,6 +1523,7 @@ fn listar_roms(dir: &Path) -> Vec<RomInfo> {
                 _ => "ROM",
             };
             out.push(RomInfo {
+                capa: None,
                 nome: if nome.is_empty() {
                     path.file_stem().unwrap_or_default().to_string_lossy().into_owned()
                 } else {
@@ -1521,6 +1534,9 @@ fn listar_roms(dir: &Path) -> Vec<RomInfo> {
                 saf: None,
             });
         }
+        for rom in &mut out[inicio..] {
+            rom.capa = indice.buscar(&rom.path.file_name().unwrap_or_default().to_string_lossy());
+        }
     }
     out.sort_by(|a, b| a.nome.to_lowercase().cmp(&b.nome.to_lowercase()));
     out
@@ -1530,6 +1546,7 @@ fn listar_roms(dir: &Path) -> Vec<RomInfo> {
 /// ContentResolver). Erro = permissão revogada ou pasta sumiu.
 fn listar_roms_saf(tree_uri: &str) -> Result<Vec<RomInfo>, String> {
     let itens = saf::listar(tree_uri)?;
+    let capas = capas_locais::indexar_saf(tree_uri, &itens);
     let mut out = Vec::new();
     for item in itens {
         if item.eh_pasta() {
@@ -1557,6 +1574,7 @@ fn listar_roms_saf(tree_uri: &str) -> Result<Vec<RomInfo>, String> {
             } else {
                 nome
             },
+            capa: capas.get(&item.parent_doc_id).and_then(|i| i.buscar(&item.nome)),
             path: PathBuf::from("saf").join(&item.nome),
             sistema,
             saf: Some(RomSaf {
@@ -1573,9 +1591,12 @@ fn listar_roms_saf(tree_uri: &str) -> Result<Vec<RomInfo>, String> {
 
 fn decodificar_imagem(bytes: &[u8]) -> Option<egui::ColorImage> {
     if bytes.starts_with(&[0x89, b'P', b'N', b'G']) {
-        let decoder = png::Decoder::new(std::io::Cursor::new(bytes));
+        let mut decoder = png::Decoder::new(std::io::Cursor::new(bytes));
+        decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
         let mut reader = decoder.read_info().ok()?;
-        let mut buf = vec![0u8; reader.output_buffer_size().unwrap_or(0)];
+        let (w, h) = reader.info().size();
+        if w > 4096 || h > 4096 || w * h > 4_194_304 { return None; }
+        let mut buf = vec![0u8; reader.output_buffer_size()?];
         let info = reader.next_frame(&mut buf).ok()?;
         let (w, h) = (info.width as usize, info.height as usize);
         let px = &buf[..info.buffer_size()];
@@ -2377,6 +2398,7 @@ impl App {
     /// Screenshot/teste: busca de capa com resultados de exemplo.
     pub fn abrir_busca_capa_teste(&mut self) {
         let rom = self.roms.first().cloned().unwrap_or(RomInfo {
+            capa: None,
             path: PathBuf::from("jogo.gba"),
             nome: "Jogo".into(),
             sistema: "GBA",
@@ -2628,6 +2650,7 @@ impl App {
     /// Vazio = cartucho ilustrado + escolher pasta (SAF);
     /// cheia = "Continuar jogando" + grade com favoritos.
     fn biblioteca(&mut self, ui: &mut egui::Ui, area: Rect) {
+        self.locais.atualizar(ui.ctx());
         // Capas que terminaram de baixar: invalida textura/falha;
         // falha automática marca pra oferecer "Buscar capa".
         {
@@ -2649,6 +2672,7 @@ impl App {
             let pendentes: Vec<PathBuf> = self
                 .roms
                 .iter()
+                .filter(|r| !self.locais.preferir(r.capa.as_ref()))
                 .map(|r| r.path.clone())
                 .filter(|path| {
                     !self.capas_sem.contains(path)
@@ -4023,6 +4047,11 @@ impl App {
     }
 
     fn textura_capa(&mut self, ctx: &egui::Context, rom: &RomInfo) -> Option<egui::TextureHandle> {
+        if let Some(fonte) = &rom.capa {
+            if self.locais.preferir(Some(fonte)) {
+                return self.locais.textura(ctx, fonte);
+            }
+        }
         if let Some(t) = self.texturas_capa.get(&rom.path) {
             return Some(t.clone());
         }

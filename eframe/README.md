@@ -64,15 +64,15 @@ o core Rust da raiz por path (`..`). Android, Linux e Windows usam eframe e acom
   como alternativa, navegador interno da pasta do app (em caso de
   falha do SAF). Se a permissão da pasta concedida for
   revogada, o app avisa e mostra a pasta do app.
-- Capas igual ao GBA Forge, sem capa local: download
-  automático ao abrir a biblioteca (opção "Baixar capas"
-  desliga); jogo sem capa ganha botão "Buscar capa" — digita
-  o nome, vê resultados com miniatura e escolhe; a escolhida
-  fica no cache associada à ROM e nunca é apagada nem
-  sobrescrita. Catálogo No-Intro por CRC32/título/header,
-  espelho GitHub/libretro, só o título sai na busca. (ROM do
-  SAF não tem arquivo local: capa automática vai pelo título,
-  sem CRC32.)
+- Capas locais no Android e desktop. Coloque `Jogo.png` ao lado de
+  `Jogo.gba`, `Jogo.gb`, `Jogo.gbc`, `Jogo.zip` ou `Jogo.7z`.
+  Para `Jogo.gba.7z`, a ordem é `Jogo.gba.png` e depois `Jogo.png`.
+  Preserve o nome exato, inclusive espaços. Deixe o PNG fora do arquivo
+  compactado. Após trocar a imagem, reabra o app ou selecione de novo a pasta.
+  A capa válida tem prioridade sobre cache e busca pela internet.
+  PNG de até 8 MiB, 4096 por lado e 4.194.304 pixels. Se estiver ausente
+  ou inválido, o app tenta o cache e a busca automática. A busca manual
+  continua disponível quando a automática não encontra capa.
 - Jogo GB/GBC/GBA de verdade (core compartilhado, .zip/.7z em
   memória), framebuffer como textura, ~59,73 Hz.
 - Touch multitouch concepção 1 em retrato (corpo Game Boy) e
