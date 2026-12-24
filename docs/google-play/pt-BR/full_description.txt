@@ -1,0 +1,19 @@
+O RetroNox é um emulador de Game Boy, Game Boy Color e Game Boy Advance para Android. Escolha a pasta dos seus jogos, abra uma ROM e ajuste os controles de toque para jogar do seu jeito.
+
+Sua biblioteca
+• Abra arquivos .gb, .gbc e .gba, inclusive em pacotes ZIP e 7z compatíveis.
+• Encontre um título pela busca, marque favoritos e veja os jogos recentes.
+• Escolha uma capa quando a busca automática não encontrar a imagem certa.
+
+Seu progresso
+• Continue o último jogo pela tela inicial.
+• Salve o estado da partida em espaços separados para voltar a um ponto específico.
+• Rebobine uma sequência para tentar de novo ou acelere a partida.
+
+Seus controles
+• Ajuste a posição dos botões na tela.
+• Personalize a imagem e o áudio nas configurações.
+
+Você pode jogar offline, sem criar conta. A busca de capas usa a internet e pode enviar nomes derivados dos arquivos aos serviços de imagens.
+
+O RetroNox não inclui jogos nem oferece downloads de ROMs. Use apenas arquivos que você tenha autorização para utilizar. Este é um projeto independente, sem vínculo com a Nintendo.
