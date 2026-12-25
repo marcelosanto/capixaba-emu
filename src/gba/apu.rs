@@ -68,6 +68,11 @@ pub(super) struct Sound {
     pub(super) pending_sweep: u16,
     pub(super) pending_wave: u16,
     pub(super) pending_noise: u16,
+    // Cache do mix sem PSG ativo: nesse caminho sample() só depende
+    // de SOUNDCNT_L/H e ds_current, e o tick chega a cada ~512
+    // ciclos com os três parados na maior parte dos passos.
+    // Transitório como `lp`: fora do savestate, a chave valida.
+    mix_cache: Option<(u32, [i8; 2], i16, i16)>,
 }
 
 impl Sound {
@@ -104,6 +109,7 @@ impl Sound {
             pending_sweep: 0,
             pending_wave: 0,
             pending_noise: 0,
+            mix_cache: None,
         }
     }
 
@@ -390,11 +396,13 @@ impl Sound {
                 // é descartada, nunca cresce sem teto (timer parado
                 // + escrita direta/DMA repetido vazava memória e
                 // atrasava o som cada vez mais).
+                if fifo[0].capacity() < 32 { fifo[0].reserve(32 - fifo[0].len()); }
                 for b in val.to_le_bytes() {
                     if fifo[0].len() < 32 { fifo[0].push_back(b as i8); }
                 }
             }
             0x0A4 | 0x0A6 => {
+                if fifo[1].capacity() < 32 { fifo[1].reserve(32 - fifo[1].len()); }
                 for b in val.to_le_bytes() {
                     if fifo[1].len() < 32 { fifo[1].push_back(b as i8); }
                 }
@@ -493,8 +501,12 @@ impl Sound {
     #[inline]
     pub(super) fn lowpass(&mut self, l: i16, r: i16) -> (i16, i16) {
         for (state, x) in self.lp.iter_mut().zip([l, r]) {
+            // Arredonda d/256 com metade pra longe de zero, sem
+            // branch no sinal (o delta troca de sinal o tempo todo).
             let d = (x as i32 - *state) * 160;
-            *state += if d >= 0 { (d + 128) >> 8 } else { -((-d + 128) >> 8) };
+            let sign = d >> 31;
+            let rounded = ((d ^ sign) - sign + 128) >> 8;
+            *state += (rounded ^ sign) - sign;
         }
         (self.lp[0] as i16, self.lp[1] as i16)
     }
@@ -506,8 +518,7 @@ impl Sound {
         if !self.master_on {
             for _ in 0..self.samples_due(cycles) {
                 let (l, r) = self.lowpass(0, 0);
-                out.push(l);
-                out.push(r);
+                out.extend_from_slice(&[l, r]);
             }
             return;
         }
@@ -518,11 +529,18 @@ impl Sound {
             let steps = total / 32768;
             self.frame_seq_timer = total % 32768;
             self.frame_seq_step = (self.frame_seq_step + steps) % 8;
-            let (l, r) = self.sample(io);
+            let key = u32::from_le_bytes([io[0x080], io[0x081], io[0x082], io[0x083]]);
+            let (l, r) = match self.mix_cache {
+                Some((k, ds, l, r)) if k == key && ds == self.ds_current => (l, r),
+                _ => {
+                    let (l, r) = self.sample(io);
+                    self.mix_cache = Some((key, self.ds_current, l, r));
+                    (l, r)
+                }
+            };
             for _ in 0..self.samples_due(cycles) {
                 let (l, r) = self.lowpass(l, r);
-                out.push(l);
-                out.push(r);
+                out.extend_from_slice(&[l, r]);
             }
             return;
         }
@@ -604,8 +622,7 @@ impl Sound {
                 self.sample_acc -= CPU_HZ as u32;
                 let (l, r) = self.sample(io);
                 let (l, r) = self.lowpass(l, r);
-                out.push(l);
-                out.push(r);
+                out.extend_from_slice(&[l, r]);
             }
         }
     }

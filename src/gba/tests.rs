@@ -1504,6 +1504,14 @@ fn halt_respects_hblank_and_preserves_dma_and_irq() {
     assert_eq!(g.cpu.step_until(&mut g.bus, 43), 43);
     assert_eq!(g.cpu.regs[15], pc);
     assert_eq!(g.bus.profile.total_cycles, 43);
+    // Sem timer armado, o HALT pula o orçamento inteiro (teto 512),
+    // sem passar do overflow quando há timer.
+    assert_eq!(g.cpu.step_until(&mut g.bus, 4096), 512);
+    g.bus.timer_deadline = 100;
+    g.bus.timer_pending = 0;
+    assert_eq!(g.cpu.step_until(&mut g.bus, 4096), 100);
+    g.bus.timer_deadline = u32::MAX;
+    g.bus.timer_pending = 0;
     g.bus.dma_cycles = 9;
     assert_eq!(g.cpu.step_until(&mut g.bus, 1), 10);
     assert_eq!(g.bus.dma_cycles, 0);

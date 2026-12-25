@@ -96,7 +96,14 @@ impl Bus {
         }
         let eeprom_dma = ch == 3 && !word && self.save_kind == SaveKind::Eeprom
             && self.is_eeprom_addr(dst) && matches!(count, 9 | 17 | 73 | 81);
-        if eeprom_dma { self.eeprom_bits.clear(); }
+        if eeprom_dma {
+            self.eeprom_bits.clear();
+            // Comando EEPROM tem no máximo 81 bits: reserva uma vez
+            // em vez de crescer por dobras a cada save.
+            if self.eeprom_bits.capacity() < 81 {
+                self.eeprom_bits.reserve(81);
+            }
+        }
         for _ in 0..count {
             if word || is_fifo {
                 let v = self.read32(src);
@@ -273,6 +280,11 @@ impl Bus {
             remaining -= slice;
             self.audio_window_cycles += slice;
             if boundary && self.ds_events.len() < 16384 {
+                // Passo longo gera dezenas de eventos antes da
+                // drenagem: capacidade inicial evita dobras no boot.
+                if self.ds_events.capacity() < 64 {
+                    self.ds_events.reserve(64 - self.ds_events.len());
+                }
                 let event = (self.audio_window_cycles, self.sound.ds_current);
                 if self.ds_events.back().map(|e| e.0) == Some(event.0) {
                     *self.ds_events.back_mut().unwrap() = event;

@@ -247,9 +247,28 @@ impl Cpu {
             if pending || (bus.io16(0x200) & bus.io16(0x202)) != 0 {
                 bus.halted = false;
             } else {
-                // HALT: nada muda até IRQ/timer — pula em blocos (task 45)
-                // Não atrasar HBlank até a próxima linha (Metroid Fusion).
-                return bus.idle_skip().min(remaining);
+                // HALT: nada muda até IRQ/timer (task 45). O orçamento
+                // `remaining` já vem limitado pelo run_frame à próxima
+                // fronteira de evento (HBlank/fim de linha, bloco de
+                // áudio de 512 ciclos, overflow de timer), então pular
+                // o bloco inteiro não atrasa HBlank (Metroid Fusion),
+                // IRQ nem DMA de FIFO além dessa fronteira — só evita
+                // repetir este passo a cada 128 ciclos (FF6/Hobbit/
+                // Lord passam 37–64% dos ciclos em HALT). O teto de
+                // 512 e o limite do timer protegem chamadores sem
+                // orçamento de evento (step() de teste). Com
+                // dma_cycles pendente, mantém o bloco de 128: o total
+                // do passo soma esse custo e a granularidade do
+                // sync_timers muda o instante do refill de FIFO
+                // (hash de Hobbit/Lord divergia sem esta guarda).
+                if bus.dma_cycles != 0 {
+                    return bus.idle_skip().min(remaining);
+                }
+                let timer_left = bus
+                    .timer_deadline
+                    .saturating_sub(bus.timer_pending)
+                    .max(1);
+                return remaining.min(512).min(timer_left);
             }
         }
         if pending && self.cpsr & 0x80 == 0 {

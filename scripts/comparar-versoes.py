@@ -2,6 +2,7 @@
 import argparse
 import csv
 import io
+import platform
 import re
 import shutil
 import statistics
@@ -49,6 +50,8 @@ def measure(binary, rom, state, args):
     row, = csv.DictReader(io.StringIO(subprocess.check_output(cmd, text=True)))
     if int(row["quadros"]) != args.quadros or row["entrada"] != args.entrada:
         raise ValueError("Parâmetros diferentes dos solicitados")
+    if row["modo"] != "leve":
+        raise ValueError("Modo diferente do solicitado")
     return row
 
 
@@ -69,12 +72,18 @@ def main():
         writer = csv.writer(out)
         writer.writerow(["cena", "anterior", "atual", "quadros", "entrada", "rodadas",
                          "antes_ms", "antes_min", "antes_max", "depois_ms", "depois_min",
-                         "depois_max", "variacao_pct", "hash"])
+                         "depois_max", "variacao_pct", "hash",
+                         # Metadados no fim: CSV antigo continua válido
+                         # pra quem lê por posição nas colunas originais.
+                         "modo", "layout", "sistema", "host", "arquitetura",
+                         "binario_anterior", "binario_atual"])
         for name, rom, state in scenes(args.pasta, Path(tmp)):
             if not re.search(args.filtro, name, re.I):
                 continue
             times = [[], []]
             versions = [None, None]
+            layouts = [None, None]
+            systems = [None, None]
             reference = None
             for r in range(args.rodadas):
                 for i in ((0, 1) if (matched + r) % 2 == 0 else (1, 0)):
@@ -83,11 +92,18 @@ def main():
                         raise SystemExit(f"Divergência em {name}, rodada {r+1}")
                     reference = row["hash"]
                     versions[i] = row["versao"]
+                    layouts[i] = row["layout"]
+                    systems[i] = row["sistema"]
                     times[i].append(float(row["tempo_ms"]) / args.quadros)
+            if systems[0] != systems[1]:
+                raise SystemExit(f"Sistema divergente em {name}: {systems}")
             values = [metric(t) for t in times for metric in (statistics.median, min, max)]
             delta = 100 * (values[3] / values[0] - 1)
             writer.writerow([name, *versions, args.quadros, args.entrada, args.rodadas,
-                             *values, delta, reference])
+                             *values, delta, reference,
+                             "leve", "/".join(layouts), systems[0],
+                             platform.node(), platform.machine(),
+                             str(binaries[0]), str(binaries[1])])
             out.flush()
             print(f"{name} {delta:+.2f}%", flush=True)
             matched += 1

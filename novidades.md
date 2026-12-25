@@ -1,5 +1,10 @@
 # Novidades do Capixaba Emu
 
+## 0.20.4c — 2026-12-25
+
+- Desempenho no R36S: espera HALT em blocos maiores, mistura de cores da PPU mais rápida e menos alocações no som
+- Game Boy e Game Boy Color mais rápidos no caminho de som
+
 ## 0.20.4b — 2026-12-25
 
 - O núcleo GBA reconhece mais esperas em RAM nos modos ARM e Thumb e reduz trabalho desnecessário nas filas de áudio.

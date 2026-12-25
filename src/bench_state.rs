@@ -109,7 +109,7 @@ fn measure<T: System>(
     let mut empty = [0u64; 2];
     let (mut bg, mut obj, mut sound) = (0u64, 0u64, 0.0);
     #[cfg(feature = "alloc-stats")]
-    let mut alloc = (0usize, 0usize, 0usize);
+    let mut alloc = (0usize, 0usize, 0usize, 0usize);
 
     for frame in 0..frames {
         g.set_input(if auto { automatic_input(frame) } else { input });
@@ -127,7 +127,10 @@ fn measure<T: System>(
             let n = after.0.wrapping_sub(before.0);
             alloc.0 += n;
             alloc.1 += after.1.wrapping_sub(before.1);
-            alloc.2 = alloc.2.max(n);
+            if n > alloc.2 {
+                alloc.2 = n;
+                alloc.3 = frame;
+            }
         }
         samples[0].push(ms);
         if profile {
@@ -221,9 +224,15 @@ fn measure<T: System>(
     );
     #[cfg(not(feature = "alloc-stats"))]
     let memory = ",,";
+    // Quadro do pico de alocações (coluna no fim, CSV antigo intacto):
+    // separa burst de boot/cena de alocação contínua por quadro.
+    #[cfg(feature = "alloc-stats")]
+    let alloc_frame = alloc.3.to_string();
+    #[cfg(not(feature = "alloc-stats"))]
+    let alloc_frame = "";
     let system = system(g);
-    println!("versao,layout,modo,quadros,entrada,hash,tempo_ms,core_ms,p95_ms,max_ms,cpu_ms,bus_ms,ppu_ms,ciclos,dispstat_ciclos,vcount_ciclos,if_ciclos,ram_ciclos,sistema,rss_pico_kib,alocacoes_quadro,bytes_quadro,alocacoes_max,amostras_estereo,bg_ms,obj_ms,som_ms,fifo_a,fifo_b,vazia_a,vazia_b");
-    println!("{},{layout},{mode},{frames},{mask},{:016x},{total:.6},{core:.6},{p95:.6},{max:.6},{detail},{system},{rss},{memory},{audio_frames},{extra}",capixaba_emu::VERSION,hash.finish());
+    println!("versao,layout,modo,quadros,entrada,hash,tempo_ms,core_ms,p95_ms,max_ms,cpu_ms,bus_ms,ppu_ms,ciclos,dispstat_ciclos,vcount_ciclos,if_ciclos,ram_ciclos,sistema,rss_pico_kib,alocacoes_quadro,bytes_quadro,alocacoes_max,amostras_estereo,bg_ms,obj_ms,som_ms,fifo_a,fifo_b,vazia_a,vazia_b,alocacoes_max_quadro");
+    println!("{},{layout},{mode},{frames},{mask},{:016x},{total:.6},{core:.6},{p95:.6},{max:.6},{detail},{system},{rss},{memory},{audio_frames},{extra},{alloc_frame}",capixaba_emu::VERSION,hash.finish());
     Ok(())
 }
 

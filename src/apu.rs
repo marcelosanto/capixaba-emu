@@ -435,6 +435,36 @@ impl Apu {
     /// Orientado a eventos: pula direto pro próximo vencimento
     /// (frame sequencer, timer de canal ou próxima amostra).
     pub fn tick(&mut self, cycles: u32, out: &mut Vec<i16>) {
+        // Caminho rápido: o tick chega a cada acesso de memória (4
+        // ciclos) e amostra só vence a cada ~95 ciclos. Sem amostra
+        // nem vencimento de timer/frame sequencer neste passo, só
+        // desconta os timers — mesmo estado final do laço abaixo,
+        // sem div_ceil nem mixagem. Timer em 0 (canal parado ou
+        // estado restaurado) não recarrega, igual ao laço.
+        if cycles > 0
+            && self.sample_acc as u64 + cycles as u64 * (SAMPLE_RATE as u64)
+                < (CPU_HZ as u64)
+            && (!self.power
+                || (self.frame_seq_timer < 8192
+                    && cycles < 8192 - self.frame_seq_timer
+                    && [self.ch1.timer, self.ch2.timer, self.ch3.timer, self.ch4.timer]
+                        .iter()
+                        .all(|&t| t == 0 || cycles < t)))
+        {
+            self.sample_acc += cycles * SAMPLE_RATE;
+            if self.power {
+                self.frame_seq_timer += cycles;
+                for timer in [
+                    &mut self.ch1.timer, &mut self.ch2.timer,
+                    &mut self.ch3.timer, &mut self.ch4.timer,
+                ] {
+                    if *timer > 0 {
+                        *timer -= cycles;
+                    }
+                }
+            }
+            return;
+        }
         let mut remaining = cycles;
         while remaining > 0 {
             let mut chunk = remaining;
@@ -655,6 +685,62 @@ mod tests {
         a.write(0x19, 0x40, false);
         assert_eq!(a.ch2.length, 0);
         assert!(!a.ch2.enabled, "length zerou sem trigger: desliga");
+    }
+
+    #[test]
+    fn tick_em_passos_curtos_igual_ao_bloco() {
+        // O caminho rápido do tick (sem amostra/vencimento no passo)
+        // tem de produzir amostras e estado idênticos ao laço geral.
+        let setup = || {
+            let mut a = apu_on();
+            a.write(0x11, 0x80, false);
+            a.write(0x12, 0xF2, false);
+            a.write(0x13, 0x00, false);
+            a.write(0x14, 0x85, false); // quadrada 1
+            a.write(0x16, 0x40, false);
+            a.write(0x17, 0xE1, false);
+            a.write(0x18, 0x80, false);
+            a.write(0x19, 0x86, false); // quadrada 2
+            a.write(0x1A, 0x80, false);
+            a.write(0x1C, 0x20, false);
+            a.write(0x1D, 0x00, false);
+            a.write(0x1E, 0x87, false); // onda
+            a.write(0x21, 0xF1, false);
+            a.write(0x22, 0x22, false);
+            a.write(0x23, 0x80, false); // ruído
+            a.write(0x24, 0x77, false);
+            a.write(0x25, 0xFF, false);
+            a
+        };
+        for total in [4u32, 95, 8192, 70_224, 200_000] {
+            let mut bloco = setup();
+            let mut esperado = Vec::new();
+            bloco.tick(total, &mut esperado);
+            let mut passos = setup();
+            let mut obtido = Vec::new();
+            let mut feito = 0;
+            while feito < total {
+                let passo = (total - feito).min(4);
+                passos.tick(passo, &mut obtido);
+                feito += passo;
+            }
+            assert_eq!(obtido, esperado, "amostras divergem em {total} ciclos");
+            assert_eq!(passos.to_bytes(), bloco.to_bytes(), "estado diverge em {total}");
+            assert_eq!(passos.sample_phase(), bloco.sample_phase());
+        }
+        // Desligada: só silêncio, fase avança igual nos dois ritmos.
+        let mut bloco = Apu::new();
+        bloco.write(0x26, 0x00, false);
+        let mut esperado = Vec::new();
+        bloco.tick(70_224, &mut esperado);
+        let mut passos = Apu::new();
+        passos.write(0x26, 0x00, false);
+        let mut obtido = Vec::new();
+        for _ in 0..70_224 / 4 {
+            passos.tick(4, &mut obtido);
+        }
+        assert_eq!(obtido, esperado);
+        assert!(obtido.iter().all(|&s| s == 0));
     }
 
     #[test]

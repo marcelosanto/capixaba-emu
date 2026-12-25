@@ -15,6 +15,15 @@ fn pal(bus: &Bus, idx: usize) -> u32 {
 }
 
 pub(super) fn blend_colors(a: u32, b: u32, eva: u32, evb: u32) -> u32 {
+    if eva + evb <= 16 {
+        // SWAR (task 12): R+B num u32, G noutro. A soma por canal é
+        // <= 255*16, o resultado é <= 255 (sem clamp) e o spill de
+        // B/G cai em bits que a máscara descarta após o >>4 —
+        // idêntico ao escalar abaixo (verificado exaustivo por canal).
+        let rb = ((a & 0x00FF_00FF) * eva + (b & 0x00FF_00FF) * evb) >> 4;
+        let g = ((a & 0x0000_FF00) * eva + (b & 0x0000_FF00) * evb) >> 4;
+        return (rb & 0x00FF_00FF) | (g & 0x0000_FF00);
+    }
     let mix = |ca: u32, cb: u32| ((ca * eva + cb * evb) / 16).min(255);
     let r = mix((a >> 16) & 0xFF, (b >> 16) & 0xFF);
     let g = mix((a >> 8) & 0xFF, (b >> 8) & 0xFF);
@@ -23,14 +32,57 @@ pub(super) fn blend_colors(a: u32, b: u32, eva: u32, evb: u32) -> u32 {
 }
 
 pub(super) fn brightness(color: u32, evy: u32, brighten: bool) -> u32 {
-    let adj = |c: u32| {
-        if brighten {
-            c + (255 - c) * evy / 16
-        } else {
-            c - c * evy / 16
+    // evy é clampado em 16 na leitura do BLDY (hardware idem): com
+    // evy <= 16 o SWAR abaixo é exato e nenhum canal estoura o campo.
+    let evy = evy.min(16);
+    let rb = color & 0x00FF_00FF;
+    let g = color & 0x0000_FF00;
+    if brighten {
+        let drb = ((0x00FF_00FF - rb) * evy) >> 4;
+        let dg = ((0x0000_FF00 - g) * evy) >> 4;
+        (rb + (drb & 0x00FF_00FF)) | (g + (dg & 0x0000_FF00))
+    } else {
+        let drb = (rb * evy) >> 4;
+        let dg = (g * evy) >> 4;
+        (rb - (drb & 0x00FF_00FF)) | (g - (dg & 0x0000_FF00))
+    }
+}
+
+#[cfg(test)]
+mod blend_tests {
+    use super::{blend_colors, brightness};
+
+    #[test]
+    fn swar_blend_and_brightness_match_scalar() {
+        let mix = |ca: u32, cb: u32, eva: u32, evb: u32| ((ca * eva + cb * evb) / 16).min(255);
+        for eva in 0..=16u32 {
+            for evb in 0..=16u32 {
+                for ca in (0..=255u32).step_by(17) {
+                    for cb in (0..=255u32).step_by(15) {
+                        // Canais cruzados: pega spill entre campos SWAR.
+                        let a = ca | (cb << 8) | ((255 - ca) << 16);
+                        let b = cb | ((255 - cb) << 8) | (ca << 16);
+                        let expected = (mix((a >> 16) & 0xFF, (b >> 16) & 0xFF, eva, evb) << 16)
+                            | (mix((a >> 8) & 0xFF, (b >> 8) & 0xFF, eva, evb) << 8)
+                            | mix(a & 0xFF, b & 0xFF, eva, evb);
+                        assert_eq!(blend_colors(a, b, eva, evb), expected);
+                    }
+                }
+            }
         }
-    };
-    (adj((color >> 16) & 0xFF) << 16) | (adj((color >> 8) & 0xFF) << 8) | adj(color & 0xFF)
+        for evy in 0..=16u32 {
+            for brighten in [true, false] {
+                for c in 0..=255u32 {
+                    let color = (c << 16) | ((255 - c) << 8) | c;
+                    let adj = |v: u32| {
+                        if brighten { v + (255 - v) * evy / 16 } else { v - v * evy / 16 }
+                    };
+                    let expected = (adj(c) << 16) | (adj(255 - c) << 8) | adj(c);
+                    assert_eq!(brightness(color, evy, brighten), expected);
+                }
+            }
+        }
+    }
 }
 
 /// Pixel do compositor: cor + chave de ordenação pré-calculada
@@ -238,9 +290,29 @@ pub(super) fn render_scanline(bus: &mut Bus, y: usize, fb: &mut [u32]) {
     // uma vaga por camada (guardar só o topo descartava camadas que
     // a janela revelaria, ex. caixa de diálogo do Harry Potter).
     if !winobj || !bus.obj_has_window {
-        let mut ctrl = [0u8; WIDTH];
-        for (x, c) in ctrl.iter_mut().enumerate() {
-            *c = ctrl_of(x, false);
+        // ctrl é constante por intervalos (WIN0 > WIN1 > fora; sem
+        // WINOBJ ativo a máscara é falsa): preenche faixas em vez de
+        // avaliar ctrl_of por pixel. Mesma semântica de in_x, com
+        // wrap quando x1 > x2 e clamp nas bordas da tela.
+        let mut ctrl = [win_out; WIDTH];
+        let mut fill_range = |x1: usize, x2: usize, value: u8| {
+            if x1 <= x2 {
+                let (s, e) = (x1.min(WIDTH), x2.min(WIDTH));
+                if s < e {
+                    ctrl[s..e].fill(value);
+                }
+            } else {
+                let s = x1.min(WIDTH);
+                ctrl[s..].fill(value);
+                let e = x2.min(WIDTH);
+                ctrl[..e].fill(value);
+            }
+        };
+        if win1 && win1_y {
+            fill_range(win1_x1, win1_x2, win_in[1]);
+        }
+        if win0 && win0_y {
+            fill_range(win0_x1, win0_x2, win_in[0]);
         }
         let mut layers = [[Pixel::new(backdrop, 4, 5, false),
                             Pixel::new(backdrop, 5, 5, false)]; WIDTH];
@@ -589,17 +661,22 @@ pub(super) fn render_text_scanline<const N: usize>(
                 }
             }
         } else {
-            for i in 0..len {
-                let tx = (px & 7) ^ flip;
-                let idx = if color256 {
-                    bus.vram[off + tx] as usize
-                } else {
-                    let byte = bus.vram[off + tx / 2];
-                    let nib = (byte >> ((tx & 1) * 4)) & 15;
-                    if nib == 0 { continue; }
-                    palette + nib as usize
-                };
-                if idx != 0 { put(layers, x + i, pal(bus, idx)); }
+            // Mosaico: a amostra é a mesma no bloco inteiro (tx não
+            // depende de i) — índice e cor calculados 1x por bloco,
+            // não por pixel.
+            let tx = (px & 7) ^ flip;
+            let idx = if color256 {
+                bus.vram[off + tx] as usize
+            } else {
+                let byte = bus.vram[off + tx / 2];
+                let nib = (byte >> ((tx & 1) * 4)) & 15;
+                if nib == 0 { 0 } else { palette + nib as usize }
+            };
+            if idx != 0 {
+                let color = pal(bus, idx);
+                for i in 0..len {
+                    put(layers, x + i, color);
+                }
             }
         }
         x += len;
@@ -903,7 +980,7 @@ pub(super) fn render_obj_scanline<const N: usize>(
                     continue;
                 }
                 put_pixel(layers, screen_x,
-                    Pixel::from_base(pixel_base, palette_color(bus, idx)));
+                    Pixel::from_base(pixel_base, pal(bus, idx) /* idx < 512: 256+byte ou 256+paleta*16+nibble */));
             }
             continue;
         }
@@ -963,7 +1040,7 @@ pub(super) fn render_obj_scanline<const N: usize>(
                 continue;
             }
             put_pixel(layers, screen_x,
-                Pixel::from_base(pixel_base, palette_color(bus, idx)));
+                Pixel::from_base(pixel_base, pal(bus, idx) /* idx < 512: 256+byte ou 256+paleta*16+nibble */));
         }
     }
 }
