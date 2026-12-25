@@ -217,3 +217,16 @@ impl System for Gb {
     }
 }
 
+
+#[cfg(feature = "dev-tools")]
+impl Gb {
+    pub fn benchmark_boot(rom: std::sync::Arc<[u8]>) -> Self {
+        let mut gb = Self::new_arc(rom);
+        gb.rtc = [0; 5];
+        gb
+    }
+
+    pub fn double_speed_active(&self) -> bool {
+        self.double_speed
+    }
+}

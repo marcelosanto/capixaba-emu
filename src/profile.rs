@@ -139,6 +139,10 @@ pub(crate) const SOUND: usize = 3;
 pub struct CoreProfile {
     pub enabled: bool,
     pub ns: [u64; 4],
+    pub fifo_reads: [u64; 2],
+    pub fifo_empty: [u64; 2],
+    pub bg_ns: u64,
+    pub obj_ns: u64,
     /// Tempo aninhado já contabilizado (ex.: DMA de FIFO dentro do
     /// timer), pra o nível externo não contar duas vezes. Antes isso
     /// somava o array inteiro em cada begin/end (task 52).
@@ -200,6 +204,7 @@ impl CoreProfile {
         [(rest - bus - irq).max(0.0), bus, irq]
     }
 
+    pub fn sound_ms(&self) -> f64 { self.ns[SOUND] as f64 / 1e6 }
     pub fn ppu_ms(&self) -> f64 { self.ns[PPU] as f64 / 1e6 }
 
     #[inline]

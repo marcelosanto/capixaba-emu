@@ -1,5 +1,7 @@
 //! CLI headless: info / run (dump PPM) / bench.
 //! Somente o R36S inclui o menu SDL2.
+#[cfg(feature = "alloc-stats")]
+mod bench_alloc;
 
 #[cfg(feature = "dev-tools")]
 mod bench_state;

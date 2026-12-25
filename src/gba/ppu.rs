@@ -382,7 +382,8 @@ pub(super) fn compose_layers<const N: usize>(bus: &mut Bus, y: usize, dispcnt: u
         *slot = p;
     };
 
-    // BGs
+    // Subtempos inclusivos da PPU, sem descontar do cronômetro da linha.
+    let bg_start = bus.profile.enabled.then(std::time::Instant::now);
     for bg in 0..4usize {
         if dispcnt & (0x0100 << bg) == 0 {
             continue;
@@ -403,8 +404,12 @@ pub(super) fn compose_layers<const N: usize>(bus: &mut Bus, y: usize, dispcnt: u
         );
     }
 
+    if let Some(t) = bg_start {
+        bus.profile.bg_ns += t.elapsed().as_nanos() as u64;
+    }
     // OBJ
     if dispcnt & 0x1000 != 0 {
+        let start = bus.profile.enabled.then(std::time::Instant::now);
         render_obj_scanline(
             bus,
             y,
@@ -415,6 +420,9 @@ pub(super) fn compose_layers<const N: usize>(bus: &mut Bus, y: usize, dispcnt: u
             obj_window_mask,
             &mut put_pixel,
         );
+        if let Some(t) = start {
+            bus.profile.obj_ns += t.elapsed().as_nanos() as u64;
+        }
     }
 
 }
@@ -542,17 +550,42 @@ pub(super) fn render_text_scanline<const N: usize>(
         // 0.18.4: sem mosaico o trecho é contíguo no tile; cor e
         // flip decididos 1x por trecho, não por pixel.
         if !use_mosaic && color256 {
-            for i in 0..len {
-                let idx = bus.vram[off + (((px & 7) + i) ^ flip)] as usize;
-                if idx != 0 { put(layers, x + i, pal(bus, idx)); }
+            let row_slice = &bus.vram[off..off + 8];
+            let row_bits = u64::from_le_bytes(row_slice.try_into().unwrap());
+            if row_bits != 0 {
+                if len == 8 && flip == 0 {
+                    for (i, &b) in row_slice.iter().enumerate() {
+                        if b != 0 { put(layers, x + i, pal(bus, b as usize)); }
+                    }
+                } else {
+                    let start = px & 7;
+                    for i in 0..len {
+                        let idx = row_slice[(start + i) ^ flip] as usize;
+                        if idx != 0 { put(layers, x + i, pal(bus, idx)); }
+                    }
+                }
             }
         } else if !use_mosaic {
-            for i in 0..len {
-                let tx = ((px & 7) + i) ^ flip;
-                let byte = bus.vram[off + tx / 2];
-                let nib = (byte >> ((tx & 1) * 4)) & 15;
-                if nib != 0 {
-                    put(layers, x + i, pal(bus, palette + nib as usize));
+            let row_bits = u32::from_le_bytes(bus.vram[off..off + 4].try_into().unwrap());
+            if row_bits != 0 {
+                if len == 8 && flip == 0 {
+                    let mut bits = row_bits;
+                    for i in 0..8 {
+                        let nib = (bits & 15) as usize;
+                        if nib != 0 {
+                            put(layers, x + i, pal(bus, palette + nib));
+                        }
+                        bits >>= 4;
+                    }
+                } else {
+                    let start = px & 7;
+                    for i in 0..len {
+                        let tx = (start + i) ^ flip;
+                        let nib = ((row_bits >> (tx * 4)) & 15) as usize;
+                        if nib != 0 {
+                            put(layers, x + i, pal(bus, palette + nib));
+                        }
+                    }
                 }
             }
         } else {

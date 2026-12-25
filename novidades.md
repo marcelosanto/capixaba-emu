@@ -1,5 +1,10 @@
 # Novidades do Capixaba Emu
 
+## 0.20.4b — 2026-12-25
+
+- O núcleo GBA reconhece mais esperas em RAM nos modos ARM e Thumb e reduz trabalho desnecessário nas filas de áudio.
+- O diagnóstico compara versões com entradas repetíveis, mede memória, vídeo e áudio e inclui GB e GBC nas duas velocidades do CGB.
+
 ## 0.20.4a — 2026-12-24
 
 - O núcleo GBA reduz o trabalho em esperas repetitivas na memória e simplifica buscas ARM e Thumb na RAM.

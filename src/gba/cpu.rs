@@ -271,7 +271,7 @@ impl Cpu {
         if self.thumb() {
             self.step_thumb(bus, remaining)
         } else {
-            self.step_arm(bus)
+            self.step_arm(bus, remaining)
         }
     }
 
@@ -355,7 +355,7 @@ impl Cpu {
 }
 
 impl Cpu {
-    pub(super) fn step_arm(&mut self, bus: &mut Bus) -> u32 {
+    pub(super) fn step_arm(&mut self, bus: &mut Bus, _remaining: u32) -> u32 {
         let pc = self.regs[15];
         if pc == 0x13C {
             // retorno do trampolim de IRQ: próximo valor "visto" da BIOS
@@ -445,6 +445,12 @@ impl Cpu {
                     self.regs[14] = pc.wrapping_add(4);
                 }
                 self.regs[15] = (pc as i32).wrapping_add(8).wrapping_add(offset) as u32;
+                #[cfg(not(feature = "pc-hist"))]
+                if op == 0x0aff_fffc && _remaining >= 11
+                    && self.regs[0] == 0 && self.cpsr >> 28 == 6
+                {
+                    return 3 + self.iwram_word_wait(bus, pc, _remaining, false);
+                }
                 3
             }
             6 => {
@@ -867,9 +873,46 @@ pub(super) fn sub_with_flags(a: u32, b: u32) -> (u32, bool, bool) {
 }
 
 impl Cpu {
+    // LDR r0,[r1]; CMP r0,#0; BEQ ao LDR. A busca em IWRAM
+    // limpa o prefetch e custa um ciclo nos dois modos. Não armazenar
+    // a decodificação entre blocos: o DMA pode reescrever o programa.
+    #[cfg(not(feature = "pc-hist"))]
+    #[inline(never)]
+    fn iwram_word_wait(&self, bus: &Bus, pc: u32, remaining: u32, thumb: bool) -> u32 {
+        let start = self.regs[15];
+        if !(0x0300_0000..0x0300_8000).contains(&start)
+            || pc >= 0x0300_8000 || self.trace_enabled || bus.profile.enabled
+            || bus.dma_cycles != 0 || self.regs[0] != 0 || self.cpsr >> 28 != 6
+        {
+            return 0;
+        }
+        let off = (start & 0x7fff) as usize;
+        let code = &*bus.iwram;
+        let read_u32_at = |mem: &[u8], i: usize| u32::from_le_bytes(mem[i..i + 4].try_into().unwrap());
+        let valid = if thumb {
+            off & 1 == 0 && off + 4 <= code.len() && read_u32_at(code, off) == 0x2800_6808
+        } else {
+            off & 3 == 0 && off + 8 <= code.len() && read_u32_at(code, off) == 0xe591_0000
+                && read_u32_at(code, off + 4) == 0xe350_0000
+        };
+        let addr = self.regs[1];
+        if !valid || addr & 3 != 0 { return 0; }
+        let (value, cost) = match addr >> 24 {
+            2 => (read_u32_at(&*bus.ewram, addr as usize & 0x3fffc), 6),
+            3 => (read_u32_at(code, addr as usize & 0x7ffc), 1),
+            _ => return 0,
+        };
+        if value != 0 { return 0; }
+        // LDR 3 + acesso, CMP 1, BEQ 3. Descontar o BEQ corrente.
+        let period = 7 + cost;
+        let budget = remaining.min(bus.timer_deadline.saturating_sub(bus.timer_pending));
+        budget.saturating_sub(3) / period * period
+    }
+
     // Só agrupa voltas completas que reproduzem o estado atual de CPU e bus.
     // BEQ após CMP r0,#0. O código é ROM e a única leitura é RAM comum.
     #[cfg(not(feature = "pc-hist"))]
+    #[inline(never)]
     fn repeat_ram_wait(&self, bus: &Bus, pc: u32, remaining: u32) -> u32 {
         let start = self.regs[15];
         if !(0x0800_0100..0x0900_0000).contains(&start) || pc >= 0x0900_0000
@@ -952,7 +995,15 @@ impl Cpu {
                         let offset = ((op & 0xFF) as i32) << 24 >> 23;
                         self.regs[15] = (pc as i32).wrapping_add(4).wrapping_add(offset) as u32;
                         #[cfg(not(feature = "pc-hist"))]
-                        if matches!(op, 0xd0fa..=0xd0fc) && _remaining >= 12 {
+                        if op == 0xd0fc && pc >> 24 == 3 && _remaining >= 11
+                            && self.regs[0] == 0 && self.cpsr >> 28 == 6
+                        {
+                            return 3 + self.iwram_word_wait(bus, pc, _remaining, true);
+                        }
+                        #[cfg(not(feature = "pc-hist"))]
+                        if matches!(op, 0xd0fa..=0xd0fc) && _remaining >= 12
+                            && self.regs[0] == 0 && self.cpsr >> 28 == 6
+                        {
                             return 3 + self.repeat_ram_wait(bus, pc, _remaining);
                         }
                         3

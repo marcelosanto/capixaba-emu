@@ -4,4 +4,4 @@ version = 4
 
 [[package]]
 name = "capixaba-emu"
-version = "0.20.4-a"
+version = "0.20.4-b"

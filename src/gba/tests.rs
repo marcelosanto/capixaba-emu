@@ -1650,6 +1650,63 @@ fn thumb_ram_wait_matches_single_steps() {
     }
 }
 
+#[cfg(not(feature = "pc-hist"))]
+#[test]
+fn iwram_word_wait_matches_single_steps_arm_and_thumb() {
+    for thumb in [false, true] {
+        for addr in [0x0200_0040u32, 0x0300_0040] {
+            let rom = rom_with(&[]);
+            let setup = || {
+                let mut g = Gba::new(rom.clone());
+                if thumb {
+                    for (i, op) in [0x6808u16, 0x2800, 0xd0fc].iter().enumerate() {
+                        g.bus.write16(0x0300_0100 + i as u32 * 2, *op);
+                    }
+                    g.cpu.set_flag(5, true);
+                } else {
+                    for (i, op) in [0xe591_0000u32, 0xe350_0000, 0x0aff_fffc].iter().enumerate() {
+                        g.bus.write32(0x0300_0100 + i as u32 * 4, *op);
+                    }
+                }
+                g.cpu.regs[15] = 0x0300_0100;
+                g.cpu.regs[1] = addr;
+                g.bus.set_io16(0x204, 0x401c);
+                g.bus.refresh_waitcnt();
+                g
+            };
+            let mut fast = setup();
+            let mut slow = setup();
+            slow.cpu.trace_enabled = true;
+            let mut grouped = false;
+            for budget in [1, 13, 99, 512, 31, 258] {
+                for g in [&mut fast, &mut slow] {
+                    let mut cycles = 0;
+                    while cycles < budget {
+                        let n = g.cpu.step_until(&mut g.bus, budget - cycles);
+                        grouped |= n > 20;
+                        cycles += n;
+                    }
+                    g.cpu.regs[10] += cycles;
+                }
+                assert_eq!(fast.cpu.regs, slow.cpu.regs);
+                assert_eq!(fast.cpu.cpsr, slow.cpu.cpsr);
+                assert_eq!(fast.bus.prefetch_halfwords, slow.bus.prefetch_halfwords);
+                assert_eq!(fast.bus.prefetch_start, slow.bus.prefetch_start);
+                assert_eq!(fast.bus.last_access, slow.bus.last_access);
+            }
+            assert!(grouped);
+        }
+    }
+    // Borda no fim da IWRAM não pode estourar leitura de 4/8 bytes.
+    let mut g = Gba::new(rom_with(&[]));
+    g.bus.write16(0x0300_7ffe, 0xd0fc);
+    g.cpu.set_flag(5, true);
+    g.cpu.regs[15] = 0x0300_7ffe;
+    g.cpu.regs[0] = 0;
+    g.cpu.cpsr = (g.cpu.cpsr & 0x0fff_ffff) | (6 << 28);
+    let _ = g.cpu.step_until(&mut g.bus, 64);
+}
+
 #[test]
 #[cfg(not(feature = "pc-hist"))]
 fn thumb_wait_rechecks_ram_and_respects_timer() {

@@ -339,16 +339,30 @@ impl Bus {
                         (sndcnt_h >> 14) & 1
                     };
                     if timer_sel as usize == t {
-                        for _ in 0..overflows {
-                            self.sound.ds_current[fifo_idx] =
-                                self.fifo[fifo_idx].pop_front().unwrap_or(0);
+                        let count = overflows as usize;
+                        if self.profile.enabled {
+                            self.profile.fifo_reads[fifo_idx] += overflows as u64;
+                            self.profile.fifo_empty[fifo_idx] += count.saturating_sub(self.fifo[fifo_idx].len()) as u64;
                         }
-                        if self.fifo[fifo_idx].len() <= 16 {
-                            let ch = fifo_idx + 1;
-                            let c = self.dma[ch].control;
-                            if c & 0x8000 != 0 && (c >> 12) & 3 == 3 {
-                                self.run_dma(ch);
-                            }
+                        let ch = fifo_idx + 1;
+                        let c = self.dma[ch].control;
+                        let dma_fifo = c & 0x8000 != 0 && (c >> 12) & 3 == 3;
+                        let fifo = &mut self.fifo[fifo_idx];
+                        if fifo.is_empty() && self.sound.ds_current[fifo_idx] == 0 && !dma_fifo {
+                            continue;
+                        }
+                        // Só a última amostra deste intervalo chega ao mixer.
+                        // O DMA continua sendo solicitado após o consumo.
+                        self.sound.ds_current[fifo_idx] = if count > fifo.len() {
+                            fifo.clear();
+                            0
+                        } else if count == 1 {
+                            fifo.pop_front().unwrap()
+                        } else {
+                            fifo.drain(..count).next_back().unwrap()
+                        };
+                        if self.fifo[fifo_idx].len() <= 16 && dma_fifo {
+                            self.run_dma(ch);
                         }
                     }
                 }
