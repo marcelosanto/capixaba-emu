@@ -4,7 +4,15 @@ use super::*;
 use crate::Reader;
 
 impl Gba {
-    pub(super) fn restore_state(&mut self, data: &[u8]) -> Option<()> {
+    // O formato 02 pode terminar antes de RTC1. Só o benchmark usa uma
+    // época fixa nesse caso. read_devices sobrescreve a data se ela existir.
+    #[cfg(feature = "dev-tools")]
+    pub fn load_legacy_benchmark_state(&mut self, data: &[u8]) -> bool {
+        data.starts_with(b"CAPGBA02")
+            && self.restore_state(data, Some(Self::BENCHMARK_DATE)).is_some()
+    }
+
+    pub(super) fn restore_state(&mut self, data: &[u8], fallback: Option<[u8; 7]>) -> Option<()> {
         let mut r = Reader::new(data);
         let extended = match r.take(8)? {
             b"CAPGBA01" => false,
@@ -28,6 +36,9 @@ impl Gba {
         b.eeprom_fixo_8k = self.bus.eeprom_fixo_8k;
         b.eeprom_janela_total = self.bus.eeprom_janela_total;
         b.rtc.present = self.bus.rtc.present;
+        if let Some(date) = fallback {
+            b.rtc.datetime = date;
+        }
         for dest in [
             b.ewram.as_mut_slice(),
             b.iwram.as_mut_slice(),

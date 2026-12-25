@@ -11,7 +11,7 @@ fn median(values: &mut [f64]) -> f64 {
 
 pub fn run(args: &[String]) -> Result<(), String> {
     if !(2..=5).contains(&args.len()) {
-        return Err("ROM ESTADO [quadros=3600] [leve|perfil] [mascara=0]".into());
+        return Err("ROM ESTADO [quadros=3600] [leve|perfil] [mascara=0|auto]".into());
     }
     let frames = args
         .get(2)
@@ -24,14 +24,19 @@ pub fn run(args: &[String]) -> Result<(), String> {
     if !matches!(mode, "leve" | "perfil") {
         return Err("use leve ou perfil".into());
     }
+    let auto = args.get(4).is_some_and(|s| s == "auto");
     let mask = args
         .get(4)
+        .filter(|_| !auto)
         .map_or(Ok(0), |s| s.parse::<u16>())
         .map_err(|_| "entrada inválida")?;
     if mask > 1023 {
         return Err("máscara fora de 0..1023".into());
     }
     let (loaded, kind) = super::load(&args[0]);
+    if loaded.bytes.is_empty() {
+        return Err("ROM vazia. Confira a extração do arquivo.".into());
+    }
     if !matches!(kind, Kind::Gba) {
         return Err("somente GBA".into());
     }
@@ -40,8 +45,15 @@ pub fn run(args: &[String]) -> Result<(), String> {
     } else {
         let mut g = Gba::new_arc(loaded.bytes);
         let state = std::fs::read(&args[1]).map_err(|e| e.to_string())?;
-        if !state.starts_with(b"CAPGBA03") || !g.load_state(&state) {
-            return Err("estado incompatível ou inválido. Use CAPGBA03 da mesma ROM".into());
+        let legacy = state.starts_with(b"CAPGBA02");
+        let restored = if legacy {
+            eprintln!("CAPGBA02 sem identificação da ROM. Confirme que o estado pertence a este jogo.");
+            g.load_legacy_benchmark_state(&state)
+        } else {
+            state.starts_with(b"CAPGBA03") && g.load_state(&state)
+        };
+        if !restored {
+            return Err("estado incompatível ou inválido. Use CAPGBA02 ou CAPGBA03 da mesma ROM".into());
         }
         g
     };
@@ -63,8 +75,8 @@ pub fn run(args: &[String]) -> Result<(), String> {
     let mut cycles = 0u64;
     let profile = mode == "perfil";
     g.profile().unwrap().enabled = profile;
-    for _ in 0..frames {
-        g.set_input(input);
+    for frame in 0..frames {
+        g.set_input(if auto { automatic_input(frame) } else { input });
         if profile {
             g.profile().unwrap().reset();
         }
@@ -112,6 +124,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
     } else {
         "normal"
     };
+    let mask = if auto { "auto".to_owned() } else { mask.to_string() };
     println!("versao,layout,modo,quadros,entrada,hash,tempo_ms,core_ms,p95_ms,max_ms,cpu_ms,bus_ms,ppu_ms,ciclos,dispstat_ciclos,vcount_ciclos,if_ciclos,ram_ciclos");
     println!("{},{layout},{mode},{frames},{mask},{:016x},{total:.6},{core:.6},{p95:.6},{max:.6},{detail}",capixaba_emu::VERSION,hash.finish());
     Ok(())
@@ -122,4 +135,21 @@ pub fn run(args: &[String]) -> Result<(), String> {
 fn mediana_par_e_impar() {
     assert_eq!(median(&mut [9., 2., 4., 1.]), 3.);
     assert_eq!(median(&mut [9., 2., 4.]), 4.);
+}
+
+// Mesmo roteiro da sonda de RAM, com soltura entre pulsos.
+fn automatic_input(frame: usize) -> Input {
+    Input {
+        start: frame % 127 < 4,
+        a: frame % 53 < 3,
+        ..Input::default()
+    }
+}
+
+#[test]
+fn pulsos_repetiveis() {
+    assert!(automatic_input(0).start && automatic_input(0).a);
+    assert!(!automatic_input(4).start && !automatic_input(4).a);
+    assert!(automatic_input(53).a && !automatic_input(53).start);
+    assert!(automatic_input(127).start && !automatic_input(127).a);
 }

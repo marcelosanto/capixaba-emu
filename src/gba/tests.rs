@@ -571,6 +571,8 @@ fn legacy_state_and_truncated_extension() {
     g.bus.write_devices(&mut devices);
     state.truncate(state.len() - 16);
     state[..8].copy_from_slice(b"CAPGBA02");
+    assert!(!g.load_state(&state[..state.len() - 1]));
+    assert_eq!(g.cpu.regs[2], 42);
     assert!(g.load_state(&state));
     state.truncate(state.len() - devices.len());
     state[..8].copy_from_slice(b"CAPGBA01");
@@ -1595,4 +1597,97 @@ fn arm_thumb_todas_condicoes_nzcv() {
             assert_eq!(cpu.condition(cond), reference(cpu.cpsr, cond));
         }
     }
+}
+
+#[test]
+#[cfg(not(feature = "pc-hist"))]
+fn thumb_ram_wait_matches_single_steps() {
+    for code in [
+        &[0x7c08u16, 0x2800, 0xd0fc][..],
+        &[0x8810, 0x4008, 0x2800, 0xd0fb],
+        &[0x8b91, 0x1c18, 0x4008, 0x2800, 0xd0fa],
+    ] {
+        for wait in [0, 0x14, 0x4000, 0x401c] {
+            for addr in [0x0200_0040, 0x0300_0040] {
+                let mut rom = rom_with(&[]);
+                for (i, op) in code.iter().enumerate() {
+                    rom[0x100 + i * 2..0x102 + i * 2].copy_from_slice(&op.to_le_bytes());
+                }
+                let setup = || {
+                    let mut g = Gba::new(rom.clone());
+                    g.cpu.regs[15] = 0x0800_0100;
+                    g.cpu.set_flag(5, true);
+                    g.cpu.regs[1] = if code.len() == 3 { addr } else { 1 };
+                    g.cpu.regs[2] = addr;
+                    g.cpu.regs[3] = 1;
+                    g.bus.set_io16(0x204, wait);
+                    g.bus.refresh_waitcnt();
+                    g
+                };
+                let mut fast = setup();
+                let mut slow = setup();
+                slow.cpu.trace_enabled = true;
+                let mut grouped = false;
+                for budget in [1, 13, 99, 512, 31, 258] {
+                    for g in [&mut fast, &mut slow] {
+                        let mut cycles = 0;
+                        while cycles < budget {
+                            let n = g.cpu.step_until(&mut g.bus, budget - cycles);
+                            grouped |= n > 20;
+                            cycles += n;
+                        }
+                        g.cpu.regs[10] += cycles;
+                    }
+                    assert_eq!(fast.cpu.regs, slow.cpu.regs);
+                    assert_eq!(fast.cpu.cpsr, slow.cpu.cpsr);
+                    assert_eq!(fast.bus.prefetch_halfwords, slow.bus.prefetch_halfwords);
+                    assert_eq!(fast.bus.prefetch_start, slow.bus.prefetch_start);
+                    assert_eq!(fast.bus.last_access, slow.bus.last_access);
+                }
+                assert!(grouped);
+            }
+        }
+    }
+}
+
+#[test]
+#[cfg(not(feature = "pc-hist"))]
+fn thumb_wait_rechecks_ram_and_respects_timer() {
+    let mut rom = rom_with(&[]);
+    rom[0x100..0x106].copy_from_slice(&[8, 0x7c, 0, 0x28, 0xfc, 0xd0]);
+    for (addr, changed, deadline) in [
+        (0x0300_0000, true, u32::MAX),
+        (0x0300_0000, false, 13),
+        (0x0400_0000, false, u32::MAX),
+    ] {
+        let mut g = Gba::new(rom.clone());
+        g.cpu.regs[15] = 0x0800_0104;
+        g.cpu.set_flag(5, true);
+        g.cpu.set_flag(30, true);
+        g.cpu.set_flag(29, true);
+        g.cpu.regs[1] = addr;
+        g.bus.last_access = 0x0800_0102;
+        g.bus.iwram[16] = changed as u8;
+        g.bus.timer_deadline = deadline;
+        g.bus.timer_pending = 0;
+        assert_eq!(g.cpu.step_until(&mut g.bus, 512), 4);
+        assert_eq!(g.cpu.regs[15], 0x0800_0100);
+    }
+}
+
+#[test]
+#[cfg(feature = "dev-tools")]
+fn legacy_benchmark_clock_is_only_a_fallback() {
+    let mut g = Gba::new(rom_with(&[0xeaff_fffe]));
+    let date = [24, 12, 24, 2, 21, 30, 0];
+    g.bus.rtc.datetime = date;
+    let mut state = g.save_state();
+    assert!(!g.load_legacy_benchmark_state(&state));
+    state.truncate(state.len() - 16);
+    state[..8].copy_from_slice(b"CAPGBA02");
+    assert!(g.load_legacy_benchmark_state(&state));
+    assert_eq!(g.bus.rtc.datetime, date);
+    let rtc = state.windows(4).rposition(|w| w == b"RTC1").unwrap();
+    assert!(g.load_legacy_benchmark_state(&state[..rtc]));
+    assert_eq!(g.bus.rtc.datetime, Gba::BENCHMARK_DATE);
 }

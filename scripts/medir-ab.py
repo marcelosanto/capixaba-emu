@@ -77,11 +77,13 @@ def main():
     ap.add_argument("--slot", type=int, default=1, choices=range(1, 5))
     ap.add_argument("--inicio", action="store_true", help="Somente teste de partida, sem estado")
     ap.add_argument("--quadros", type=int, default=3600)
-    ap.add_argument("--entrada", type=int, default=0)
+    ap.add_argument("--entrada", default="0", help="Máscara de 0 a 1023 ou auto (pulsos de Start e A)")
     ap.add_argument("--rodadas", type=int, default=3)
     ap.add_argument("--saida", type=Path, default=BASE / "resultados")
     ap.add_argument("--perf", action="store_true", help="Usar perf stat nas rodadas leves")
     args = ap.parse_args()
+    if args.entrada != "auto" and not (args.entrada.isdecimal() and 0 <= int(args.entrada) <= 1023):
+        ap.error("--entrada exige uma máscara de 0 a 1023 ou auto")
     if args.perf and (not shutil.which("perf") or args.acao == "treino"):
         ap.error("--perf exige perf disponível e ação ab ou pgo.")
     if args.rodadas < 1 or args.estado and (not args.rom or args.inicio):

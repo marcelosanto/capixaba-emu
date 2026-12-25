@@ -1,5 +1,10 @@
 # Novidades do Capixaba Emu
 
+## 0.20.4a — 2026-12-24
+
+- O núcleo GBA reduz o trabalho em esperas repetitivas na memória e simplifica buscas ARM e Thumb na RAM.
+- Os testes de desempenho aceitam estados CAPGBA02 e uma sequência repetível de comandos para avançar nos jogos.
+
 ## 0.20.4 — 2026-12-24
 
 - Use uma capa PNG com o mesmo nome do jogo na pasta de ROMs. No Android e no computador, o RetroNox dá preferência à sua imagem antes de buscar uma capa online.

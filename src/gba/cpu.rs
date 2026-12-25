@@ -269,7 +269,7 @@ impl Cpu {
             return 3;
         }
         if self.thumb() {
-            self.step_thumb(bus)
+            self.step_thumb(bus, remaining)
         } else {
             self.step_arm(bus)
         }
@@ -867,7 +867,64 @@ pub(super) fn sub_with_flags(a: u32, b: u32) -> (u32, bool, bool) {
 }
 
 impl Cpu {
-    pub(super) fn step_thumb(&mut self, bus: &mut Bus) -> u32 {
+    // Só agrupa voltas completas que reproduzem o estado atual de CPU e bus.
+    // BEQ após CMP r0,#0. O código é ROM e a única leitura é RAM comum.
+    #[cfg(not(feature = "pc-hist"))]
+    fn repeat_ram_wait(&self, bus: &Bus, pc: u32, remaining: u32) -> u32 {
+        let start = self.regs[15];
+        if !(0x0800_0100..0x0900_0000).contains(&start) || pc >= 0x0900_0000
+            || pc & 1 != 0 || self.trace_enabled || bus.profile.enabled
+            || bus.dma_cycles != 0 || self.regs[0] != 0 || self.cpsr >> 28 != 6
+        {
+            return 0;
+        }
+        let Some(body) = bus.rom.get((start - 0x0800_0000) as usize..(pc - 0x0800_0000) as usize)
+        else { return 0 };
+        let (addr, byte, mask, keep_r1) = match body {
+            // LDRB r0,[r1,#16]; CMP r0,#0
+            [8, 0x7c, 0, 0x28] => (self.regs[1].wrapping_add(16), true, u32::MAX, false),
+            // LDRH r0,[r2]; AND r0,r1; CMP r0,#0
+            [0x10, 0x88, 8, 0x40, 0, 0x28] => (self.regs[2], false, self.regs[1], false),
+            // LDRH r1,[r2,#imm]; ADD r0,r3,#0; AND r0,r1; CMP r0,#0
+            [lo, hi @ 0x88..=0x8f, 0x18, 0x1c, 8, 0x40, 0, 0x28] if lo & 63 == 0x11 => {
+                let offset = (u16::from_le_bytes([*lo, *hi]) >> 6) & 31;
+                (self.regs[2].wrapping_add(2 * offset as u32), false, self.regs[3], true)
+            }
+            _ => return 0,
+        };
+        if !matches!(addr >> 24, 2 | 3) || (!byte && addr & 1 != 0) {
+            return 0;
+        }
+        // Uma interrupção ou DMA pode ter mudado a RAM desde o LDR.
+        let (ram, cost): (&[u8], u32) = if addr >> 24 == 2 {
+            (&*bus.ewram, 3)
+        } else {
+            (&*bus.iwram, 1)
+        };
+        let off = addr as usize & (ram.len() - 1);
+        let value = if byte { ram[off] as u32 } else { read_u16_at(ram, off) as u32 };
+        if value & mask != 0 || (keep_r1 && value != self.regs[1]) {
+            return 0;
+        }
+        // LDR e BEQ acrescentam dois ciclos cada. Sem prefetch, a leitura
+        // de RAM também quebra a sequência antes da segunda instrução.
+        let [n, s] = bus.rom_half_cost[0];
+        let count = body.len() as u32 / 2 + 1;
+        let fetch = if bus.prefetch_on {
+            if bus.prefetch_start != pc + 2 || bus.prefetch_halfwords != 1 + cost.div_ceil(2) as u8
+                || bus.access_cycles != 1 { return 0; }
+            n + count - 1
+        } else {
+            if bus.access_cycles != s { return 0; }
+            2 * n + (count - 2) * s
+        };
+        let period = fetch + cost + 4;
+        let budget = remaining.min(bus.timer_deadline.saturating_sub(bus.timer_pending))
+            .saturating_sub(2 + bus.access_cycles);
+        budget / period * period
+    }
+
+    pub(super) fn step_thumb(&mut self, bus: &mut Bus, _remaining: u32) -> u32 {
         let pc = self.regs[15];
         let (op16, class) = bus.fetch16_decoded(pc);
         let op = op16 as u32;
@@ -894,6 +951,10 @@ impl Cpu {
                         }
                         let offset = ((op & 0xFF) as i32) << 24 >> 23;
                         self.regs[15] = (pc as i32).wrapping_add(4).wrapping_add(offset) as u32;
+                        #[cfg(not(feature = "pc-hist"))]
+                        if matches!(op, 0xd0fa..=0xd0fc) && _remaining >= 12 {
+                            return 3 + self.repeat_ram_wait(bus, pc, _remaining);
+                        }
                         3
                     } else {
                         1

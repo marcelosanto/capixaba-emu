@@ -60,3 +60,21 @@ Para a release por tag `v*`, configure os secrets do repositório em Settings �
 | ANDROID_KEY_PASSWORD | Senha da chave |
 
 O job Android interrompe a release se faltar algum segredo. O AAB assinado fica no artefato `retronox-play`. O APK assinado segue para a release do GitHub. O workflow não envia versões à Play. Se a chave de assinatura da Play for diferente da de upload, instalações do APK do GitHub não poderão ser atualizadas diretamente pela loja. Use o teste interno para validar atualizações distribuídas pela Play.
+
+## Teste repetível de GBA no PC
+
+Use cópias da ROM e do estado. O comando abaixo parte da abertura e pulsa
+Start por quatro quadros a cada 127 e A por três a cada 53, desde o quadro
+zero. O roteiro pode permanecer em menus ou avançar diálogos sozinho.
+
+```sh
+cargo run --release --features dev-tools -- bench-state jogo.gba - 3600 leve auto
+```
+
+Substitua o hífen pela cópia do estado para repetir uma cena. CAPGBA02
+não identifica a ROM. Use apenas estados de origem conhecida. CAPGBA03
+valida também a identidade do jogo. A ferramenta não grava a bateria.
+O modo `leve` mede o core com agrupamento de esperas. O modo `perfil`
+executa cada instrução para contar os acessos. Compare o hash dos dois
+modos com a mesma entrada, ROM, estado e duração. O script
+`scripts/medir-ab.py` também aceita `--entrada auto`.

@@ -799,6 +799,7 @@ impl Bus {
     /// durante a execução). Branch fora do buffer e dado em ROM/DMA
     /// invalidam. Bit 14 = 0: custo cheio, como antes.
     #[inline(always)]
+    #[cfg(test)]
     pub(super) fn charge_fetch(&mut self, addr: u32, width: u32) {
         // 0.18.4: fetch de RAM interna (dominante nos CSVs: IWRAM) sem
         // passar pelo match geral de access_cost/prefetch de ROM.
@@ -807,6 +808,11 @@ impl Bus {
             0x02 => return self.account_fetch(addr, width, if width == 4 { 6 } else { 3 }),
             _ => {}
         }
+        self.charge_external_fetch(addr, width);
+    }
+
+    #[inline(always)]
+    fn charge_external_fetch(&mut self, addr: u32, width: u32) {
         // 0.19.5 (item 2): fetch sequencial em ROM é o dominante
         // (Thumb 64-78 mil/quadro). Buffer de prefetch começando
         // exatamente aqui: custo 1, avança sem divisão/fim de buffer.
@@ -907,7 +913,17 @@ impl Bus {
     #[inline(always)]
     pub fn fetch16_decoded(&mut self, addr: u32) -> (u16, u8) {
         let addr = addr & !1;
-        self.charge_fetch(addr, 2);
+        if addr >> 24 == 0x03 {
+            self.account_fetch(addr, 2, 1);
+            let op = read_u16_at(&*self.iwram, addr as usize & 0x7ffe);
+            return (op, THUMB_LUT[(op >> 8) as usize]);
+        }
+        if addr >> 24 == 0x02 {
+            self.account_fetch(addr, 2, 3);
+            let op = read_u16_at(&*self.ewram, addr as usize & 0x3_fffe);
+            return (op, THUMB_LUT[(op >> 8) as usize]);
+        }
+        self.charge_external_fetch(addr, 2);
         // Evita consultar e preencher o cache de 48 KiB para obter
         // apenas dois bytes. A cobrança de WAITCNT continua acima.
         let op = match addr >> 24 {
@@ -919,8 +935,6 @@ impl Bus {
                     0xffff
                 }
             }
-            0x03 => read_u16_at(&*self.iwram, addr as usize & 0x7ffe),
-            0x02 => read_u16_at(&*self.ewram, addr as usize & 0x3_fffe),
             _ => self.read16_inner(addr),
         };
         (op, THUMB_LUT[(op >> 8) as usize])
@@ -930,15 +944,23 @@ impl Bus {
     #[inline(always)]
     pub fn fetch32_decoded(&mut self, addr: u32) -> (u32, u8) {
         let addr = addr & !3;
-        self.charge_fetch(addr, 4);
+        if addr >> 24 == 0x03 {
+            self.account_fetch(addr, 4, 1);
+            let op = read_u32_at(&*self.iwram, addr as usize & 0x7ffc);
+            return (op, (((op >> 28) << 3) | ((op >> 25) & 7)) as u8);
+        }
+        if addr >> 24 == 0x02 {
+            self.account_fetch(addr, 4, 6);
+            let op = read_u32_at(&*self.ewram, addr as usize & 0x3_fffc);
+            return (op, (((op >> 28) << 3) | ((op >> 25) & 7)) as u8);
+        }
+        self.charge_external_fetch(addr, 4);
         // Direto nas regiões quentes (logs 21/12: FF6 executa ARM em
         // IWRAM, HP/Lodis em gamepak): sem hash/consulta ao icache de
         // 48 KiB por instrução, igual ao fetch Thumb. A cobrança de
         // WAITCNT/prefetch continua em charge_fetch, e código
         // reescrito em RAM vale na hora (sem invalidação).
         let op = match addr >> 24 {
-            0x03 => read_u32_at(&*self.iwram, addr as usize & 0x7ffc),
-            0x02 => read_u32_at(&*self.ewram, addr as usize & 0x3_fffc),
             0x08..=0x0C if addr != 0x0800_00C4 => {
                 let off = addr as usize & 0x01ff_fffc;
                 if off + 4 <= self.rom.len() {

@@ -103,11 +103,14 @@ impl Gba {
         Self::new_arc(rom.into())
     }
 
-    /// Época reproduzível exclusiva do benchmark sem estado (sábado, 01/01/2000).
+    #[cfg(feature = "dev-tools")]
+    const BENCHMARK_DATE: [u8; 7] = [0, 1, 1, 6, 0, 0, 0];
+
+    /// Época reproduzível exclusiva do benchmark (sábado, 01/01/2000).
     #[cfg(feature = "dev-tools")]
     pub fn benchmark_boot(rom: Arc<[u8]>) -> Self {
         let mut gba = Self::new_arc(rom);
-        gba.bus.rtc.datetime = [0, 1, 1, 6, 0, 0, 0];
+        gba.bus.rtc.datetime = Self::BENCHMARK_DATE;
         gba
     }
 
@@ -651,7 +654,7 @@ impl System for Gba {
 
     fn load_state(&mut self, data: &[u8]) -> bool {
         let Some(data) = crate::verify_state(data, self.bus.rom_fingerprint, b"CAPGBA03") else { return false };
-        self.restore_state(data).is_some()
+        self.restore_state(data, None).is_some()
     }
 }
 
