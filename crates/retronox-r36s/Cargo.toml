@@ -1,0 +1,24 @@
+[package]
+name = "retronox-r36s"
+version = "0.20.4-c"
+edition = "2021"
+description = "RetroNox no R36S (Arch-R): frontend SDL2 + CLI de diagnóstico sobre o core capixaba-emu"
+license = "MIT"
+authors = ["Marcelo Santos"]
+
+[[bin]]
+name = "capixaba-emu"
+path = "src/main.rs"
+
+[features]
+default = []
+# Somente esse alvo ARM64 com a feature r36s habilita SDL2 (build.rs).
+r36s = []
+dev-tools = ["capixaba-emu/dev-tools"]
+alloc-stats = ["dev-tools"]
+pc-hist = ["capixaba-emu/pc-hist"]
+bus-agrupado = ["capixaba-emu/bus-agrupado"]
+
+[dependencies]
+capixaba-emu = { path = "../.." }
+capixaba-frontend = { path = "../capixaba-frontend" }

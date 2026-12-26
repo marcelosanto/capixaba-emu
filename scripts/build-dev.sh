@@ -49,7 +49,7 @@ if [ "$alvo" = pc ]; then
     cat > "$saida/LEIA-ME-DEV.md" <<EOF
 # Diagnóstico do core $versao no PC
 
-Neste pacote, os binários são ferramentas sem janela. Para jogar, use a distribuição eframe do desktop.
+Neste pacote, os binários são ferramentas sem janela. Para jogar no PC, use o RetroNox desktop (repo retronox).
 Use log para bench-state e treino para gerar o perfil com o mesmo conjunto de ROMs de teste.
 EOF
     chmod +x "$saida/capixaba-emu" "$saida/treino" "$saida/log"

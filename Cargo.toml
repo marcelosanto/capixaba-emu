@@ -1,18 +1,20 @@
+[workspace]
+members = ["crates/capixaba-frontend", "crates/retronox-r36s"]
+resolver = "2"
+
 [package]
 name = "capixaba-emu"
 version = "0.20.4-c"
 edition = "2021"
-description = "Emulador GB/GBC/GBA em Rust, standalone, pensado pro R36S (Arch-R) — sem RetroArch"
+description = "Core GB/GBC/GBA em Rust puro (RetroNox), sem frontend — R36S, Android e desktop consomem esta crate"
 license = "MIT"
 authors = ["Marcelo Santos"]
 
 [features]
 default = []
-r36s = []
 # Ferramentas de desenvolvimento (diag/bench/test e --perf-log).
 # A build pública das releases NÃO ativa: só execução normal.
 dev-tools = []
-alloc-stats = ["dev-tools"]
 # Variante B para medir o layout no Cortex-A35 sem mudar a release.
 bus-agrupado = []
 # Histograma de PC p/ diagnóstico (ferramenta de compatibilidade).

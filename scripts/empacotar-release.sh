@@ -1,8 +1,8 @@
 #!/bin/sh
-# Empacota os zips da release (usado pelo GitHub Actions e localmente).
-# Uso: sh scripts/empacotar-release.sh <versao> <bin-r36s|-> <bin-pc|-> [saida] [bin-windows|-]
-# Gera os zips R36S, PC Linux e/ou Windows
-# com SHA-256 impresso no fim.
+# Empacota o zip R36S da release (usado pelo GitHub Actions e localmente).
+# Uso: sh scripts/empacotar-release.sh <versao> <bin-r36s> [saida]
+# Gera o zip R36S com SHA-256 impresso no fim.
+# Android/desktop são empacotados no repo retronox.
 # Não exige cheats/ nem docs/ commitados: se o banco de cheats não
 # estiver gerado, tenta gerar (scripts/gerar-banco-cheats.sh; no
 # Actions isso já roda como passo próprio e falha alto se der erro).
@@ -11,10 +11,8 @@
 set -eu
 cd "$(dirname "$0")/.."
 version=${1:?versao, ex.: 0.18.4}
-bin_r36s=${2:--}
-bin_pc=${3:--}
-out=${4:-dist}
-bin_windows=${5:--}
+bin_r36s=${2:?binario r36s}
+out=${3:-dist}
 mkdir -p "$out"
 out=$(cd "$out" && pwd)
 tmp=$(mktemp -d)
@@ -54,45 +52,14 @@ copiar_cheats() {
     fi
 }
 
-if [ "$bin_r36s" != "-" ]; then
-    dir="$tmp/capixaba-emu-r36s"
-    mkdir -p "$dir"
-    cp "$bin_r36s" "$dir/capixaba-emu"
-    # Release pública limpa: só execução normal, sem treino/log.
-    cp scripts/instalar-archr.sh "$dir/"
-    cp LEIA-ME.md LICENSE novidades.md "$dir/"
-    copiar_cheats "$dir"
-    chmod 755 "$dir/capixaba-emu" "$dir/instalar-archr.sh"
-    zip_dir capixaba-emu-r36s "$out/capixaba-emu-r36s-v$version.zip"
-fi
-
-if [ "$bin_pc" != "-" ]; then
-    dir="$tmp/capixaba-emu-pc"
-    mkdir -p "$dir"
-    cp "$bin_pc" "$dir/capixaba-emu"
-    mkdir -p "$dir/roms"
-    cp README.md LICENSE novidades.md "$dir/"
-    copiar_cheats "$dir"
-    if [ -d docs ]; then
-        cp -r docs "$dir/"
-    else
-        echo "Aviso: pasta docs/ ausente; pacote PC sem screenshots." >&2
-    fi
-    chmod 755 "$dir/capixaba-emu"
-    zip_dir capixaba-emu-pc "$out/capixaba-emu-pc-linux-v$version.zip"
-fi
-
-if [ "$bin_windows" != "-" ]; then
-    dir="$tmp/capixaba-emu-windows"
-    mkdir -p "$dir"
-    cp "$bin_windows" "$dir/capixaba-emu.exe"
-    mkdir -p "$dir/roms"
-    cp README.md LICENSE novidades.md "$dir/"
-    copiar_cheats "$dir"
-    if [ -d docs ]; then
-        cp -r docs "$dir/"
-    fi
-    zip_dir capixaba-emu-windows "$out/capixaba-emu-windows-v$version.zip"
-fi
+dir="$tmp/capixaba-emu-r36s"
+mkdir -p "$dir"
+cp "$bin_r36s" "$dir/capixaba-emu"
+# Release pública limpa: só execução normal, sem treino/log.
+cp scripts/instalar-archr.sh "$dir/"
+cp LEIA-ME.md LICENSE novidades.md "$dir/"
+copiar_cheats "$dir"
+chmod 755 "$dir/capixaba-emu" "$dir/instalar-archr.sh"
+zip_dir capixaba-emu-r36s "$out/capixaba-emu-r36s-v$version.zip"
 
 cd "$out" && sha256sum capixaba-emu-*-v"$version".zip

@@ -1,16 +1,20 @@
 # Compilação e diagnóstico (interno)
 
-Linux e Windows usam eframe. No Linux instale o desenvolvimento de ALSA e
-libudev. Execute `sh scripts/build-desktop.sh` no Linux ou no Git Bash
-do Windows. O executável fica em `eframe/target/release/capixaba-emu`
-(com extensão `.exe` no Windows). Use `--version` para conferir a versão.
+Android e desktop (eframe) vivem no repo irmão `../retronox`
+(layout lado a lado; o core daqui é dependência por caminho).
+Lá: `sh build-linux.sh`, `sh build-windows.sh`,
+`sh build-apk.sh` (APK debug) e `sh build-apk.sh --bundle`
+(AAB sem assinatura), com o identificador
+`br.com.capixabaapps.retronox`. Se você usava o aplicativo SDL
+antigo, mantenha-o instalado até conferir os dados. Selecione a
+pasta dos jogos no novo app. Os saves .sav ao lado das ROMs são
+compartilháveis. Estados e ajustes internos de outro aplicativo
+precisam de migração separada.
 
-No Android ARM64, `sh scripts/build-android.sh` cria
-`eframe/target/capixaba-emu-debug.apk`. Ele usa o identificador
-`br.com.capixabaapps.retronox`. Se você usava o aplicativo SDL antigo,
-mantenha-o instalado até conferir os dados. Selecione a pasta dos jogos
-no novo app. Os saves .sav ao lado das ROMs são compartilháveis. Estados
-e ajustes internos de outro aplicativo precisam de migração separada.
+Estrutura deste repo: crate `capixaba-emu` na raiz (só core),
+`crates/capixaba-frontend` (lógica compartilhada: archive,
+capas, cor, cheats, escrita atômica) e `crates/retronox-r36s`
+(frontend SDL + CLI, binário `capixaba-emu`).
 
 O R36S usa SDL2. Gere o pacote de diagnóstico com
 `sh scripts/build-dev.sh r36s`. Em `capixaba_log-emu`, o CSV registra
@@ -48,7 +52,7 @@ sem menu, nas duas versões. O arquivo CSV continua em
 
 A nova ficha usa `br.com.capixabaapps.retronox`. O pacote de testes `com.capixabaapps.eframeteste` pode coexistir com ele. Mantenha o antigo até conferir o progresso. Escolha a mesma pasta de ROMs e faça uma cópia dos saves antes de jogar. O Android separa estados e preferências privados de pacotes diferentes. Não existe migração automática entre eles.
 
-A política offline está em Ajustes → Sistema. A versão para o portfólio está em `docs/privacidade-retronox.html`. Verifique se a URL pública funciona antes de preencher a ficha da Play.
+A política offline está em Ajustes → Sistema. A versão para o portfólio está em `../retronox/docs/privacidade-retronox.html`. Verifique se a URL pública funciona antes de preencher a ficha da Play.
 
 Para a release por tag `v*`, configure os secrets do repositório em Settings → Secrets and variables → Actions.
 

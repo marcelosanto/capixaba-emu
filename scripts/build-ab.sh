@@ -13,7 +13,7 @@ fi
 root="$PWD/target/ab-$1"
 mkdir -p "$root"
 # Identifica a fonte mesmo em versões com o mesmo número de build.
-id=$( { rustc -vV; echo "$target $profile dev-tools,bus-agrupado ${RUSTFLAGS:-}"; sha256sum Cargo.toml Cargo.lock build.rs scripts/build-r36s.sh scripts/build-ab.sh scripts/zig-r36s.sh; find src -name '*.rs' -print | LC_ALL=C sort | xargs sha256sum; } | sha256sum | cut -c1-16)
+id=$( { rustc -vV; echo "$target $profile dev-tools,bus-agrupado ${RUSTFLAGS:-}"; sha256sum Cargo.toml Cargo.lock crates/retronox-r36s/build.rs crates/capixaba-frontend/Cargo.toml crates/retronox-r36s/Cargo.toml scripts/build-r36s.sh scripts/build-ab.sh scripts/zig-r36s.sh; find src crates -name '*.rs' -print | LC_ALL=C sort | xargs sha256sum; } | sha256sum | cut -c1-16)
 out="$root/$id"
 mkdir -p "$out"
 build_variant() (
@@ -23,7 +23,7 @@ build_variant() (
     if [ "$target" = aarch64-unknown-linux-gnu ] && [ "$profile" = r36s ]; then
         sh scripts/build-r36s.sh --offline --features "$2"
     else
-        cargo build --offline --locked --release --target "$target" --features "$2"
+        cargo build --offline --locked --release -p retronox-r36s --target "$target" --features "$2"
     fi
     cp "$CARGO_TARGET_DIR/$target/$profile/capixaba-emu" "$out/$1"
 )

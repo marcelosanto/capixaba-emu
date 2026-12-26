@@ -26,9 +26,9 @@ if [ "$(rustc -vV | sed -n 's/^host: //p')" != "$target" ]; then
             *) stub_dir="$(pwd)/${CARGO_TARGET_DIR:-target}/r36s-sdl2-stub" ;;
         esac
         mkdir -p "$stub_dir"
-        symbols=$(grep -rhoE 'fn SDL_[A-Za-z0-9_]+' src --include='*.rs' \
+        symbols=$(grep -rhoE 'fn SDL_[A-Za-z0-9_]+' crates/retronox-r36s/src --include='*.rs' \
             | sed 's/^fn //' | sort -u)
-        [ -n "$symbols" ] || { echo "Nenhum símbolo SDL_* encontrado em src/." >&2; exit 1; }
+        [ -n "$symbols" ] || { echo "Nenhum símbolo SDL_* encontrado em crates/retronox-r36s/src/." >&2; exit 1; }
         {
             echo '/* Stub de linkedição gerada por scripts/build-r36s.sh. Não distribuir. */'
             for sym in $symbols; do
@@ -45,5 +45,5 @@ fi
 flags=${RUSTFLAGS:-${CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_RUSTFLAGS:-}}
 unset CARGO_ENCODED_RUSTFLAGS
 export RUSTFLAGS="$flags -Ctarget-cpu=cortex-a35"
-cargo build --locked --profile r36s --features r36s --target "$target" "$@"
+cargo build --locked --profile r36s -p retronox-r36s --features r36s --target "$target" "$@"
 echo "${CARGO_TARGET_DIR:-target}/$target/r36s/capixaba-emu"

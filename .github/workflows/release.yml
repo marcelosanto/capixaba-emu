@@ -1,7 +1,8 @@
 name: Release
 
-# Publicar: git tag v0.18.4 && git push origin v0.18.4
+# Publicar: git tag v0.20.4 && git push origin v0.20.4
 # A tag precisa bater com a versão do Cargo.toml (scripts/nova-versao.py).
+# Esta release é só o pacote R36S; Android/desktop saem do repo retronox.
 on:
     push:
         tags:
@@ -30,131 +31,15 @@ jobs:
             - name: Empacotar
               run: |
                   sh scripts/empacotar-release.sh "${GITHUB_REF_NAME#v}" \
-                      target/aarch64-unknown-linux-gnu/r36s/capixaba-emu - dist
+                      target/aarch64-unknown-linux-gnu/r36s/capixaba-emu dist
             - uses: actions/upload-artifact@v4
               with:
                   name: release-r36s
                   path: dist/*.zip
                   if-no-files-found: error
 
-    build-pc:
-        runs-on: ubuntu-latest
-        steps:
-            - uses: actions/checkout@v4
-            - uses: dtolnay/rust-toolchain@stable
-              with:
-                  components: clippy
-            - name: Dependências do desktop eframe
-              run: sudo apt-get update && sudo apt-get install -y libasound2-dev libudev-dev libx11-dev libxi-dev libxrandr-dev libxcursor-dev libxkbcommon-dev zip
-            - name: Testes e Clippy do core
-              run: |
-                  cargo test --release --locked --no-default-features --lib
-                  cargo clippy --release --locked --no-default-features --lib -- -D warnings
-            - name: Testes do frontend eframe
-              run: cargo test --manifest-path eframe/Cargo.toml --locked --release --lib
-            - name: Compilar e validar executável eframe
-              shell: bash
-              run: sh scripts/build-desktop.sh
-            - name: Gerar banco de cheats (libretro-database)
-              run: sh scripts/gerar-banco-cheats.sh
-            - name: Empacotar
-              run: |
-                  sh scripts/empacotar-release.sh "${GITHUB_REF_NAME#v}" \
-                      - eframe/target/release/capixaba-emu dist
-            - name: AppImage Linux x86_64 (eframe)
-              run: |
-                  sh scripts/build-appimage.sh "${GITHUB_REF_NAME#v}" \
-                      eframe/target/release/capixaba-emu dist
-            - uses: actions/upload-artifact@v4
-              with:
-                  name: release-pc
-                  path: |
-                      dist/*.zip
-                      dist/*.AppImage
-                  if-no-files-found: error
-
-    build-windows:
-        runs-on: windows-latest
-        steps:
-            - uses: actions/checkout@v4
-            - uses: dtolnay/rust-toolchain@stable
-              with:
-                  components: clippy
-            - name: Conferir versão da tag
-              shell: bash
-              run: test "$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1 | tr -d '-')" = "${GITHUB_REF_NAME#v}"
-            - name: Testes do frontend eframe
-              run: cargo test --manifest-path eframe/Cargo.toml --locked --release --lib
-            - name: Compilar e validar executável eframe
-              shell: bash
-              run: sh scripts/build-desktop.sh
-            - name: Gerar banco de cheats (libretro-database)
-              shell: bash
-              run: sh scripts/gerar-banco-cheats.sh
-            - name: Empacotar (zip portátil eframe)
-              shell: bash
-              run: |
-                  sh scripts/empacotar-release.sh "${GITHUB_REF_NAME#v}" \
-                      - - dist eframe/target/release/capixaba-emu.exe
-            - uses: actions/upload-artifact@v4
-              with:
-                  name: release-windows
-                  path: dist/*.zip
-                  if-no-files-found: error
-
-    build-android:
-        env:
-            CAPIXABA_NDK_VERSION: "28.2.13676358"
-        runs-on: ubuntu-latest
-        steps:
-            - uses: actions/checkout@v4
-            - uses: actions/setup-java@v4
-              with:
-                  distribution: temurin
-                  java-version: "17"
-            - uses: dtolnay/rust-toolchain@stable
-              with:
-                  targets: aarch64-linux-android
-            - name: Conferir versão da tag
-              run: |
-                  version="${GITHUB_REF_NAME#v}"
-                  test "$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1 | tr -d '-')" = "$version" || {
-                      echo "Tag $GITHUB_REF_NAME não bate com Cargo.toml" >&2; exit 1; }
-            - name: Instalar NDK e SDK
-              run: |
-                  yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
-                      "ndk;$CAPIXABA_NDK_VERSION" "platforms;android-36" "build-tools;36.0.0"
-            - name: Gerar banco de cheats (Android)
-              run: sh scripts/gerar-banco-cheats.sh
-            - uses: gradle/actions/setup-gradle@v4
-              with:
-                  gradle-version: "9.3.1"
-            - name: Gerar AAB e APK alinhado
-              run: |
-                  sh scripts/build-android.sh --bundle
-                  sh scripts/build-android.sh --aligned
-            - name: Assinar e verificar RetroNox
-              env:
-                  ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-                  ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-                  ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-                  ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-              run: |
-                  sh scripts/assinar-android.sh eframe/target/capixaba-emu-release.aab \
-                      eframe/target/apk-manual/aligned.apk "dist/RetroNox-${GITHUB_REF_NAME}"
-            - uses: actions/upload-artifact@v4
-              with:
-                  name: release-android
-                  path: dist/*.apk
-                  if-no-files-found: error
-            - uses: actions/upload-artifact@v4
-              with:
-                  name: retronox-play
-                  path: dist/*.aab
-                  if-no-files-found: error
-
     release:
-        needs: [build-r36s, build-pc, build-windows, build-android]
+        needs: [build-r36s]
         runs-on: ubuntu-latest
         steps:
             - uses: actions/checkout@v4
@@ -178,22 +63,19 @@ jobs:
                       echo
                       echo "Baixe \`capixaba-emu-r36s-v$version.zip\`, copie a pasta para \`/storage/capixaba-emu-r36s\`, rode \`sh instalar-archr.sh\` uma vez e reinicie o EmulationStation."
                       echo
-                      echo "## PC (Windows e Linux)"
-                      echo
-                      echo "Windows: baixe \`capixaba-emu-windows-v$version.zip\`, extraia e abra \`capixaba-emu.exe\`."
-                      echo "Linux: \`capixaba-emu-v$version-x86_64.AppImage\` é um arquivo único — dê permissão de execução e abra; ou use o zip \`capixaba-emu-pc-linux-v$version.zip\`."
+                      echo "Android e desktop: veja o repositório retronox."
                       echo
                       echo "## SHA-256"
                       echo
                       echo '```'
-                      (cd dist && sha256sum *.zip *.AppImage *.apk)
+                      (cd dist && sha256sum *.zip)
                       echo '```'
                   } >> notas.md
                   cat notas.md
             - name: Criar GitHub Release
               env:
-                  GH_TOKEN: ${{ github.token }}
+                  GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
               run: |
-                  gh release create "$GITHUB_REF_NAME" dist/*.zip dist/*.AppImage dist/*.apk \
+                  gh release create "$GITHUB_REF_NAME" dist/*.zip \
                       --title "capixaba-emu $GITHUB_REF_NAME" \
                       --notes-file notas.md

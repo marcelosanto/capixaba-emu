@@ -58,7 +58,7 @@ if [ "$alvo" = r36s ]; then
     sh scripts/build-r36s.sh --offline "$@"
 else
     set -- --features dev-tools
-    cargo build --offline --locked --release --target "$target" "$@"
+    cargo build --offline --locked --release -p retronox-r36s --target "$target" "$@"
 fi
 cp "$CARGO_TARGET_DIR/$target/$profile/capixaba-emu" "$dir/$nome"
 echo "$dir/$nome"

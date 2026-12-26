@@ -1,0 +1,10 @@
+[package]
+name = "capixaba-frontend"
+version = "0.20.4-c"
+edition = "2021"
+description = "Lógica compartilhada de frontend do RetroNox: ROMs compactadas, capas, cor, cheats e escrita atômica"
+license = "MIT"
+authors = ["Marcelo Santos"]
+
+[dependencies]
+capixaba-emu = { path = "../.." }
