@@ -61,6 +61,10 @@ echo "bloco,fps_real" > "$5"
 EOF
 chmod +x treino log
 sh instalar-archr.sh
+printf "config local" >capixaba-emu.cfg
+printf "bateria" >jogo.sav
+printf "estado" >jogo.state1
+sha256sum capixaba-emu.cfg jogo.sav jogo.state1 >preservar.sha256
 cp es_systems.cfg segunda
 sh instalar-archr.sh
 cmp segunda es_systems.cfg
@@ -106,4 +110,5 @@ echo terceiro > bin/start_capixaba.sh
 if sh instalar-archr.sh; then exit 1; fi
 grep -qx terceiro bin/start_capixaba.sh
 cmp terceira es_systems.cfg
+sha256sum -c preservar.sha256
 echo "teste-archr: ok (publica so normal; dev normal+PGO+LOG)"

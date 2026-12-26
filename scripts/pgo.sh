@@ -23,6 +23,7 @@ case ${2:-} in
     treino) flag="-Cprofile-generate=$dir/raw"; mkdir -p "$dir/raw" ;;
     otimizado)
         raw=${3:-"$dir/raw"}
+        raw=$(cd "$raw" && pwd)
         set -- "$1" "$2" "$raw"/*.profraw
         test -s "$3" || { echo "Faltam perfis .profraw em $raw" >&2; exit 1; }
         major=$(rustc -vV | sed -n 's/^LLVM version: \([0-9]*\).*/\1/p')

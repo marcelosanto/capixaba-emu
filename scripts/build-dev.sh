@@ -41,11 +41,18 @@ mkdir -p "$saida"
 cp "$dir/$modo" "$saida/capixaba-emu"
 cp "$dir/treino" "$saida/treino"
 cp "$dir/log-$modo" "$saida/log"
+for bin in capixaba-emu treino log; do
+    test -s "$saida/$bin" || { echo "Binário ausente: $bin" >&2; exit 1; }
+done
 if [ "$modo" = otimizado ]; then
     cp "$dir/log-normal" "$saida/log-base"
     cp scripts/medir-ab.py "$saida/"
 fi
 if [ "$alvo" = pc ]; then
+    for bin in capixaba-emu treino log; do
+        actual=$(LLVM_PROFILE_FILE=/dev/null "$saida/$bin" --version)
+        test "$actual" = "capixaba-emu $versao" || { echo "Versão incorreta em $bin: $actual" >&2; exit 1; }
+    done
     cat > "$saida/LEIA-ME-DEV.md" <<EOF
 # Diagnóstico do core $versao no PC
 

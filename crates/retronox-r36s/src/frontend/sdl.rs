@@ -262,7 +262,55 @@ pub(super) fn ritmo_audio(anterior: f64, segundos: f64) -> f64 {
     (anterior + (periodo.min(2.0) - anterior) / 12.0).clamp(0.85, 1.6)
 }
 
+#[cfg(test)]
 pub(super) fn ajustar_ritmo(samples: &[i16], fila_ms: f64, alvo_ms: f64, ritmo: f64, out: &mut Vec<i16>) {
+    compensar_audio(samples, fila_ms, alvo_ms, ritmo, out, &mut 0.0);
+}
+
+// Repete um trecho curto alinhado pela semelhança dos dois canais.
+// O saldo em pares carrega a diferença para o próximo bloco, sem
+// acumular atraso nem mudar a frequência de todas as amostras.
+fn prolongar(samples: &[i16], saldo: &mut f64, out: &mut Vec<i16>) {
+    const JANELA: usize = 96;
+    let centro = samples.len() / 4;
+    if *saldo < 24.0 {
+        out.extend_from_slice(samples);
+        return;
+    }
+    let pedido = saldo.round() as usize;
+    let inicio = pedido.saturating_sub(96).max(24);
+    let fim = (pedido + 96).min(centro);
+    let mut melhor = pedido.min(centro);
+    let mut erro = u32::MAX;
+    for atraso in inicio..=fim {
+        let mut custo = pedido.abs_diff(atraso) as u32 * 8;
+        for i in (0..JANELA).step_by(4) {
+            let a = (centro + i) * 2;
+            let b = a - atraso * 2;
+            custo += samples[a].abs_diff(samples[b]) as u32
+                + samples[a + 1].abs_diff(samples[b + 1]) as u32;
+            if custo >= erro { break; }
+        }
+        if custo < erro {
+            melhor = atraso;
+            erro = custo;
+        }
+    }
+    *saldo -= melhor as f64;
+    out.reserve(samples.len() + 2 * melhor);
+    out.extend_from_slice(&samples[..centro * 2]);
+    for i in 0..JANELA {
+        for canal in 0..2 {
+            let a = (centro + i) * 2 + canal;
+            let x = samples[a] as i32;
+            let y = samples[a - 2 * melhor] as i32;
+            out.push((x + (y - x) * i as i32 / JANELA as i32) as i16);
+        }
+    }
+    out.extend_from_slice(&samples[(centro + JANELA - melhor) * 2..]);
+}
+
+pub(super) fn compensar_audio(samples: &[i16], fila_ms: f64, alvo_ms: f64, ritmo: f64, out: &mut Vec<i16>, saldo: &mut f64) {
     out.clear();
     let pares = samples.len() / 2;
     if pares == 0 {
@@ -274,6 +322,14 @@ pub(super) fn ajustar_ritmo(samples: &[i16], fila_ms: f64, alvo_ms: f64, ritmo: 
     let extra = if ritmo > 1.015 {
         (ritmo - 1.0) * (1.0 - 3.0 * desvio.max(0.0)).max(0.0)
     } else { 0.0 };
+    // Quedas leves em 1×. Em emergência a reamostragem linear
+    // continua garantindo a reposição imediata da fila.
+    if pares >= 512 && extra > 0.0 && extra <= 0.15 && fila_ms >= alvo * 0.25 {
+        *saldo += (extra - desvio * 0.005) * pares as f64;
+        prolongar(samples, saldo, out);
+        return;
+    }
+    *saldo = 0.0;
     if desvio.abs() < 0.2 && extra == 0.0 {
         out.extend_from_slice(samples);
         return;
@@ -405,6 +461,7 @@ pub(super) struct Sdl {
     pub(super) pad_guid: String,
     pub(super) audio_device: u32,
     pub(super) audio_priming: bool,
+    saldo_audio: f64,
     pub(super) audio_scratch: Vec<i16>,
     /// Ajustes da task 66, espelhados do Settings a cada quadro.
     pub(super) volume: u8,
@@ -512,6 +569,7 @@ impl Sdl {
                 pad_name: String::new(),
                 pad_guid: String::new(),
                 audio_device,
+                saldo_audio: 0.0,
                 audio_scratch: Vec::new(),
                 audio_priming: true,
                 volume: 100,
@@ -666,7 +724,7 @@ impl Sdl {
                 self.clear_audio();
             }
             let fila_ajuste = fila_para_ajuste_alvo(fila_ms, alvo);
-            ajustar_ritmo(samples, fila_ajuste, alvo, ritmo, &mut self.audio_scratch);
+            compensar_audio(samples, fila_ajuste, alvo, ritmo, &mut self.audio_scratch, &mut self.saldo_audio);
             aplicar_volume_mono(&mut self.audio_scratch, self.volume, self.mono);
             let result = SDL_QueueAudio(
                 self.audio_device,
@@ -689,6 +747,7 @@ impl Sdl {
     }
 
     pub(super) fn clear_audio(&mut self) {
+        self.saldo_audio = 0.0;
         if self.audio_device != 0 {
             unsafe {
                 if !self.audio_priming { SDL_PauseAudioDevice(self.audio_device, 1); }

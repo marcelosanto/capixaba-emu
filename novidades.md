@@ -1,5 +1,11 @@
 # Novidades do Capixaba Emu
 
+## 0.20.6 — 2026-12-26
+
+- O R36S passa a compensar pequenas quedas de velocidade com menor alteração do tom do áudio.
+- O pacote para Arch-R agora tem verificações de instalação e atualização antes da publicação.
+- O core e o R36S passam a ter versão independente do aplicativo para Android e computador.
+
 ## 0.20.5 — 2026-12-26
 
 - Corrigida a compilação do core e da versão para R36S após a separação dos aplicativos.

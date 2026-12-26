@@ -3,8 +3,11 @@
 set -eu
 emu=${1:-target/release/capixaba-emu}
 test -x "$emu" || { echo "Binário ausente: $emu" >&2; exit 1; }
+case "$emu" in /*) ;; *) emu="$PWD/$emu" ;; esac
 dir=$(mktemp -d)
 trap 'rm -rf "$dir"' EXIT
+cd "$dir"
+export HOME="$dir" XDG_CONFIG_HOME="$dir/config" XDG_DATA_HOME="$dir/data"
 uname -smr
 "$emu" --version
 for scene in gb gb-janela gbc gbc-janela gbc-2x gbc-2x-janela gba; do

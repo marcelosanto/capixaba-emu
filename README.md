@@ -76,11 +76,25 @@ EmulationStation e escolha o Capixaba Emu nas opções do jogo.
 
 ### Android, Windows e Linux
 
-Baixe pelo repositório
-[retronox](https://github.com/marcelosanto/retronox): APK para
-Android, zip portátil para Windows e AppImage para Linux. Os
-saves ficam junto dos jogos e continuam portáveis entre
-plataformas.
+O aplicativo fica em [retronox](https://github.com/marcelosanto/retronox).
+As tags deste repositório publicam apenas o ZIP do R36S para Arch-R.
+
+## Compilação e testes
+
+A raiz contém a biblioteca Rust. A lógica compartilhada fica em
+`crates/capixaba-frontend` e a CLI com o frontend SDL do R36S fica em
+`crates/retronox-r36s`. Para testar no PC e compilar para o portátil, use
+
+```sh
+cargo test --workspace --release --locked
+cargo build --release --locked -p retronox-r36s --features dev-tools
+sh scripts/diagnostico.sh
+sh scripts/teste-archr.sh
+sh scripts/build-r36s.sh
+```
+
+Consulte o [guia de diagnóstico](docs/compilacao-e-diagnostico.md)
+para preparar a compilação cruzada, treinar PGO e verificar o pacote.
 
 ## Uso básico
 

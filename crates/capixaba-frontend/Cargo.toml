@@ -1,6 +1,6 @@
 [package]
 name = "capixaba-frontend"
-version = "0.20.5"
+version = "0.20.6"
 edition = "2021"
 description = "Lógica compartilhada de frontend do RetroNox: ROMs compactadas, capas, cor, cheats e escrita atômica"
 license = "MIT"

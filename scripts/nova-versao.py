@@ -1,11 +1,7 @@
 #!/usr/bin/env python3
 """Abra uma versão por lote de mudanças, com uma nota por argumento.
 
-Atualiza juntos: Cargo.toml/Cargo.lock deste repo (core +
-crates capixaba-frontend e retronox-r36s, mesma versão),
-novidades.md e — se o repo irmão ../retronox existir lado a
-lado — o Cargo.toml/Cargo.lock e o versionCode/versionName
-Android dele. Sem o irmão, avisa e segue só neste repo.
+Atualiza apenas o workspace do core/R36S e novidades.md.
 """
 import argparse
 from datetime import date
@@ -29,10 +25,10 @@ if not match or match[0] not in locked:
     parser.error("confira as versões do Cargo.toml e Cargo.lock")
 major, minor, patch = map(int, match.groups()[:3])
 current = match[0].split('"')[-2]
-# Lotes de correção avançam a letra. Reservamos um dígito no Android.
+# Lotes de correção avançam a letra.
 letter = match[4]
-if not (args.patch or args.minor) and letter == "i":
-    parser.error("limite de letras do versionCode atingido, abra o próximo patch")
+if not (args.patch or args.minor) and letter == "z":
+    parser.error("limite de letras atingido, abra o próximo patch")
 suffix = chr(ord(letter) + 1) if letter else "a"
 version = f"{major}.{minor}.{patch}-{suffix}"
 if args.patch:
@@ -70,28 +66,6 @@ for path in (manifest, lock,
         parser.error(f"versão atual não encontrada em {path}")
     edits.append((path, new))
 edits.append((log, title + "\n" + entry + sep + history))
-
-# Repo irmão retronox (Android/desktop), se estiver lado a lado.
-sibling = root.parent / "retronox"
-if (sibling / "Cargo.toml").exists():
-    for path in (sibling / "Cargo.toml", sibling / "Cargo.lock"):
-        text = path.read_text(encoding="utf8")
-        new = text
-        for name in ("capixaba-emu", "capixaba-frontend", "retronox"):
-            new, _ = bump_pkg(new, name)
-        if new == text:
-            parser.error(f"versão atual não encontrada em {path}")
-        edits.append((path, new))
-    gradle = sibling / "android/app/build.gradle"
-    android = gradle.read_text(encoding="utf8")
-    code = major * 100000 + minor * 1000 + patch * 10 + (0 if (args.patch or args.minor) else ord(suffix) - ord("a") + 1)
-    updated = re.sub(r"(?m)^( +versionCode )\d+$", lambda m: m[1] + str(code), android)
-    old_name = current.replace("-", "")
-    if updated == android or f'versionName "{old_name}"' not in android:
-        parser.error("confira a versão Android")
-    edits.append((gradle, updated.replace(f'versionName "{old_name}"', f'versionName "{display}"')))
-else:
-    print("Aviso: ../retronox não encontrado; versão dele não foi atualizada.")
 
 for path, after in edits:
     temp = path.with_suffix(path.suffix + ".tmp")

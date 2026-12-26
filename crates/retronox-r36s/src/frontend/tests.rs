@@ -787,7 +787,7 @@ fn srm_importa_sem_hard_link_exfat() {
     let mut padded = data.clone();
     padded.resize(131072, 0xFF); // como o Sword of Mana do Marcelo
     fs::write(&srm, &padded).unwrap();
-    let sys = crate::make_system(vec![0u8; 0x8000], Kind::Gba);
+    let sys = capixaba_emu::make_system(vec![0u8; 0x8000], Kind::Gba);
     let sem_link = |_: &Path, _: &Path| {
         Err(std::io::Error::from_raw_os_error(1)) // EPERM, como exFAT
     };
@@ -815,7 +815,7 @@ fn srm_sem_hard_link_nao_sobrescreve_sav_que_surgiu() {
     let srm = f.0.with_extension("srm");
     fs::write(&sav, vec![7u8; 32768]).unwrap();
     fs::write(&srm, vec![9u8; 32768]).unwrap();
-    let sys = crate::make_system(vec![0u8; 0x8000], Kind::Gba);
+    let sys = capixaba_emu::make_system(vec![0u8; 0x8000], Kind::Gba);
     let sem_link = |_: &Path, _: &Path| Err(std::io::Error::from_raw_os_error(1));
     assert!(matches!(
         storage::import_srm_with(&f.0, &sav, sys.as_ref(), &sem_link),
@@ -1830,7 +1830,7 @@ fn save_cai_pra_pasta_reserva_se_pasta_da_rom_sem_escrita() {
     assert!(used);
     assert_eq!(path, fallback.join("zelda.gba.sav"));
     // Battery grava na reserva e avisa; existente lá é reusado.
-    let mut sys = crate::make_system(vec![0; 0x8000], Kind::Gba);
+    let mut sys = capixaba_emu::make_system(vec![0; 0x8000], Kind::Gba);
     let (mut battery, notice) =
         storage::Battery::open_with_fallback(&rom, sys.as_mut(), &fallback).unwrap();
     assert!(notice.contains("reserva"), "{notice}");
@@ -2319,14 +2319,15 @@ fn save_roundtrip_recovery_after_restart_for_all_chips() {
 fn ritmo_sustentado_reduz_falhas_sem_acumular_atraso() {
     let entrada = [1200i16, -800].repeat(738);
     let mut out = Vec::new();
-    for fps in [41.0, 45.0, 50.0, 56.0, 59.73] {
+    for fps in [41.0, 45.0, 50.0, 55.0, 56.0, 58.0, 59.73] {
+        let mut saldo = 0.0;
         let mut ritmo = 1.0;
         let mut fila = 50.0f64;
         for frame in 0..600 {
             let dt = 1.0 / fps;
             ritmo = ritmo_audio(ritmo, dt);
             fila = (fila - dt * 1000.0).max(0.0);
-            ajustar_ritmo(&entrada, fila, 50.0, ritmo, &mut out);
+            compensar_audio(&entrada, fila, 50.0, ritmo, &mut out, &mut saldo);
             if frame > 120 {
                 assert!(fila > 0.0 && fila < 80.0, "{fps} fps: {fila}");
             }
@@ -2340,4 +2341,26 @@ fn ritmo_sustentado_reduz_falhas_sem_acumular_atraso() {
     assert_eq!(ritmo_audio(1.5, 0.3), 1.0);
     ajustar_ritmo(&entrada, 0.0, 50.0, 1.6, &mut out);
     assert_eq!(out.len(), 2 * 1181);
+}
+
+#[test]
+fn queda_leve_preserva_periodo_estereo_e_duracao() {
+    // Sinal periódico de 441 Hz. A 55 fps, a interpolação simples
+    // alongaria cada período de 100 para cerca de 109 pares.
+    let mut out = Vec::new();
+    let mut saldo = 0.0;
+    let mut total = 0;
+    for quadro in 0..100 {
+        let entrada: Vec<_> = (0..738).flat_map(|i| {
+            let x = (((i + quadro * 738) % 100) * 200 - 10000) as i16;
+            [x, -x]
+        }).collect();
+        compensar_audio(&entrada, 50.0, 50.0, 59.73 / 55.0, &mut out, &mut saldo);
+        total += out.len() / 2;
+        assert_eq!(&out[200..], &out[..out.len() - 200]);
+        assert_eq!(&out[out.len()-2..], &entrada[1474..]);
+    }
+    assert!((total as f64 - 73800.0 * 59.73 / 55.0).abs() <= 100.0);
+    compensar_audio(&[0; 1476], 50.0, 50.0, 1.0, &mut out, &mut saldo);
+    assert_eq!(saldo, 0.0);
 }
