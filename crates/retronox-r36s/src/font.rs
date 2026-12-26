@@ -205,6 +205,16 @@ mod tests {
     use super::*;
 
     #[test]
+    fn glifo_a_tem_pixels_visiveis_na_celula() {
+        let g = glyph('A').unwrap();
+        assert!(g.x_off >= 0 && g.y_off >= 0);
+        assert!(g.y_off as usize + g.height as usize <= CELL_H);
+        assert!((0..g.height as usize).any(|y| {
+            (0..g.width as usize).any(|x| g.alpha_at(x, y) > 0)
+        }));
+    }
+
+    #[test]
     fn fonte_tem_minusculas_e_acentos() {
         for c in "abcdefghijklmnopqrstuvwxyz".chars() {
             assert!(glyph(c).is_some_and(|g| g.width > 0), "{c}");

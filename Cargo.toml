@@ -3,8 +3,11 @@ members = ["crates/capixaba-frontend", "crates/retronox-r36s"]
 resolver = "2"
 
 [package]
+# A raiz fornece apenas a biblioteca. A CLI e o build SDL pertencem ao retronox-r36s.
+autobins = false
+build = false
 name = "capixaba-emu"
-version = "0.20.4-c"
+version = "0.20.5"
 edition = "2021"
 description = "Core GB/GBC/GBA em Rust puro (RetroNox), sem frontend — R36S, Android e desktop consomem esta crate"
 license = "MIT"

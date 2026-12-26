@@ -1,6 +1,6 @@
 [package]
 name = "retronox-r36s"
-version = "0.20.4-c"
+version = "0.20.5"
 edition = "2021"
 description = "RetroNox no R36S (Arch-R): frontend SDL2 + CLI de diagnóstico sobre o core capixaba-emu"
 license = "MIT"

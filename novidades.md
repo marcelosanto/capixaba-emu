@@ -1,5 +1,9 @@
 # Novidades do Capixaba Emu
 
+## 0.20.5 — 2026-12-26
+
+- Corrigida a compilação do core e da versão para R36S após a separação dos aplicativos.
+
 ## 0.20.4c — 2026-12-25
 
 - Desempenho no R36S: espera HALT em blocos maiores, mistura de cores da PPU mais rápida e menos alocações no som

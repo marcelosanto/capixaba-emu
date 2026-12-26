@@ -48,43 +48,6 @@ pub(super) fn brightness(color: u32, evy: u32, brighten: bool) -> u32 {
     }
 }
 
-#[cfg(test)]
-mod blend_tests {
-    use super::{blend_colors, brightness};
-
-    #[test]
-    fn swar_blend_and_brightness_match_scalar() {
-        let mix = |ca: u32, cb: u32, eva: u32, evb: u32| ((ca * eva + cb * evb) / 16).min(255);
-        for eva in 0..=16u32 {
-            for evb in 0..=16u32 {
-                for ca in (0..=255u32).step_by(17) {
-                    for cb in (0..=255u32).step_by(15) {
-                        // Canais cruzados: pega spill entre campos SWAR.
-                        let a = ca | (cb << 8) | ((255 - ca) << 16);
-                        let b = cb | ((255 - cb) << 8) | (ca << 16);
-                        let expected = (mix((a >> 16) & 0xFF, (b >> 16) & 0xFF, eva, evb) << 16)
-                            | (mix((a >> 8) & 0xFF, (b >> 8) & 0xFF, eva, evb) << 8)
-                            | mix(a & 0xFF, b & 0xFF, eva, evb);
-                        assert_eq!(blend_colors(a, b, eva, evb), expected);
-                    }
-                }
-            }
-        }
-        for evy in 0..=16u32 {
-            for brighten in [true, false] {
-                for c in 0..=255u32 {
-                    let color = (c << 16) | ((255 - c) << 8) | c;
-                    let adj = |v: u32| {
-                        if brighten { v + (255 - v) * evy / 16 } else { v - v * evy / 16 }
-                    };
-                    let expected = (adj(c) << 16) | (adj(255 - c) << 8) | adj(c);
-                    assert_eq!(brightness(color, evy, brighten), expected);
-                }
-            }
-        }
-    }
-}
-
 /// Pixel do compositor: cor + chave de ordenação pré-calculada
 /// (prioridade manda; no empate OBJ(0) < BG0..3(1..4) <
 /// backdrop(5)) + camada + semitransparência, tudo em 8 bytes
@@ -1060,3 +1023,39 @@ pub(super) fn render_obj_scanline<const N: usize>(
 // - ruído com LFSR 15/7 bits e clock real pelo divisor/shift
 // DirectSound FIFO/timer/DMA continua como estava.
 
+#[cfg(test)]
+mod blend_tests {
+    use super::{blend_colors, brightness};
+
+    #[test]
+    fn swar_blend_and_brightness_match_scalar() {
+        let mix = |ca: u32, cb: u32, eva: u32, evb: u32| ((ca * eva + cb * evb) / 16).min(255);
+        for eva in 0..=16u32 {
+            for evb in 0..=16u32 {
+                for ca in (0..=255u32).step_by(17) {
+                    for cb in (0..=255u32).step_by(15) {
+                        // Canais cruzados: pega spill entre campos SWAR.
+                        let a = ca | (cb << 8) | ((255 - ca) << 16);
+                        let b = cb | ((255 - cb) << 8) | (ca << 16);
+                        let expected = (mix((a >> 16) & 0xFF, (b >> 16) & 0xFF, eva, evb) << 16)
+                            | (mix((a >> 8) & 0xFF, (b >> 8) & 0xFF, eva, evb) << 8)
+                            | mix(a & 0xFF, b & 0xFF, eva, evb);
+                        assert_eq!(blend_colors(a, b, eva, evb), expected);
+                    }
+                }
+            }
+        }
+        for evy in 0..=16u32 {
+            for brighten in [true, false] {
+                for c in 0..=255u32 {
+                    let color = (c << 16) | ((255 - c) << 8) | c;
+                    let adj = |v: u32| {
+                        if brighten { v + (255 - v) * evy / 16 } else { v - v * evy / 16 }
+                    };
+                    let expected = (adj(c) << 16) | (adj(255 - c) << 8) | adj(c);
+                    assert_eq!(brightness(color, evy, brighten), expected);
+                }
+            }
+        }
+    }
+}
