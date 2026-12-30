@@ -19,11 +19,11 @@ pub(super) enum SaveKind {
 /// biblioteca do jogo usa e ele lê lixo ("arquivo corrompido") e não
 /// salva. O tamanho também é fixo: nunca cair pra 512 B.
 pub(super) fn eeprom_fixo_8k(rom: &[u8]) -> bool {
-    // BZM = Minish Cap; AZL = A Link to the Past & Four Swords.
-    // Ambos EEPROM de 8 KiB; tradução pode apagar a string
+    // BZM = Minish Cap; AZL = A Link to the Past; U3I = Boktai.
+    // Todos usam EEPROM de 8 KiB; tradução pode apagar a string
     // EEPROM_V da ROM e expandir o tamanho, então o código do
     // cartucho decide tipo/tamanho/janela (0.19.6).
-    matches!(rom.get(0xAC..0xAF), Some(b"BZM") | Some(b"AZL"))
+    matches!(rom.get(0xAC..0xAF), Some(b"BZM") | Some(b"AZL") | Some(b"U3I"))
 }
 
 pub(super) fn detect_save_kind(rom: &[u8]) -> SaveKind {
@@ -70,6 +70,7 @@ pub(super) struct Timer {
 #[derive(Clone)]
 pub(super) struct Rtc {
     pub(super) present: bool,
+    pub(super) solar: Option<u8>,
     pub(super) data: u16,
     pub(super) direction: u16,
     pub(super) control: u16,
@@ -121,6 +122,7 @@ impl Rtc {
         let dow = (days + 4).rem_euclid(7); // 1970-01-01 = quinta (4)
         Self {
             present,
+            solar: (present && rom.get(0xac..0xaf) == Some(b"U3I")).then_some(0),
             data: 0,
             direction: 0,
             control: 0,
@@ -207,6 +209,12 @@ impl Rtc {
                 if self.sio_out {
                     v |= 0x2;
                 }
+                if !self.cs && self.direction == 7 {
+                    if let Some(pulsos) = self.solar {
+                        // Entrada D3 do comparador solar. Luz fixa intermediária.
+                        v = (self.data & 7) | (u16::from(pulsos >= 0x90) << 3);
+                    }
+                }
                 v & 0xF
             }
             0xC6 => self.direction & 0xF,
@@ -243,6 +251,15 @@ impl Rtc {
         let sck = val & 1 != 0;
         let sio = val & 2 != 0;
         let cs = val & 4 != 0;
+        if !cs && self.direction == 7 {
+            if let Some(pulsos) = &mut self.solar {
+                if sio {
+                    *pulsos = 0;
+                } else if sck && !self.sck {
+                    *pulsos = pulsos.saturating_add(1);
+                }
+            }
+        }
         self.data = val;
         if cs != self.cs {
             // Encerrar ou iniciar uma transferência libera a linha SIO.

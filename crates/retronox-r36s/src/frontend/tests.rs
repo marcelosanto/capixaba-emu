@@ -2345,6 +2345,12 @@ fn ritmo_sustentado_reduz_falhas_sem_acumular_atraso() {
 
 #[test]
 fn queda_leve_preserva_periodo_estereo_e_duracao() {
+    for fps in [38.66, 40.71, 50.0, 51.0, 55.0, 58.0] {
+        verificar_periodo_estereo(fps);
+    }
+}
+
+fn verificar_periodo_estereo(fps: f64) {
     // Sinal periódico de 441 Hz. A 55 fps, a interpolação simples
     // alongaria cada período de 100 para cerca de 109 pares.
     let mut out = Vec::new();
@@ -2355,12 +2361,34 @@ fn queda_leve_preserva_periodo_estereo_e_duracao() {
             let x = (((i + quadro * 738) % 100) * 200 - 10000) as i16;
             [x, -x]
         }).collect();
-        compensar_audio(&entrada, 50.0, 50.0, 59.73 / 55.0, &mut out, &mut saldo);
+        compensar_audio(&entrada, 50.0, 50.0, 59.73 / fps, &mut out, &mut saldo);
         total += out.len() / 2;
         assert_eq!(&out[200..], &out[..out.len() - 200]);
         assert_eq!(&out[out.len()-2..], &entrada[1474..]);
     }
-    assert!((total as f64 - 73800.0 * 59.73 / 55.0).abs() <= 100.0);
+    assert!((total as f64 - 73800.0 * 59.73 / fps).abs() <= 100.0);
     compensar_audio(&[0; 1476], 50.0, 50.0, 1.0, &mut out, &mut saldo);
     assert_eq!(saldo, 0.0);
+}
+
+#[test]
+fn recupera_fila_com_consumo_em_blocos_de_512() {
+    let entrada = [800i16, -400].repeat(738);
+    let mut out = Vec::new();
+    for alvo in [20.0_f64, 50.0] {
+        let mut saldo = 0.0;
+        let mut fila = (alvo * 44.1).ceil() as usize + 738;
+        let mut anterior = 0;
+        // Dispositivo simulado com período de 11 ms e consumo em rajadas.
+        for frame in 1..=1200 {
+            let ciclos = (frame as f64 * 1000.0 / (59.73 * 11.0)) as usize;
+            fila = fila.saturating_sub((ciclos - anterior) * 512);
+            anterior = ciclos;
+            if frame > 120 {
+                assert!(fila > 0 && fila < 4410, "alvo {alvo}, quadro {frame}, fila {fila}");
+            }
+            compensar_audio(&entrada, fila as f64 / 44.1, alvo, 1.0, &mut out, &mut saldo);
+            fila += out.len() / 2;
+        }
+    }
 }

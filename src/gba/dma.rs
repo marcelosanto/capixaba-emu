@@ -123,7 +123,7 @@ impl Bus {
             let n = count as usize;
             let cmd = self.eeprom_bits[0] * 2 + self.eeprom_bits[1];
             let width = if matches!(count, 9 | 73) { 6 } else { 14 };
-            // AZL e BZM enviam o bit de preenchimento alto em algumas
+            // AZL, BZM e U3I enviam o bit de preenchimento alto em algumas
             // leituras. DMA3 já delimitou os 14 bits do endereço.
             // Conserve a validação estrita nas escritas e nos demais chips.
             if self.eeprom_fixo_8k && cmd == 3 && n == 17 {

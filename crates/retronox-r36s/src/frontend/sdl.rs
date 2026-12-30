@@ -272,7 +272,8 @@ pub(super) fn ajustar_ritmo(samples: &[i16], fila_ms: f64, alvo_ms: f64, ritmo: 
 // acumular atraso nem mudar a frequência de todas as amostras.
 fn prolongar(samples: &[i16], saldo: &mut f64, out: &mut Vec<i16>) {
     const JANELA: usize = 96;
-    let centro = samples.len() / 4;
+    // Deixar espaço para repetir até 60% do bloco em jogos a ~38 fps.
+    let centro = (samples.len() * 3 / 8).min(samples.len() / 2 - JANELA);
     if *saldo < 24.0 {
         out.extend_from_slice(samples);
         return;
@@ -322,10 +323,11 @@ pub(super) fn compensar_audio(samples: &[i16], fila_ms: f64, alvo_ms: f64, ritmo
     let extra = if ritmo > 1.015 {
         (ritmo - 1.0) * (1.0 - 3.0 * desvio.max(0.0)).max(0.0)
     } else { 0.0 };
-    // Quedas leves em 1×. Em emergência a reamostragem linear
-    // continua garantindo a reposição imediata da fila.
-    if pares >= 512 && extra > 0.0 && extra <= 0.15 && fila_ms >= alvo * 0.25 {
-        *saldo += (extra - desvio * 0.005) * pares as f64;
+    // Reagir antes de a fila esvaziar, inclusive com emulação a 60 fps
+    // e consumo irregular do dispositivo. Preservar o tom na recuperação.
+    let reposicao = (0.65 - fila_ms.max(0.0) / alvo).max(0.0) * 0.25;
+    if pares >= 512 && (extra > 0.0 || reposicao > 0.0) && ritmo < 1.6 {
+        *saldo += (extra + reposicao - desvio * 0.005).min(0.60) * pares as f64;
         prolongar(samples, saldo, out);
         return;
     }
@@ -547,7 +549,7 @@ impl Sdl {
             SDL_ShowCursor(0);
             let spec = AudioSpec {
                 freq: 44_100, format: 0x8010, channels: 2, silence: 0,
-                samples: 1024, padding: 0, size: 0,
+                samples: 512, padding: 0, size: 0,
                 callback: std::ptr::null_mut(), userdata: std::ptr::null_mut(),
             };
             let audio_device = SDL_OpenAudioDevice(
@@ -732,7 +734,7 @@ impl Sdl {
                 (self.audio_scratch.len() * 2) as u32,
             );
             // A SDL abre pausada. Encher com áudio real antes de consumir
-            // evita iniciar com menos de um buffer de 1024 pares.
+            // evita iniciar com menos de dois buffers de 512 pares.
             if self.audio_priming && result == 0
                 && audio_ready_alvo(
                     SDL_GetQueuedAudioSize(self.audio_device),

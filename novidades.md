@@ -1,5 +1,10 @@
 # Novidades do Capixaba Emu
 
+## 0.20.7 — 2026-12-30
+
+- Áudio do R36S preserva melhor o tom entre 38 e 60 fps e começa a recuperar a fila de áudio mais cedo.
+- Corrigida a leitura dos dados de Boktai após salvar. Adicionado sensor solar virtual de luminosidade fixa.
+
 ## 0.20.6 — 2026-12-26
 
 - O R36S passa a compensar pequenas quedas de velocidade com menor alteração do tom do áudio.

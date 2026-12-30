@@ -7,7 +7,7 @@ pub(super) fn audio_ready(bytes: u32) -> bool {
 }
 
 /// Reserva inicial conforme a latência alvo (task 66): enche até
-/// o alvo (mínimo um buffer SDL, máximo ~150 ms) antes de tocar.
+/// o alvo (mínimo dois buffers SDL, máximo ~150 ms) antes de tocar.
 pub(super) fn audio_ready_alvo(bytes: u32, alvo_ms: u16) -> bool {
     let alvo_bytes = (alvo_ms as u32 * 176_400 / 1000).clamp(4096, 26_460);
     bytes >= alvo_bytes

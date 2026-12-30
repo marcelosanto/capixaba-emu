@@ -36,6 +36,7 @@ impl Gba {
         b.eeprom_fixo_8k = self.bus.eeprom_fixo_8k;
         b.eeprom_janela_total = self.bus.eeprom_janela_total;
         b.rtc.present = self.bus.rtc.present;
+        b.rtc.solar = self.bus.rtc.solar.map(|_| 0);
         if let Some(date) = fallback {
             b.rtc.datetime = date;
         }
@@ -223,6 +224,10 @@ impl Bus {
         );
         // RTC1 já contém os níveis CS e SCK em data. Só uma transferência
         // ativa precisa do sufixo RTC2 após TIM1, antes do selo.
+        if let Some(pulsos) = r.solar {
+            out.extend_from_slice(b"SOL1");
+            out.push(pulsos);
+        }
         if r.present && r.cs {
             out.extend_from_slice(b"RTC2");
             out.extend_from_slice(&[
@@ -360,6 +365,10 @@ impl Bus {
                     self.prefetch_halfwords = word!(8) as u8;
                     self.access_cycles = r.u32()?;
                     self.dma_cycles = r.u32()?;
+                    if self.rtc.solar.is_some() && r.data[r.cur..].starts_with(b"SOL1") {
+                        r.take(4)?;
+                        self.rtc.solar = Some(r.take(1)?[0]);
+                    }
                     if r.remaining() > 0 {
                         self.rtc.read_serial(r)?;
                     }

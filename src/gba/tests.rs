@@ -1290,8 +1290,8 @@ fn fifo_directsound_tem_teto_de_32_bytes() {
 }
 
 #[test]
-fn zelda_dma3_le_save_apos_reinicio_com_preenchimento_alto() {
-    for code in [b"AZLE", b"BZME", b"BZMP"] {
+fn zelda_e_boktai_dma3_le_save_apos_reinicio_com_preenchimento_alto() {
+    for code in [b"AZLE", b"BZME", b"BZMP", b"U3IE"] {
         let mut rom = vec![0xff; 512];
         rom[0xac..0xb0].copy_from_slice(code);
         let mut game = Gba::new(rom.clone());
@@ -1755,4 +1755,29 @@ fn legacy_benchmark_clock_is_only_a_fallback() {
     let rtc = state.windows(4).rposition(|w| w == b"RTC1").unwrap();
     assert!(g.load_legacy_benchmark_state(&state[..rtc]));
     assert_eq!(g.bus.rtc.datetime, Gba::BENCHMARK_DATE);
+}
+
+#[test]
+fn boktai_sensor_solar_retomada_e_reset() {
+    let mut rom = rtc_bus().rom.to_vec();
+    rom[0xac..0xb0].copy_from_slice(b"U3IE");
+    let mut g = Gba::new(rom);
+    let data = 0x0800_00c4;
+    g.bus.write16(data + 4, 1);
+    g.bus.write16(data + 2, 7);
+    for _ in 0..0x8f {
+        g.bus.write16(data, 0);
+        g.bus.write16(data, 1);
+        g.bus.write16(data, 1);
+    }
+    assert_eq!(g.bus.read16(data) & 8, 0);
+    let state = g.save_state();
+    g.bus.write16(data, 2);
+    assert!(g.load_state(&state));
+    g.bus.write16(data, 0);
+    g.bus.write16(data, 1);
+    assert_eq!(g.bus.read16(data) & 8, 8);
+    g.bus.write16(data, 2);
+    assert_eq!(g.bus.read16(data) & 8, 0);
+    assert!(rtc_bus().rtc.solar.is_none());
 }
