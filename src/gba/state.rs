@@ -36,7 +36,10 @@ impl Gba {
         b.eeprom_fixo_8k = self.bus.eeprom_fixo_8k;
         b.eeprom_janela_total = self.bus.eeprom_janela_total;
         b.rtc.present = self.bus.rtc.present;
-        b.rtc.solar = self.bus.rtc.solar.map(|_| 0);
+        b.rtc.solar_present = self.bus.rtc.solar_present;
+        // Nível de luz é ajuste do usuário (menu), não do estado:
+        // carregar um slot não muda o sol escolhido.
+        b.rtc.solar_level = self.bus.rtc.solar_level;
         if let Some(date) = fallback {
             b.rtc.datetime = date;
         }
@@ -224,10 +227,6 @@ impl Bus {
         );
         // RTC1 já contém os níveis CS e SCK em data. Só uma transferência
         // ativa precisa do sufixo RTC2 após TIM1, antes do selo.
-        if let Some(pulsos) = r.solar {
-            out.extend_from_slice(b"SOL1");
-            out.push(pulsos);
-        }
         if r.present && r.cs {
             out.extend_from_slice(b"RTC2");
             out.extend_from_slice(&[
@@ -236,6 +235,15 @@ impl Bus {
             ]);
             out.extend_from_slice(&r.out_bytes);
             out.extend_from_slice(&r.in_bytes);
+        }
+        // Extensão SOL1: contador/amostra/CLK do sensor solar.
+        // Só em cartucho com sensor — estado dos demais jogos
+        // não muda um byte. O nível de luz fica fora (menu).
+        if r.solar_present {
+            out.extend_from_slice(b"SOL1");
+            out.extend_from_slice(&[
+                r.solar_counter, r.solar_sample, r.solar_clk as u8,
+            ]);
         }
     }
 
@@ -365,12 +373,43 @@ impl Bus {
                     self.prefetch_halfwords = word!(8) as u8;
                     self.access_cycles = r.u32()?;
                     self.dma_cycles = r.u32()?;
-                    if self.rtc.solar.is_some() && r.data[r.cur..].starts_with(b"SOL1") {
-                        r.take(4)?;
-                        self.rtc.solar = Some(r.take(1)?[0]);
-                    }
-                    if r.remaining() > 0 {
-                        self.rtc.read_serial(r)?;
+                    // Sufixos opcionais após TIM1: RTC2 (transferência
+                    // ativa) e/ou SOL1 (sensor solar), nesta ordem.
+                    while r.remaining() > 0 {
+                        match r.data.get(r.cur..r.cur + 4) {
+                            Some(b"RTC2") => self.rtc.read_serial(r)?,
+                            Some(b"SOL1") => {
+                                if !self.rtc.solar_present {
+                                    return None;
+                                }
+                                r.take(4)?;
+                                // A 0.20.7 pública gravava SOL1 com
+                                // 1 byte (pulsos); o formato daqui é
+                                // contador/amostra/CLK (3 bytes).
+                                // Aceita o legado pra estado criado
+                                // na 0.20.7 continuar abrindo: ele é
+                                // o fim do estado ou vem antes do
+                                // RTC2. A escrita é sempre 3 bytes.
+                                let legado = r.remaining() == 1
+                                    || r.data.get(r.cur + 1..r.cur + 5)
+                                        == Some(b"RTC2".as_slice());
+                                if legado {
+                                    self.rtc.solar_counter = r.take(1)?[0];
+                                    self.rtc.solar_sample = 0;
+                                    self.rtc.solar_clk = false;
+                                } else {
+                                    let [counter, sample, clk] =
+                                        <[u8; 3]>::try_from(r.take(3)?).ok()?;
+                                    if clk > 1 {
+                                        return None;
+                                    }
+                                    self.rtc.solar_counter = counter;
+                                    self.rtc.solar_sample = sample;
+                                    self.rtc.solar_clk = clk != 0;
+                                }
+                            }
+                            _ => return None,
+                        }
                     }
                 }
             }

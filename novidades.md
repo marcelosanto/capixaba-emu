@@ -1,9 +1,19 @@
 # Novidades do Capixaba Emu
 
-## 0.20.7 — 2026-12-30
+## 0.20.8 — 2026-12-30
 
-- Áudio do R36S preserva melhor o tom entre 38 e 60 fps e começa a recuperar a fila de áudio mais cedo.
-- Corrigida a leitura dos dados de Boktai após salvar. Adicionado sensor solar virtual de luminosidade fixa.
+- Sensor solar do Boktai com nível de luz ajustável no menu (0 escuro a 10 sol forte), nos três jogos da série, e leitura do save corrigida após reiniciar.
+- Áudio do R36S sem warble perto de 60 fps: a compensação só atua com a fila baixa, sem depender da latência alvo.
+- Pokémon Emerald e esperas de VBlank agrupadas também na build de diagnóstico, com os ciclos no LOG.
+
+## 0.20.6b — 2026-12-30
+
+- Áudio do R36S sem warble perto de 60 fps: a compensação só atua com a fila baixa, sem depender da latência alvo
+- Pokémon Emerald e esperas de VBlank agrupadas também na build de diagnóstico, com os ciclos no LOG
+
+## 0.20.6a — 2026-12-30
+
+- Sensor solar do Boktai: o medidor de sol funciona, com nível de luz ajustável no menu Jogo (0 escuro a 10 sol forte).
 
 ## 0.20.6 — 2026-12-26
 

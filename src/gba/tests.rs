@@ -560,6 +560,83 @@ fn rtc_reset_and_absent() {
     assert_eq!(plain.read16(0x0800_00C4), 0); // byte da ROM zerada
 }
 
+fn solar_bus(code: &[u8; 4]) -> Bus {
+    let mut rom = rom_with(&[0xEAFF_FFFE]);
+    rom[0xAC..0xB0].copy_from_slice(code);
+    rom[0x100..0x108].copy_from_slice(b"SIIRTC_V");
+    let mut b = Bus::new(rom.into());
+    b.write16(0x0800_00C8, 1); // habilita leitura GPIO
+    b.write16(0x0800_00C6, 0x7); // CLK/RST/CS saída, FLG entrada
+    b
+}
+
+/// Mede como o jogo: RST alto, depois pulsa CLK até FLG subir.
+fn solar_measure(b: &mut Bus) -> u32 {
+    b.write16(0x0800_00C4, 0x2); // RST=1, CLK=0, CS=0
+    b.write16(0x0800_00C4, 0x0);
+    assert_eq!(b.read16(0x0800_00C4) & 0x8, 0, "FLG baixo após reset");
+    for n in 1..=300u32 {
+        b.write16(0x0800_00C4, 0x1); // CLK sobe
+        b.write16(0x0800_00C4, 0x0);
+        if b.read16(0x0800_00C4) & 0x8 != 0 {
+            return n;
+        }
+    }
+    panic!("FLG nunca subiu");
+}
+
+#[test]
+fn solar_sensor_boktai_levels_and_rtc() {
+    let mut b = solar_bus(b"U3IE");
+    assert!(b.rtc.solar_present && b.rtc.present);
+    // Padrão nível 5; escuro demora, sol forte dispara cedo.
+    assert_eq!(solar_measure(&mut b), 0xFF - (0x16 + 42));
+    b.rtc.set_solar_level(0);
+    assert_eq!(solar_measure(&mut b), 0xE9);
+    b.rtc.set_solar_level(10);
+    assert_eq!(solar_measure(&mut b), 0xFF - (0x16 + 183));
+    b.rtc.set_solar_level(99); // clamp
+    assert_eq!(b.rtc.solar_level, 10);
+    // RTC continua funcionando no mesmo cartucho (CS alto).
+    rtc_cmd(&mut b, 0x63);
+    assert_eq!(rtc_recv_byte(&mut b) & 0x02, 0x02);
+    b.write16(0x0800_00C4, 0);
+    // E o sensor mede de novo depois da conversa com o RTC.
+    assert_eq!(solar_measure(&mut b), 0xFF - (0x16 + 183));
+    // Código fora da família: sem sensor.
+    let plain = solar_bus(b"AXVE");
+    assert!(!plain.rtc.solar_present);
+}
+
+#[test]
+fn solar_state_roundtrip_preserves_level() {
+    let mut rom = rom_with(&[0xEAFF_FFFE]);
+    rom[0xAC..0xB0].copy_from_slice(b"U32E");
+    let mut g = Gba::new(rom.clone());
+    assert!(g.has_solar_sensor());
+    g.set_solar_level(8);
+    g.bus.write16(0x0800_00C8, 1);
+    g.bus.write16(0x0800_00C6, 0x7);
+    solar_measure(&mut g.bus);
+    let state = g.save_state();
+    assert!(state.windows(4).any(|w| w == b"SOL1"));
+    let mut restored = Gba::new(rom.clone());
+    restored.set_solar_level(1); // menu manda, não o estado
+    assert!(restored.load_state(&state));
+    assert_eq!(restored.bus.rtc.solar_level, 1);
+    assert_eq!(restored.bus.read16(0x0800_00C4) & 0x8, 0x8);
+    // Estado truncado na extensão é recusado sem tocar a sessão.
+    assert!(!restored.load_state(&state[..state.len() - 1]));
+    // SOL1 legado da 0.20.7 pública (1 byte de pulsos) também abre.
+    let pos = state.windows(4).position(|w| w == b"SOL1").unwrap();
+    let mut legado = state[..pos + 4].to_vec();
+    legado.push(0x42);
+    crate::seal_state(&mut legado, g.bus.rom_fingerprint);
+    let mut restored = Gba::new(rom);
+    assert!(restored.load_state(&legado));
+    assert_eq!(restored.bus.rtc.solar_counter, 0x42);
+}
+
 #[test]
 fn legacy_state_and_truncated_extension() {
     let mut g = Gba::new(rom_with(&[0xEAFF_FFFE]));
@@ -1658,6 +1735,44 @@ fn thumb_ram_wait_matches_single_steps() {
     }
 }
 
+// Emerald WaitForVBlank: com LOG (profile) o agrupamento continua
+// e os ciclos agrupados entram no polling RAM.
+#[cfg(all(feature = "dev-tools", not(feature = "pc-hist")))]
+#[test]
+fn thumb_ram_wait_agrupa_com_profile_e_conta_polling() {
+    let mut rom = rom_with(&[]);
+    for (i, op) in [0x8b91u16, 0x1c18, 0x4008, 0x2800, 0xd0fa].iter().enumerate() {
+        rom[0x100 + i * 2..0x102 + i * 2].copy_from_slice(&op.to_le_bytes());
+    }
+    let setup = || {
+        let mut g = Gba::new(rom.clone());
+        g.cpu.regs[15] = 0x0800_0100;
+        g.cpu.set_flag(5, true);
+        g.cpu.regs[1] = 1;
+        g.cpu.regs[2] = 0x0300_0040;
+        g.cpu.regs[3] = 1;
+        g
+    };
+    let mut fast = setup();
+    fast.bus.profile.enabled = true;
+    let mut slow = setup();
+    slow.cpu.trace_enabled = true;
+    let mut grouped = false;
+    for g in [&mut fast, &mut slow] {
+        let mut cycles = 0;
+        while cycles < 512 {
+            let n = g.cpu.step_until(&mut g.bus, 512 - cycles);
+            grouped |= n > 20;
+            cycles += n;
+        }
+    }
+    assert!(grouped);
+    assert_eq!(fast.cpu.regs, slow.cpu.regs);
+    assert_eq!(fast.cpu.cpsr, slow.cpu.cpsr);
+    assert!(fast.bus.profile.poll_cycles[3] > 0);
+    assert_eq!(fast.bus.profile.ram_addr, 0x0300_0040 + 0x1c);
+}
+
 #[cfg(not(feature = "pc-hist"))]
 #[test]
 fn iwram_word_wait_matches_single_steps_arm_and_thumb() {
@@ -1755,29 +1870,4 @@ fn legacy_benchmark_clock_is_only_a_fallback() {
     let rtc = state.windows(4).rposition(|w| w == b"RTC1").unwrap();
     assert!(g.load_legacy_benchmark_state(&state[..rtc]));
     assert_eq!(g.bus.rtc.datetime, Gba::BENCHMARK_DATE);
-}
-
-#[test]
-fn boktai_sensor_solar_retomada_e_reset() {
-    let mut rom = rtc_bus().rom.to_vec();
-    rom[0xac..0xb0].copy_from_slice(b"U3IE");
-    let mut g = Gba::new(rom);
-    let data = 0x0800_00c4;
-    g.bus.write16(data + 4, 1);
-    g.bus.write16(data + 2, 7);
-    for _ in 0..0x8f {
-        g.bus.write16(data, 0);
-        g.bus.write16(data, 1);
-        g.bus.write16(data, 1);
-    }
-    assert_eq!(g.bus.read16(data) & 8, 0);
-    let state = g.save_state();
-    g.bus.write16(data, 2);
-    assert!(g.load_state(&state));
-    g.bus.write16(data, 0);
-    g.bus.write16(data, 1);
-    assert_eq!(g.bus.read16(data) & 8, 8);
-    g.bus.write16(data, 2);
-    assert_eq!(g.bus.read16(data) & 8, 0);
-    assert!(rtc_bus().rtc.solar.is_none());
 }

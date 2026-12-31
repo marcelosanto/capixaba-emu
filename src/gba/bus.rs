@@ -19,11 +19,16 @@ pub(super) enum SaveKind {
 /// biblioteca do jogo usa e ele lê lixo ("arquivo corrompido") e não
 /// salva. O tamanho também é fixo: nunca cair pra 512 B.
 pub(super) fn eeprom_fixo_8k(rom: &[u8]) -> bool {
-    // BZM = Minish Cap; AZL = A Link to the Past; U3I = Boktai.
-    // Todos usam EEPROM de 8 KiB; tradução pode apagar a string
-    // EEPROM_V da ROM e expandir o tamanho, então o código do
-    // cartucho decide tipo/tamanho/janela (0.19.6).
-    matches!(rom.get(0xAC..0xAF), Some(b"BZM") | Some(b"AZL") | Some(b"U3I"))
+    // BZM = Minish Cap; AZL = A Link to the Past & Four Swords;
+    // U3I = Boktai. Todos EEPROM de 8 KiB; tradução pode apagar a
+    // string EEPROM_V da ROM e expandir o tamanho, então o código
+    // do cartucho decide tipo/tamanho/janela (0.19.6). U3I entrou
+    // na 0.20.7 do GitHub: sem ele a leitura do save após reiniciar
+    // caía na validação estrita do bit de preenchimento.
+    matches!(
+        rom.get(0xAC..0xAF),
+        Some(b"BZM") | Some(b"AZL") | Some(b"U3I")
+    )
 }
 
 pub(super) fn detect_save_kind(rom: &[u8]) -> SaveKind {
@@ -61,16 +66,23 @@ pub(super) struct Timer {
 }
 
 
-/// GPIO + RTC Seiko S-3511A (Pokémon Ruby/Sapphire/Emerald).
-/// Registradores em 0x080000C4 (dados), C6 (direção), C8 (controle).
-/// Pinos: bit0 SCK, bit1 SIO, bit2 CS. Protocolo serial LSB-first:
+/// GPIO do cartucho: RTC Seiko S-3511A e sensor solar do Boktai,
+/// dividindo os mesmos pinos. Registradores em 0x080000C4 (dados),
+/// C6 (direção), C8 (controle).
+/// RTC: bit0 SCK, bit1 SIO, bit2 CS. Protocolo serial LSB-first:
 /// comando 0110 + registrador(3 bits) + R/W, depois bytes em BCD.
-/// Só existe se a ROM traz a string "SIIRTC_V"; sem RTC, os endereços
-/// leem como ROM comum e escritas são ignoradas.
+/// Só existe se a ROM traz a string "SIIRTC_V".
+/// Solar (GBATEK): bit0 CLK, bit1 RST, bit3 FLG (entrada). Com CS
+/// baixo, RST alto zera o contador interno e amostra o limiar do
+/// nível de luz; cada borda de subida do CLK incrementa o contador
+/// e FLG sobe quando ele alcança o limiar — quanto mais luz, menor
+/// o limiar e mais cedo FLG sobe. Detectado pelo código do
+/// cartucho (família Boktai), pois não há string na ROM.
+/// Sem nenhum dos dois, os endereços leem como ROM comum e
+/// escritas são ignoradas.
 #[derive(Clone)]
 pub(super) struct Rtc {
     pub(super) present: bool,
-    pub(super) solar: Option<u8>,
     pub(super) data: u16,
     pub(super) direction: u16,
     pub(super) control: u16,
@@ -88,7 +100,25 @@ pub(super) struct Rtc {
     pub(super) out_bytes: Vec<u8>,
     pub(super) in_bytes: Vec<u8>,
     pub(super) sio_out: bool,
+    // sensor solar (Boktai)
+    pub(super) solar_present: bool,
+    /// Nível de luz escolhido no menu (0 = escuro, 10 = sol forte).
+    pub(super) solar_level: u8,
+    pub(super) solar_counter: u8,
+    pub(super) solar_sample: u8,
+    pub(super) solar_clk: bool,
 }
+
+/// Códigos de cartucho com sensor solar (Boktai 1/2/3 + sample).
+const SOLAR_GAME_CODES: [&[u8; 4]; 8] = [
+    b"U3IJ", b"U3IE", b"U3IP", b"U32J", b"U32E", b"U32P", b"U33J", b"A3IJ",
+];
+/// Limiar por nível: amostra = 0xFF - (0x16 + lux). No escuro o
+/// jogo mede ~0xE9 pulsos; no nível 10, ~0x32 (medidor cheio
+/// passa de 0x50). Mesma calibração dos emuladores de referência.
+const SOLAR_LUX: [u8; 11] = [0, 5, 11, 18, 27, 42, 62, 84, 109, 139, 183];
+/// Padrão jogável sem passar pelo menu (meio do medidor).
+pub(super) const SOLAR_LEVEL_DEFAULT: u8 = 5;
 
 pub(super) fn bcd(v: u8) -> u8 {
     ((v / 10) << 4) | (v % 10)
@@ -100,6 +130,9 @@ pub(super) fn unbcd(v: u8) -> u8 {
 impl Rtc {
     pub(super) fn new(rom: &[u8]) -> Self {
         let present = rom.windows(8).any(|w| w == b"SIIRTC_V");
+        let solar_present = rom
+            .get(0xAC..0xB0)
+            .is_some_and(|code| SOLAR_GAME_CODES.iter().any(|c| *c == code));
         // Relógio inicial no fuso local do sistema (task 37).
         let secs = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -122,7 +155,6 @@ impl Rtc {
         let dow = (days + 4).rem_euclid(7); // 1970-01-01 = quinta (4)
         Self {
             present,
-            solar: (present && rom.get(0xac..0xaf) == Some(b"U3I")).then_some(0),
             data: 0,
             direction: 0,
             control: 0,
@@ -146,7 +178,29 @@ impl Rtc {
             out_bytes: Vec::new(),
             in_bytes: Vec::new(),
             sio_out: false,
+            solar_present,
+            solar_level: SOLAR_LEVEL_DEFAULT,
+            solar_counter: 0,
+            solar_sample: Self::solar_threshold(SOLAR_LEVEL_DEFAULT),
+            solar_clk: false,
         }
+    }
+
+    fn solar_threshold(level: u8) -> u8 {
+        0xFF - (0x16 + SOLAR_LUX[level.min(10) as usize])
+    }
+
+    /// Há algum dispositivo GPIO no cartucho (RTC ou solar)?
+    pub(super) fn gpio_present(&self) -> bool {
+        self.present || self.solar_present
+    }
+
+    pub(super) fn set_solar_level(&mut self, level: u8) {
+        self.solar_level = level.min(10);
+    }
+
+    fn solar_flag(&self) -> bool {
+        self.solar_present && self.solar_counter >= self.solar_sample
     }
 
     pub(super) fn tick(&mut self, cycles: u32) -> bool {
@@ -200,19 +254,22 @@ impl Rtc {
     }
 
     pub(super) fn read_reg(&self, addr: u32) -> Option<u16> {
-        if !self.present || self.control & 1 == 0 {
-            return None; // sem RTC ou leitura desabilitada: lê como ROM
+        if !self.gpio_present() || self.control & 1 == 0 {
+            return None; // sem GPIO ou leitura desabilitada: lê como ROM
         }
         Some(match addr & 0xFF {
             0xC4 => {
+                // Latch ecoa, menos SIO (bit1, do RTC) e FLG
+                // (bit3, do solar quando presente): entradas do
+                // dispositivo, não do que o jogo escreveu.
                 let mut v = self.data & !0x2;
                 if self.sio_out {
                     v |= 0x2;
                 }
-                if !self.cs && self.direction == 7 {
-                    if let Some(pulsos) = self.solar {
-                        // Entrada D3 do comparador solar. Luz fixa intermediária.
-                        v = (self.data & 7) | (u16::from(pulsos >= 0x90) << 3);
+                if self.solar_present {
+                    v &= !0x8;
+                    if self.solar_flag() {
+                        v |= 0x8;
                     }
                 }
                 v & 0xF
@@ -224,7 +281,7 @@ impl Rtc {
     }
 
     pub(super) fn write_reg(&mut self, addr: u32, val: u16) {
-        if !self.present {
+        if !self.gpio_present() {
             return;
         }
         match addr & 0xFF {
@@ -251,16 +308,19 @@ impl Rtc {
         let sck = val & 1 != 0;
         let sio = val & 2 != 0;
         let cs = val & 4 != 0;
-        if !cs && self.direction == 7 {
-            if let Some(pulsos) = &mut self.solar {
-                if sio {
-                    *pulsos = 0;
-                } else if sck && !self.sck {
-                    *pulsos = pulsos.saturating_add(1);
-                }
-            }
-        }
         self.data = val;
+        if self.solar_present && !cs {
+            // Sensor solar: CLK=bit0, RST=bit1 (o SIO do RTC).
+            // CS alto é conversa com o RTC — o sensor não conta.
+            if sio {
+                self.solar_counter = 0;
+                self.solar_sample = Self::solar_threshold(self.solar_level);
+            }
+            if sck && !self.solar_clk {
+                self.solar_counter = self.solar_counter.saturating_add(1);
+            }
+            self.solar_clk = sck;
+        }
         if cs != self.cs {
             // Encerrar ou iniciar uma transferência libera a linha SIO.
             self.sio_out = false;
