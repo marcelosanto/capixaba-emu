@@ -4,18 +4,18 @@ version = 4
 
 [[package]]
 name = "capixaba-emu"
-version = "0.20.8"
+version = "0.21.0"
 
 [[package]]
 name = "capixaba-frontend"
-version = "0.20.8"
+version = "0.21.0"
 dependencies = [
  "capixaba-emu",
 ]
 
 [[package]]
 name = "retronox-r36s"
-version = "0.20.8"
+version = "0.21.0"
 dependencies = [
  "capixaba-emu",
  "capixaba-frontend",

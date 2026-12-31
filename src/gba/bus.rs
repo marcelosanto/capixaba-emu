@@ -964,6 +964,24 @@ impl Bus {
         if addr >> 24 == 7 { self.obj_list_dirty = true; }
     }
 
+    /// Amostragem CPU × bus (item A, só dev-tools): cronometra o
+    /// acesso quando ele cai numa janela amostrada; fora dela é um
+    /// teste de bool, e sem dev-tools o wrapper some no inline.
+    #[inline(always)]
+    fn timed<T>(&mut self, _bucket: usize, f: impl FnOnce(&mut Self) -> T) -> T {
+        #[cfg(feature = "dev-tools")]
+        {
+            let start = self.profile.sample_segment_begin();
+            let value = f(self);
+            self.profile.sample_segment_end(_bucket, start);
+            value
+        }
+        #[cfg(not(feature = "dev-tools"))]
+        {
+            f(self)
+        }
+    }
+
     pub(super) fn refresh_read_pages(&mut self) {
         let direct = |ptr: *const u8, mask: u32, cost: u8, cost32: u8| ReadPage {
             ptr: ptr as usize, mask, cost, cost32, kind: 1,
@@ -989,6 +1007,11 @@ impl Bus {
     /// Busca Thumb direta: o índice da LUT já é o byte alto da instrução.
     #[inline(always)]
     pub fn fetch16_decoded(&mut self, addr: u32) -> (u16, u8) {
+        self.timed(crate::profile::SAMPLE_FETCH, |b| b.fetch16_decoded_impl(addr))
+    }
+
+    #[inline(always)]
+    fn fetch16_decoded_impl(&mut self, addr: u32) -> (u16, u8) {
         let addr = addr & !1;
         if addr >> 24 == 0x03 {
             self.account_fetch(addr, 2, 1);
@@ -1020,6 +1043,11 @@ impl Bus {
     /// Busca ARM: (opcode, cond<<3 | grupo pré-decodificado).
     #[inline(always)]
     pub fn fetch32_decoded(&mut self, addr: u32) -> (u32, u8) {
+        self.timed(crate::profile::SAMPLE_FETCH, |b| b.fetch32_decoded_impl(addr))
+    }
+
+    #[inline(always)]
+    fn fetch32_decoded_impl(&mut self, addr: u32) -> (u32, u8) {
         let addr = addr & !3;
         if addr >> 24 == 0x03 {
             self.account_fetch(addr, 4, 1);
@@ -1068,6 +1096,11 @@ impl Bus {
 
     #[inline(always)]
     pub fn read8(&mut self, addr: u32) -> u8 {
+        self.timed(crate::profile::SAMPLE_READ, |b| b.read8_impl(addr))
+    }
+
+    #[inline(always)]
+    fn read8_impl(&mut self, addr: u32) -> u8 {
         #[cfg(feature = "dev-tools")]
         if self.profile.enabled {
             self.profile.observe_read(self.current_pc, addr, 1);
@@ -1129,6 +1162,11 @@ impl Bus {
 
     #[inline(always)]
     pub fn read16(&mut self, addr: u32) -> u16 {
+        self.timed(crate::profile::SAMPLE_READ, |b| b.read16_impl(addr))
+    }
+
+    #[inline(always)]
+    fn read16_impl(&mut self, addr: u32) -> u16 {
         let addr = addr & !1;
         #[cfg(feature = "dev-tools")]
         if self.profile.enabled {
@@ -1216,6 +1254,11 @@ impl Bus {
 
     #[inline(always)]
     pub fn read32(&mut self, addr: u32) -> u32 {
+        self.timed(crate::profile::SAMPLE_READ, |b| b.read32_impl(addr))
+    }
+
+    #[inline(always)]
+    fn read32_impl(&mut self, addr: u32) -> u32 {
         let addr = addr & !3;
         #[cfg(feature = "dev-tools")]
         if self.profile.enabled {
@@ -1347,6 +1390,11 @@ impl Bus {
 
     #[inline(always)]
     pub fn write8(&mut self, addr: u32, val: u8) {
+        self.timed(crate::profile::SAMPLE_WRITE, |b| b.write8_impl(addr, val))
+    }
+
+    #[inline(always)]
+    fn write8_impl(&mut self, addr: u32, val: u8) {
         #[cfg(feature = "dev-tools")]
         if self.profile.enabled { self.profile.break_poll(); }
         match addr >> 24 {
@@ -1403,6 +1451,11 @@ impl Bus {
 
     #[inline(always)]
     pub fn write16(&mut self, addr: u32, val: u16) {
+        self.timed(crate::profile::SAMPLE_WRITE, |b| b.write16_impl(addr, val))
+    }
+
+    #[inline(always)]
+    fn write16_impl(&mut self, addr: u32, val: u16) {
         #[cfg(feature = "dev-tools")]
         if self.profile.enabled { self.profile.break_poll(); }
         let a = addr & !1;
@@ -1483,6 +1536,11 @@ impl Bus {
 
     #[inline(always)]
     pub fn write32(&mut self, addr: u32, val: u32) {
+        self.timed(crate::profile::SAMPLE_WRITE, |b| b.write32_impl(addr, val))
+    }
+
+    #[inline(always)]
+    fn write32_impl(&mut self, addr: u32, val: u32) {
         #[cfg(feature = "dev-tools")]
         if self.profile.enabled { self.profile.break_poll(); }
         // Caminho quente fundido (0.15.0) pra RAM/ROM.

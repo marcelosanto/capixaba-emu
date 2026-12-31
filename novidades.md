@@ -1,5 +1,20 @@
 # Novidades do Capixaba Emu
 
+## 0.21.0 — 2026-12-31
+
+- Menu do R36S enxuto: cada aba abre só com o essencial e o restante fica atrás de Avançado, sem remover nenhum ajuste.
+- Abas reordenadas para Jogo, Vídeo, Áudio, Controles e Sistema; Sensor solar só aparece no Boktai e Paleta GB só em GB/GBC.
+- Desempenho e diagnóstico no R36S: CPU do GBA em blocos, esperas de polling agrupadas e medição real de busca, leitura, escrita e execução na build LOG.
+
+## 0.20.8b — 2026-12-31
+
+- Diagnóstico no R36S: a build LOG agora mede de verdade quanto do quadro é busca de instrução, leitura, escrita e execução, pra decidir o próximo passo de desempenho do FF6.
+
+## 0.20.8a — 2026-12-31
+
+- Desempenho no R36S: a CPU do GBA roda em blocos até a próxima fronteira de evento, sem voltar ao laço do quadro a cada instrução.
+- Esperas de polling em ROM agora são reconhecidas de forma genérica e provada, agrupando voltas inteiras sem mudar ciclos, som ou saves.
+
 ## 0.20.8 — 2026-12-30
 
 - Sensor solar do Boktai com nível de luz ajustável no menu (0 escuro a 10 sol forte), nos três jogos da série, e leitura do save corrigida após reiniciar.

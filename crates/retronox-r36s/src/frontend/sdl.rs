@@ -259,7 +259,10 @@ pub(super) fn ajustar_audio_alvo(samples: &[i16], fila_ms: f64, alvo_ms: f64, ou
 pub(super) fn ritmo_audio(anterior: f64, segundos: f64) -> f64 {
     let periodo = segundos * 59.73;
     if !(0.0..=4.0).contains(&periodo) { return 1.0; }
-    (anterior + (periodo.min(2.0) - anterior) / 12.0).clamp(0.85, 1.6)
+    // Janela longa (~30 quadros): um quadro atrasado seguido do
+    // catch-up adiantado se cancela, em vez de cruzar o limiar de
+    // compensação e prolongar o som perto de 60 fps (warble).
+    (anterior + (periodo.min(2.0) - anterior) / 30.0).clamp(0.85, 1.6)
 }
 
 #[cfg(test)]
@@ -272,8 +275,7 @@ pub(super) fn ajustar_ritmo(samples: &[i16], fila_ms: f64, alvo_ms: f64, ritmo: 
 // acumular atraso nem mudar a frequência de todas as amostras.
 fn prolongar(samples: &[i16], saldo: &mut f64, out: &mut Vec<i16>) {
     const JANELA: usize = 96;
-    // Deixar espaço para repetir até 60% do bloco em jogos a ~38 fps.
-    let centro = (samples.len() * 3 / 8).min(samples.len() / 2 - JANELA);
+    let centro = samples.len() / 4;
     if *saldo < 24.0 {
         out.extend_from_slice(samples);
         return;
@@ -319,28 +321,33 @@ pub(super) fn compensar_audio(samples: &[i16], fila_ms: f64, alvo_ms: f64, ritmo
     }
     let alvo = alvo_ms.max(1.0);
     let desvio = ((fila_ms - alvo) / alvo).clamp(-1.0, 1.0);
-    // Repor o déficit sustentado e reduzir a compensação acima da meta.
-    let extra = if ritmo > 1.015 {
-        (ritmo - 1.0) * (1.0 - 3.0 * desvio.max(0.0)).max(0.0)
-    } else { 0.0 };
-    // Reagir antes de a fila esvaziar, inclusive com emulação a 60 fps
-    // e consumo irregular do dispositivo. Preservar o tom na recuperação.
-    let reposicao = (0.65 - fila_ms.max(0.0) / alvo).max(0.0) * 0.25;
-    if pares >= 512 && (extra > 0.0 || reposicao > 0.0) && ritmo < 1.6 {
-        *saldo += (extra + reposicao - desvio * 0.005).min(0.60) * pares as f64;
+    // Controlador pela fila, não pelo ritmo: dentro da faixa morta
+    // de ±25% do alvo as amostras vão intactas, mesmo com jitter de
+    // pacing perto de 60 fps. O prolongamento (que em música vira
+    // warble/eco) só entra com a fila abaixo da faixa, ou seja,
+    // déficit sustentado de verdade; o alvo não muda mais o ganho.
+    let deficit = if ritmo > 1.015 { ritmo - 1.0 } else { 0.0 };
+    let emergencia = fila_ms < alvo * 0.25;
+    let extra = if fila_ms < alvo * 0.75 { deficit } else { 0.0 };
+    // Quedas leves em 1× com fila baixa: prolongar preservando o tom.
+    // Em emergência a reamostragem linear repõe a fila na hora.
+    if pares >= 512 && extra > 0.0 && extra <= 0.15 && !emergencia {
+        *saldo += extra * pares as f64;
         prolongar(samples, saldo, out);
         return;
     }
     *saldo = 0.0;
-    if desvio.abs() < 0.2 && extra == 0.0 {
+    if desvio.abs() <= 0.25 && extra == 0.0 {
         out.extend_from_slice(samples);
         return;
     }
     let deriva = 1.0 - desvio * 0.005;
-    // Com pouca reserva, recuperar até 10% adicionais. Em velocidade
-    // normal preserva o comportamento anterior. Limite total de 60%.
+    // Fora da faixa morta só a deriva de ±0,5% corrige; o déficit
+    // inteiro só volta na emergência ou em queda acima de 15%.
+    // Com pouca reserva, recuperar até 10% adicionais. Limite 60%.
     let reserva = (0.25 - fila_ms.max(0.0) / alvo).max(0.0) * 0.4;
-    let ratio = (deriva + extra + reserva).min(1.6);
+    let reposicao = if emergencia || extra > 0.15 { extra + reserva } else { 0.0 };
+    let ratio = (deriva + reposicao).min(1.6);
     let out_pares = if ratio < 1.0 {
         (pares as f64 * ratio).floor() as usize
     } else {
@@ -549,7 +556,7 @@ impl Sdl {
             SDL_ShowCursor(0);
             let spec = AudioSpec {
                 freq: 44_100, format: 0x8010, channels: 2, silence: 0,
-                samples: 512, padding: 0, size: 0,
+                samples: 1024, padding: 0, size: 0,
                 callback: std::ptr::null_mut(), userdata: std::ptr::null_mut(),
             };
             let audio_device = SDL_OpenAudioDevice(
@@ -734,7 +741,7 @@ impl Sdl {
                 (self.audio_scratch.len() * 2) as u32,
             );
             // A SDL abre pausada. Encher com áudio real antes de consumir
-            // evita iniciar com menos de dois buffers de 512 pares.
+            // evita iniciar com menos de um buffer de 1024 pares.
             if self.audio_priming && result == 0
                 && audio_ready_alvo(
                     SDL_GetQueuedAudioSize(self.audio_device),

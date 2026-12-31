@@ -128,6 +128,7 @@ impl App {
             menu_open: self.menu_open,
             tab: self.tab,
             selected: self.selected,
+            menu_advanced: self.menu_advanced,
             settings_sig: self.settings.signature(),
             scope: self.scope,
             cheat_index: self.cheat_index,
@@ -612,7 +613,7 @@ impl App {
                 if !value.is_empty() {
                     let vcolor = if selected { 0x2EC4B6 } else { 0xDCE8EA };
                     canvas.text_right_h(x + w - 64, iy, 19, vcolor, &value);
-                    if !(self.tab == TAB_JOGO && self.menu_logical_row(self.tab, row) == 8) {
+                    if !(self.tab == TAB_JOGO && self.menu_logical_row(self.tab, row) == 9) {
                         let vw = font::text_width(&value, 19) as i32;
                         canvas.text_h(x + w - 64 - vw - 26, iy, 19, 0x7FA8A0, "‹");
                         canvas.text_h(x + w - 48, iy, 19, 0x7FA8A0, "›");
@@ -620,7 +621,7 @@ impl App {
                 }
             }
             let jogo_row = self.menu_logical_row(TAB_JOGO, self.selected[TAB_JOGO]);
-            let help = if self.tab == TAB_JOGO && jogo_row == 11 {
+            let help = if self.tab == TAB_JOGO && jogo_row == 12 {
                 "A confirma: entra/sai só reiniciando o jogo"
             } else if self.tab == TAB_JOGO && jogo_row == 5 {
                 if self.hardcore {
@@ -638,7 +639,7 @@ impl App {
             } else if self.tab == TAB_CONTROLES
                 && self.menu_logical_row(TAB_CONTROLES, self.selected[TAB_CONTROLES]) == 18 {
                 "A abre: arraste os botões; MENU/B sai e grava"
-            } else if self.tab == TAB_JOGO && jogo_row == 8 {
+            } else if self.tab == TAB_JOGO && jogo_row == 9 {
                 if self.hardcore {
                     "Hardcore: cheats bloqueados"
                 } else if self.cheats.is_empty() {

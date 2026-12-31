@@ -181,6 +181,7 @@ struct OverlayKey {
     menu_open: bool,
     tab: usize,
     selected: [usize; 5],
+    menu_advanced: [bool; 5],
     settings_sig: u64,
     scope: Scope,
     cheat_index: usize,
@@ -206,14 +207,14 @@ struct OverlayKey {
     message_visible: bool,
 }
 
-pub const TAB_VIDEO: usize = 0;
-pub const TAB_AUDIO: usize = 1;
-pub const TAB_CONTROLES: usize = 2;
-pub const TAB_JOGO: usize = 3;
+pub const TAB_JOGO: usize = 0;
+pub const TAB_VIDEO: usize = 1;
+pub const TAB_AUDIO: usize = 2;
+pub const TAB_CONTROLES: usize = 3;
 pub const TAB_SISTEMA: usize = 4;
-const TABS: [&str; 5] = ["VÍDEO", "ÁUDIO", "CONTROLES", "JOGO", "SISTEMA"];
-/// Linhas por aba (ver menu_row).
-const TAB_ROWS: [usize; 5] = [13, 4, 21, 14, 4];
+const TABS: [&str; 5] = ["JOGO", "VÍDEO", "ÁUDIO", "CONTROLES", "SISTEMA"];
+/// Linha sentinela do expansor "Avançado" (não é ajuste lógico).
+const MENU_ADVANCED_ROW: usize = usize::MAX;
 // Vídeo: Escala, Posição vertical, Suavização, Filtro LCD, Scanlines,
 // Correção de cor, Saturação, Brilho, Contraste, Gamma, Paleta GB
 // Áudio: Som, Volume, Canais, Latência alvo
@@ -282,6 +283,8 @@ struct App {
     menu_open: bool,
     tab: usize,
     selected: [usize; 5],
+    /// "Avançado" expandido por aba (só sessão, não persiste).
+    menu_advanced: [bool; 5],
     settings: Settings,
     scope: Scope,
     global_cfg: PathBuf,
@@ -394,6 +397,7 @@ impl App {
         }
         let skin_images = skin::load(&skin::skin_dirs(&global_cfg, &rom_path), kind);
         let touch_profile = *settings.touch_profile(kind);
+        sys.set_solar_level(settings.solar_level);
         let hardcore = settings.hardcore;
         if hardcore && settings.speed == 0 {
             settings.speed = 1; // câmera lenta é bloqueada (task 84)
@@ -481,6 +485,7 @@ impl App {
             menu_open: opts.start_in_menu,
             tab: opts.start_tab.min(4),
             selected: [0; 5],
+            menu_advanced: [false; 5],
             scope: settings.scope,
             settings,
             global_cfg,
@@ -535,7 +540,7 @@ impl App {
         };
         if opts.start_cheat_list {
             app.tab = TAB_JOGO;
-            app.selected[TAB_JOGO] = 9 - usize::from(app.hide_switch_game);
+            app.selected[TAB_JOGO] = 6; // Cheats, recolhido
             app.open_cheat_list();
         }
         // Continuar de onde parou: estado mais recente ao abrir
@@ -1072,6 +1077,7 @@ impl App {
         self.resync = true;
         self.sys = make_system_arc(self.rom.clone(), self.kind);
         self.sys.load_save_ram(battery);
+        self.sys.set_solar_level(self.settings.solar_level);
         self.apply_cheats();
         self.cheat_list_open = false;
         self.menu_open = false;
@@ -1087,26 +1093,71 @@ impl App {
         self.say("Jogo reiniciado");
     }
 
-    /// Linhas visíveis da aba: Jogo perde "Trocar de jogo" no
-    /// R36S; Controles perde as 8 linhas touch/retrato fora do
-    /// Android/--touch.
+    /// Linhas lógicas visíveis, na ordem da tela. O menu abre
+    /// enxuto: Jogo/Vídeo/Controles recolhem o restante atrás de
+    /// "Avançado" (sentinela MENU_ADVANCED_ROW), sem remover
+    /// recurso nem chave de config. Condicionais: Trocar de jogo
+    /// fora do R36S, Sensor solar só com sensor, Paleta GB só em
+    /// GB/GBC e linhas touch só com touch_allowed. As antigas
+    /// linhas informativas de atalhos (Controles lógicas 6–9 e
+    /// 20) saíram da lista; os atalhos seguem valendo.
+    fn menu_visible_rows(&self, tab: usize) -> Vec<usize> {
+        let advanced = self.menu_advanced[tab];
+        let mut rows: Vec<usize> = match tab {
+            TAB_JOGO => vec![0, 2, 3, 4, 6, 7, 9, MENU_ADVANCED_ROW],
+            TAB_VIDEO => vec![0, 1, 2, 3, 5, MENU_ADVANCED_ROW],
+            TAB_AUDIO => vec![0, 1, 2, 3],
+            TAB_CONTROLES => vec![0, 1, 4, 10, MENU_ADVANCED_ROW],
+            _ => vec![0, 1, 2, 3],
+        };
+        if advanced {
+            match tab {
+                TAB_JOGO => {
+                    if !self.hide_switch_game {
+                        rows.push(1);
+                    }
+                    rows.extend([5, 8, 10, 11, 12, 13]);
+                    if self.sys.has_solar_sensor() {
+                        rows.push(14);
+                    }
+                }
+                TAB_VIDEO => {
+                    rows.extend([4, 6, 7, 8, 9, 11, 12]);
+                    if self.kind != Kind::Gba {
+                        rows.push(10);
+                    }
+                }
+                TAB_CONTROLES => {
+                    rows.extend([2, 3, 5, 11]);
+                    if self.touch_allowed {
+                        rows.extend(12..=19);
+                    }
+                }
+                _ => {}
+            }
+        }
+        rows
+    }
+
     fn menu_rows(&self, tab: usize) -> usize {
-        TAB_ROWS[tab]
-            - usize::from(tab == TAB_JOGO && self.hide_switch_game)
-            - if tab == TAB_CONTROLES && !self.touch_allowed { 8 } else { 0 }
+        self.menu_visible_rows(tab).len()
     }
 
     /// Linha visível -> linha lógica (índices de menu_row/adjust/
-    /// confirm). Sem "Trocar de jogo" (lógica 1) ou sem as linhas
-    /// touch (lógicas 6..=10), o que está abaixo sobe na tela.
+    /// confirm), ou MENU_ADVANCED_ROW no expansor.
     fn menu_logical_row(&self, tab: usize, visible: usize) -> usize {
-        if tab == TAB_JOGO && self.hide_switch_game && visible >= 1 {
-            visible + 1
-        } else if tab == TAB_CONTROLES && !self.touch_allowed && visible >= 12 {
-            visible + 8
-        } else {
-            visible
-        }
+        self.menu_visible_rows(tab)
+            .get(visible)
+            .copied()
+            .unwrap_or(0)
+    }
+
+    fn toggle_menu_advanced(&mut self) {
+        self.menu_advanced[self.tab] = !self.menu_advanced[self.tab];
+        // A seleção fica no expansor, cujo índice visível não
+        // muda ao expandir/recolher; clamp por segurança.
+        let rows = self.menu_rows(self.tab);
+        self.selected[self.tab] = self.selected[self.tab].min(rows - 1);
     }
 
     /// Linha do menu: (rótulo, valor). Valor vazio = ação/informação
@@ -1114,6 +1165,12 @@ impl App {
     /// visível; a tradução pra lógica é interna.
     fn menu_row(&self, tab: usize, row: usize) -> (String, String) {
         let row = self.menu_logical_row(tab, row);
+        if row == MENU_ADVANCED_ROW {
+            return (
+                "Avançado".into(),
+                if self.menu_advanced[tab] { "Ocultar".into() } else { "Mostrar".into() },
+            );
+        }
         let s = &self.settings;
         let pct = |v: u8| {
             if v == 0 { "Desligado".into() } else { format!("{v}%") }
@@ -1244,7 +1301,10 @@ impl App {
             (TAB_JOGO, 11) => ("Reiniciar jogo".into(), String::new()),
             (TAB_JOGO, 12) => ("Modo hardcore".into(),
                 if self.hardcore { "Ligado".into() } else { "Desligado".into() }),
-            (TAB_JOGO, _) => ("Restaurar backup".into(), String::new()),
+            (TAB_JOGO, 13) => ("Restaurar backup".into(), String::new()),
+            (TAB_JOGO, _) => ("Sensor solar (Boktai)".into(),
+                if s.solar_level == 0 { "Escuro".into() }
+                else { format!("{}/10", s.solar_level) }),
             (TAB_SISTEMA, 0) => ("Salvar ajustes em".into(), match self.scope {
                 Scope::PorJogo => "Por jogo".into(),
                 Scope::Global => "Global".into(),
@@ -1324,6 +1384,10 @@ impl App {
 
     fn menu_adjust(&mut self, dir: i32) {
         let row = self.menu_logical_row(self.tab, self.selected[self.tab]);
+        if row == MENU_ADVANCED_ROW {
+            self.toggle_menu_advanced();
+            return;
+        }
         let kind = self.kind;
         let s = &mut self.settings;
         let step_pct = |v: &mut u8, dir: i32, min: i32, max: i32, step: i32| {
@@ -1420,6 +1484,9 @@ impl App {
             }
             (TAB_JOGO, 7) => s.frameskip = s.frameskip.cycle(dir),
             (TAB_JOGO, 8) => s.speed_frameskip = !s.speed_frameskip,
+            (TAB_JOGO, 14) => {
+                s.solar_level = (s.solar_level as i32 + dir).clamp(0, 10) as u8;
+            }
             // Cheats: A abre a lista (0.19.3); ‹ › não ajusta.
             (TAB_JOGO, 9) => changed = false,
             (TAB_SISTEMA, 0) => {
@@ -1449,6 +1516,7 @@ impl App {
             if !self.settings.rewind {
                 self.rewind_clear();
             }
+            self.sys.set_solar_level(self.settings.solar_level);
             self.refresh_lut();
             self.persist_settings();
         }
@@ -1456,6 +1524,10 @@ impl App {
 
     fn menu_confirm(&mut self, canvas: &Canvas) {
         let row = self.menu_logical_row(self.tab, self.selected[self.tab]);
+        if row == MENU_ADVANCED_ROW {
+            self.toggle_menu_advanced();
+            return;
+        }
         match (self.tab, row) {
             (TAB_JOGO, 0) => self.menu_open = false,
             (TAB_JOGO, 1) if !self.hide_switch_game => {

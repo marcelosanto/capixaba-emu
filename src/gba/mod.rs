@@ -12,6 +12,7 @@ mod apu;
 mod bus;
 mod cpu;
 mod dma;
+mod idle;
 mod ppu;
 mod state;
 #[cfg(feature = "pc-hist")]
@@ -429,6 +430,14 @@ impl System for Gba {
         true
     }
 
+    fn set_solar_level(&mut self, level: u8) {
+        self.bus.rtc.set_solar_level(level);
+    }
+
+    fn has_solar_sensor(&self) -> bool {
+        self.bus.rtc.solar_present
+    }
+
     fn run_frame_skip_render(&mut self, skip_render: bool) {
         self.skip_render = skip_render;
         self.run_frame();
@@ -497,22 +506,28 @@ impl System for Gba {
                 );
             }
             budget = budget.max(1);
-            let mut step = 0u32;
-            while step < budget {
-                #[cfg(feature = "pc-hist")]
-                let swi_antes = self.cpu.swi_count;
-                #[cfg(feature = "pc-hist")]
-                if let Some(h) = self.pc_hist.as_mut() {
-                    h.hit(self.cpu.regs[15], self.cpu.thumb(), self.bus.halted);
-                }
-                step += self.cpu.step_until(&mut self.bus, budget - step).max(1);
-                #[cfg(feature = "pc-hist")]
-                if self.cpu.swi_count != swi_antes {
+            // Slice interno da CPU até a fronteira de evento; com
+            // pc-hist o gancho por instrução mantém o laço antigo
+            // (ferramenta de diagnóstico, nunca em build de medição).
+            #[cfg(feature = "pc-hist")]
+            let step = {
+                let mut step = 0u32;
+                while step < budget {
+                    let swi_antes = self.cpu.swi_count;
                     if let Some(h) = self.pc_hist.as_mut() {
-                        h.swi(self.cpu.last_swi_num, self.cpu.last_swi_pc);
+                        h.hit(self.cpu.regs[15], self.cpu.thumb(), self.bus.halted);
+                    }
+                    step += self.cpu.step_until(&mut self.bus, budget - step).max(1);
+                    if self.cpu.swi_count != swi_antes {
+                        if let Some(h) = self.pc_hist.as_mut() {
+                            h.swi(self.cpu.last_swi_num, self.cpu.last_swi_pc);
+                        }
                     }
                 }
-            }
+                step
+            };
+            #[cfg(not(feature = "pc-hist"))]
+            let step = self.cpu.run_slice(&mut self.bus, budget);
             cycles += step;
             line_cycles += step;
             pending_tick += step;

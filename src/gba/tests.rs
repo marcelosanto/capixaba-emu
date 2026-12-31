@@ -1871,3 +1871,229 @@ fn legacy_benchmark_clock_is_only_a_fallback() {
     assert!(g.load_legacy_benchmark_state(&state[..rtc]));
     assert_eq!(g.bus.rtc.datetime, Gba::BENCHMARK_DATE);
 }
+
+// Slice × passo a passo: mesmo estado observável (regs, CPSR, memória,
+// prefetch, timers, FIFO/áudio, contadores de profile) em cenários com
+// laço ARM/Thumb, SWI, HALT acordado por IRQ de timer e DMA de FIFO.
+#[test]
+fn slice_matches_step_by_step() {
+    fn assert_same(a: &Gba, b: &Gba) {
+        assert_eq!(a.cpu.regs, b.cpu.regs);
+        assert_eq!(a.cpu.cpsr, b.cpu.cpsr);
+        assert_eq!(a.cpu.banked, b.cpu.banked);
+        assert_eq!(a.cpu.spsr, b.cpu.spsr);
+        assert_eq!(&a.bus.ewram[..0x1000], &b.bus.ewram[..0x1000]);
+        assert_eq!(&a.bus.iwram[..], &b.bus.iwram[..]);
+        assert_eq!(&a.bus.io[..], &b.bus.io[..]);
+        assert_eq!(a.bus.prefetch_start, b.bus.prefetch_start);
+        assert_eq!(a.bus.prefetch_halfwords, b.bus.prefetch_halfwords);
+        assert_eq!(a.bus.last_access, b.bus.last_access);
+        assert_eq!(a.bus.timer_pending, b.bus.timer_pending);
+        assert_eq!(a.bus.timer_deadline, b.bus.timer_deadline);
+        assert_eq!(a.bus.halted, b.bus.halted);
+        assert_eq!(a.bus.fifo, b.bus.fifo);
+        assert_eq!(a.bus.sound.ds_current, b.bus.sound.ds_current);
+        assert_eq!(a.bus.audio_window_cycles, b.bus.audio_window_cycles);
+        assert_eq!(a.bus.ds_events, b.bus.ds_events);
+        assert_eq!(a.bus.profile.total_cycles, b.bus.profile.total_cycles);
+        assert_eq!(a.bus.profile.instructions, b.bus.profile.instructions);
+        assert_eq!(a.bus.profile.irq_entries, b.bus.profile.irq_entries);
+        assert_eq!(a.bus.profile.bus_cycles, b.bus.profile.bus_cycles);
+        assert_eq!(a.bus.profile.bus_accesses, b.bus.profile.bus_accesses);
+    }
+    let scenarios: Vec<fn() -> Gba> = vec![
+        // ARM: laço com store em EWRAM + SWI Div + B .
+        || {
+            let rom = rom_with(&[
+                0xE3A0_0000, 0xE3A0_1002, 0xE280_0001, 0xE581_0000,
+                0xE350_0032, 0x1AFF_FFFB, 0xE3A0_0064, 0xE3A0_1007,
+                0xEF06_0000, 0xEAFF_FFFE,
+            ]);
+            Gba::new(rom)
+        },
+        // Thumb em ROM: laço + SWI Div + B .
+        || {
+            let mut rom = rom_with(&[]);
+            for (i, op) in [0x2000u16, 0x3001, 0x2850, 0xD1FC, 0xDF06, 0xE7FE]
+                .iter()
+                .enumerate()
+            {
+                rom[0x100 + i * 2..0x102 + i * 2].copy_from_slice(&op.to_le_bytes());
+            }
+            let mut g = Gba::new(rom);
+            g.cpu.regs[15] = 0x0800_0100;
+            g.cpu.set_flag(5, true);
+            g.cpu.regs[0] = 100;
+            g.cpu.regs[1] = 7;
+            g
+        },
+        // HALT (SWI 2) acordado por IRQ do timer0, handler em IWRAM.
+        || {
+            let rom = rom_with(&[0xEF02_0000, 0xE3A0_202A, 0xEAFF_FFFE]);
+            let mut g = Gba::new(rom);
+            for (i, op) in [0xE3A0_0301u32, 0xE3A0_1008, 0xE1C0_12B2, 0xE12F_FF1E]
+                .iter()
+                .enumerate()
+            {
+                g.bus.write32(0x0300_0100 + i as u32 * 4, *op);
+            }
+            g.bus.write32(0x0300_7FFC, 0x0300_0100);
+            g.bus.write16(0x0400_0200, 0x0008); // IE: timer0
+            g.bus.write16(0x0400_0208, 1); // IME
+            g.bus.write16(0x0400_0100, 0xFF00); // reload
+            g.bus.write16(0x0400_0102, 0x00C0); // timer0 on + IRQ
+            g
+        },
+        // B . com DirectSound: timer0 consome FIFO A, DMA1 refaz.
+        || {
+            let mut g = Gba::new(rom_with(&[0xEAFF_FFFE]));
+            for i in 0..4096 {
+                g.bus.ewram[i] = if i % 2 == 0 { 100 } else { (-100i8) as u8 };
+            }
+            g.bus.write16(0x0400_0084, 0x0080);
+            g.bus.write16(0x0400_0082, 0x0304);
+            g.bus.write16(0x0400_00BC, 0x0000);
+            g.bus.write16(0x0400_00BE, 0x0200);
+            g.bus.write16(0x0400_00C0, 0x00A0);
+            g.bus.write16(0x0400_00C2, 0x0400);
+            g.bus.write16(0x0400_00C6, 0xB240);
+            g.bus.write16(0x0400_0100, 0xFE00);
+            g.bus.write16(0x0400_0102, 0x0080);
+            g
+        },
+    ];
+    for setup in scenarios {
+        let mut fast = setup();
+        let mut slow = setup();
+        fast.bus.profile.enabled = true;
+        slow.bus.profile.enabled = true;
+        for budget in [1u32, 13, 99, 512, 31, 258, 1232, 4096] {
+            let mut cycles = 0;
+            while cycles < budget {
+                cycles += fast.cpu.run_slice(&mut fast.bus, budget - cycles);
+            }
+            let mut cycles = 0;
+            while cycles < budget {
+                cycles += slow
+                    .cpu
+                    .step_until(&mut slow.bus, budget - cycles)
+                    .max(1);
+            }
+            assert_same(&fast, &slow);
+        }
+    }
+}
+
+// Idle genérico × passo a passo (trace desliga o agrupamento): formas
+// novas de polling em ROM agrupam com período exato em qualquer
+// WAITCNT; contagem, store e base mutável são rejeitados sem agrupar.
+#[test]
+#[cfg(not(feature = "pc-hist"))]
+fn idle_generic_matches_single_steps() {
+    // (código Thumb em 0x100, regs r1/r2, valor RAM, deve agrupar)
+    let thumb_cases: &[(&[u16], [u32; 2], u32, bool)] = &[
+        // LDRB r0,[r1,#4]; CMP r0,#0; BEQ
+        (&[0x7908, 0x2800, 0xD0FC], [0, 0], 0, true),
+        // LDRH r0,[r2]; TST r0,r1; BEQ (máscara não casa)
+        (&[0x8810, 0x4208, 0xD0FC], [1, 0], 2, true),
+        // LDR r0,[r1]; AND r0,r2; CMP r0,#0; BEQ
+        (&[0x6808, 0x4010, 0x2800, 0xD0FB], [0, 1], 2, true),
+        // Contagem disfarçada: SUBS fora da lista branca
+        (&[0x7808, 0x3801, 0xD1FC], [0, 0], 50, false),
+        // Store no laço
+        (&[0x7808, 0x7108, 0x2800, 0xD0FB], [0, 0], 0, false),
+        // Base mutável: MOV r1,r0 muda o endereço da próxima volta
+        (&[0x7808, 0x4601, 0x2800, 0xD0FB], [0, 0], 0, false),
+        // Delay sem load
+        (&[0x3801, 0xD1FD], [0, 0], 0, false),
+    ];
+    for (code, regs, ram_value, should_group) in thumb_cases {
+        for wait in [0u16, 0x14, 0x4000, 0x401c] {
+            for addr in [0x0200_0040u32, 0x0300_0040] {
+                let mut rom = rom_with(&[]);
+                for (i, op) in code.iter().enumerate() {
+                    rom[0x100 + i * 2..0x102 + i * 2].copy_from_slice(&op.to_le_bytes());
+                }
+                let setup = || {
+                    let mut g = Gba::new(rom.clone());
+                    g.cpu.regs[15] = 0x0800_0100;
+                    g.cpu.set_flag(5, true);
+                    g.cpu.regs[0] = 100;
+                    g.cpu.regs[1] = if regs[0] == 0 { addr } else { regs[0] };
+                    g.cpu.regs[2] = if regs[1] == 0 && code[0] == 0x8810 {
+                        addr
+                    } else {
+                        regs[1]
+                    };
+                    g.bus.write32(addr, *ram_value);
+                    g.bus.set_io16(0x204, wait);
+                    g.bus.refresh_waitcnt();
+                    g
+                };
+                let mut fast = setup();
+                let mut slow = setup();
+                slow.cpu.trace_enabled = true;
+                let mut grouped = false;
+                for budget in [1u32, 13, 99, 512, 31, 258] {
+                    for g in [&mut fast, &mut slow] {
+                        let mut cycles = 0;
+                        while cycles < budget {
+                            let n = g.cpu.step_until(&mut g.bus, budget - cycles);
+                            grouped |= n > 20;
+                            cycles += n;
+                        }
+                        g.cpu.regs[10] += cycles;
+                    }
+                    assert_eq!(fast.cpu.regs, slow.cpu.regs, "código {code:04x?} wait {wait:#x}");
+                    assert_eq!(fast.cpu.cpsr, slow.cpu.cpsr);
+                    assert_eq!(fast.bus.prefetch_halfwords, slow.bus.prefetch_halfwords);
+                    assert_eq!(fast.bus.prefetch_start, slow.bus.prefetch_start);
+                    assert_eq!(fast.bus.last_access, slow.bus.last_access);
+                    assert_eq!(&fast.bus.ewram[..0x100], &slow.bus.ewram[..0x100]);
+                    assert_eq!(&fast.bus.iwram[..0x100], &slow.bus.iwram[..0x100]);
+                }
+                assert_eq!(grouped, *should_group, "código {code:04x?} wait {wait:#x} addr {addr:#x}");
+            }
+        }
+    }
+    // ARM em ROM: LDR/ANDS/CMP/BEQ e LDR com offset.
+    let arm_cases: &[(&[u32], u32)] = &[
+        (&[0xE591_0008, 0xE350_0000, 0x0AFF_FFFC], 0),
+        (&[0xE5D1_0000, 0xE210_0001, 0xE350_0000, 0x0AFF_FFFB], 2),
+    ];
+    for (code, ram_value) in arm_cases {
+        for wait in [0u16, 0x14, 0x4000, 0x401c] {
+            for addr in [0x0200_0040u32, 0x0300_0040] {
+                let setup = || {
+                    let mut g = Gba::new(rom_with(code));
+                    g.cpu.regs[1] = addr;
+                    g.bus.write32(addr, *ram_value);
+                    g.bus.set_io16(0x204, wait);
+                    g.bus.refresh_waitcnt();
+                    g
+                };
+                let mut fast = setup();
+                let mut slow = setup();
+                slow.cpu.trace_enabled = true;
+                let mut grouped = false;
+                for budget in [1u32, 13, 99, 512, 31, 258] {
+                    for g in [&mut fast, &mut slow] {
+                        let mut cycles = 0;
+                        while cycles < budget {
+                            let n = g.cpu.step_until(&mut g.bus, budget - cycles);
+                            grouped |= n > 20;
+                            cycles += n;
+                        }
+                        g.cpu.regs[10] += cycles;
+                    }
+                    assert_eq!(fast.cpu.regs, slow.cpu.regs, "ARM {code:08x?} wait {wait:#x}");
+                    assert_eq!(fast.cpu.cpsr, slow.cpu.cpsr);
+                    assert_eq!(fast.bus.prefetch_halfwords, slow.bus.prefetch_halfwords);
+                    assert_eq!(fast.bus.prefetch_start, slow.bus.prefetch_start);
+                    assert_eq!(fast.bus.last_access, slow.bus.last_access);
+                }
+                assert!(grouped, "ARM {code:08x?} wait {wait:#x} addr {addr:#x} deveria agrupar");
+            }
+        }
+    }
+}

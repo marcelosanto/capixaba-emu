@@ -99,6 +99,13 @@ fn measure<T: System>(
     let mut samples: [Vec<f64>; 4] = std::array::from_fn(|_| Vec::with_capacity(frames));
     let mut hash = DefaultHasher::new();
     let mut poll = [0u64; 4];
+    let mut idle = [0u64; 3]; // acertos, ciclos agrupados, rejeições
+    // Amostragem CPU × bus (item A): ms somados por quadro.
+    let mut amostra = [0.0f64; 5];
+    let mut amostra_janelas = 0u64;
+    let mut amostra_instr = 0u64;
+    let mut amostra_overhead = 0.0f64;
+    let mut amostra_freq_mhz = 0.0f64;
     let mut cycles = 0u64;
     let profile = mode == "perfil" && g.profile().is_some();
     if let Some(p) = g.profile() {
@@ -150,6 +157,19 @@ fn measure<T: System>(
             for (total, part) in poll.iter_mut().zip(p.poll_cycles) {
                 *total += part;
             }
+            let ms = p.sample_ms();
+            for (sum, value) in amostra.iter_mut().zip(ms) {
+                *sum += value;
+            }
+            amostra_janelas += p.sample_windows;
+            amostra_instr += p.sample_instr;
+            amostra_overhead += p.sample_overhead_pct() * ms[4];
+            if p.sample_freq_hz > 0 {
+                amostra_freq_mhz = p.sample_freq_hz as f64 / 1e6;
+            }
+            idle[0] += p.idle_hits;
+            idle[1] += p.idle_grouped_cycles;
+            idle[2] += p.idle_rejects.iter().sum::<u64>();
         }
         // Validação fora do intervalo cronometrado, incluindo som estéreo.
         g.framebuffer().hash(&mut hash);
@@ -231,8 +251,8 @@ fn measure<T: System>(
     #[cfg(not(feature = "alloc-stats"))]
     let alloc_frame = "";
     let system = system(g);
-    println!("versao,layout,modo,quadros,entrada,hash,tempo_ms,core_ms,p95_ms,max_ms,cpu_ms,bus_ms,ppu_ms,ciclos,dispstat_ciclos,vcount_ciclos,if_ciclos,ram_ciclos,sistema,rss_pico_kib,alocacoes_quadro,bytes_quadro,alocacoes_max,amostras_estereo,bg_ms,obj_ms,som_ms,fifo_a,fifo_b,vazia_a,vazia_b,alocacoes_max_quadro");
-    println!("{},{layout},{mode},{frames},{mask},{:016x},{total:.6},{core:.6},{p95:.6},{max:.6},{detail},{system},{rss},{memory},{audio_frames},{extra},{alloc_frame}",capixaba_emu::VERSION,hash.finish());
+    println!("versao,layout,modo,quadros,entrada,hash,tempo_ms,core_ms,p95_ms,max_ms,cpu_ms,bus_ms,ppu_ms,ciclos,dispstat_ciclos,vcount_ciclos,if_ciclos,ram_ciclos,sistema,rss_pico_kib,alocacoes_quadro,bytes_quadro,alocacoes_max,amostras_estereo,bg_ms,obj_ms,som_ms,fifo_a,fifo_b,vazia_a,vazia_b,alocacoes_max_quadro,idle_acertos,idle_agrupados,idle_rejeicoes,amostra_janelas,amostra_instrucoes,amostra_fetch_ms,amostra_leitura_ms,amostra_escrita_ms,amostra_exec_ms,amostra_passo_ms,amostra_overhead_pct,amostra_freq_mhz");
+    println!("{},{layout},{mode},{frames},{mask},{:016x},{total:.6},{core:.6},{p95:.6},{max:.6},{detail},{system},{rss},{memory},{audio_frames},{extra},{alloc_frame},{},{},{},{amostra_janelas},{amostra_instr},{:.6},{:.6},{:.6},{:.6},{:.6},{:.2},{amostra_freq_mhz:.1}",capixaba_emu::VERSION,hash.finish(),idle[0],idle[1],idle[2],amostra[0]/n,amostra[1]/n,amostra[2]/n,amostra[3]/n,amostra[4]/n,if amostra[4] > 0.0 { amostra_overhead / amostra[4] } else { 0.0 });
     Ok(())
 }
 

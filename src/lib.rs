@@ -126,6 +126,10 @@ pub trait System {
         size == self.save_ram().len()
     }
     fn configure_cheats(&mut self, codes: &[&str]) -> bool;
+    /// Sensor solar do cartucho (Boktai): nível de luz 0..=10.
+    /// Padrão: sistema sem sensor, ignora.
+    fn set_solar_level(&mut self, _level: u8) {}
+    fn has_solar_sensor(&self) -> bool { false }
 
     fn load_save_ram(&mut self, data: &[u8]);
     /// Savestate completo (formato próprio, versionado por magic).

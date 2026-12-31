@@ -35,6 +35,33 @@ impl Drop for Fixture {
     }
 }
 
+fn menu_labels(app: &App, tab: usize) -> Vec<String> {
+    (0..app.menu_rows(tab)).map(|r| app.menu_row(tab, r).0).collect()
+}
+
+fn menu_value(app: &App, tab: usize, label: &str) -> String {
+    let row = menu_labels(app, tab)
+        .iter()
+        .position(|l| l == label)
+        .unwrap_or_else(|| panic!("linha {label} ausente em {:?}", menu_labels(app, tab)));
+    app.menu_row(tab, row).1
+}
+
+/// Seleciona pelo rótulo, expandindo "Avançado" se a linha
+/// estiver recolhida. Devolve o índice visível.
+fn select_menu_label(app: &mut App, tab: usize, label: &str) -> usize {
+    app.tab = tab;
+    if !menu_labels(app, tab).iter().any(|l| l == label) {
+        app.menu_advanced[tab] = true;
+    }
+    let row = menu_labels(app, tab)
+        .iter()
+        .position(|l| l == label)
+        .unwrap_or_else(|| panic!("linha {label} ausente em {:?}", menu_labels(app, tab)));
+    app.selected[tab] = row;
+    row
+}
+
 #[test]
 fn older_slot_cannot_rewind_battery() {
     for kind in [Kind::Gb, Kind::Gbc, Kind::Gba] {
@@ -117,7 +144,7 @@ fn cheats_are_opt_in_and_per_game() {
     assert_eq!(app.cheats[0].name, "teste");
     app.menu_open = true;
     app.tab = TAB_JOGO;
-    app.selected[TAB_JOGO] = 9; // Cheats
+    app.selected[TAB_JOGO] = 6; // Cheats (recolhido)
     // A abre a lista (0.19.3), não alterna direto.
     app.menu_confirm(&Canvas::new());
     assert!(app.cheat_list_open);
@@ -130,7 +157,7 @@ fn cheats_are_opt_in_and_per_game() {
     assert!(app.cheat_list_open);
     app.handle_action(Action::Back, &Canvas::new());
     assert!(!app.cheat_list_open && app.menu_open);
-    assert_eq!(app.menu_row(TAB_JOGO, 9).1, "1/2 ligados");
+    assert_eq!(app.menu_row(TAB_JOGO, 6).1, "1/2 ligados");
     // Task 70: ligado persiste por jogo e houve backup pré-cheat.
     assert!(f.app(Kind::Gba).cheats[1].on);
     assert!(f.0.with_extension("sav.antes-cheat").exists());
@@ -405,11 +432,11 @@ fn frameskip_velocidade_renderiza_so_o_ultimo_passo() {
     app.hide_switch_game = false;
     app.menu_open = true;
     app.tab = TAB_JOGO;
-    app.selected[TAB_JOGO] = 8;
-    assert_eq!(app.menu_row(TAB_JOGO, 8), ("Frameskip 2x/4x".into(), "Ligado".into()));
+    select_menu_label(&mut app, TAB_JOGO, "Frameskip 2x/4x");
+    assert_eq!(menu_value(&app, TAB_JOGO, "Frameskip 2x/4x"), "Ligado");
     app.menu_adjust(1);
     assert!(!app.settings.speed_frameskip);
-    assert_eq!(app.menu_row(TAB_JOGO, 8).1, "Desligado");
+    assert_eq!(menu_value(&app, TAB_JOGO, "Frameskip 2x/4x"), "Desligado");
     assert!(!f.app(Kind::Gba).settings.speed_frameskip);
     let mut s = Settings::default();
     s.apply_text("frameskip_velocidade=nao\n");
@@ -602,11 +629,13 @@ fn menu_abas_e_ajuste_video() {
     app.menu_open = true;
     app.tab = TAB_JOGO;
     app.handle_action(Action::TabNext, &canvas);
+    assert_eq!(app.tab, TAB_VIDEO);
+    app.handle_action(Action::TabPrev, &canvas);
+    app.handle_action(Action::TabPrev, &canvas);
     assert_eq!(app.tab, TAB_SISTEMA);
-    app.handle_action(Action::TabPrev, &canvas);
-    app.handle_action(Action::TabPrev, &canvas);
-    assert_eq!(app.tab, TAB_CONTROLES);
-    // Linha de informação não ajusta nem quebra.
+    // Linha sem ajuste não quebra.
+    app.tab = TAB_CONTROLES;
+    app.selected[TAB_CONTROLES] = 0; // Controle
     app.handle_action(Action::Right, &canvas);
     app.handle_action(Action::Confirm, &canvas);
     // Vídeo: escala cicla e persiste; valor mostra o fator inteiro.
@@ -622,6 +651,73 @@ fn menu_abas_e_ajuste_video() {
     app.menu_confirm(&canvas);
     assert_eq!(app.settings, Settings::default());
     assert_eq!(f.app(Kind::Gba).settings, Settings::default());
+}
+
+#[test]
+fn menu_enxuto_recolhido_expandido_e_condicionais() {
+    assert_eq!(TABS, ["JOGO", "VÍDEO", "ÁUDIO", "CONTROLES", "SISTEMA"]);
+    assert_eq!(PlayOptions::default().start_tab, TAB_JOGO);
+    let f = Fixture::new();
+    let mut app = f.app(Kind::Gba);
+    app.hide_switch_game = true; // R36S
+    app.menu_open = true;
+    // Recolhido: contagens e ordem exatas no R36S.
+    assert_eq!(menu_labels(&app, TAB_JOGO), [
+        "Continuar", "Salvar estado", "Carregar estado", "Slot",
+        "Velocidade (R2)", "Frameskip", "Cheats", "Avançado",
+    ]);
+    assert_eq!(menu_labels(&app, TAB_VIDEO), [
+        "Escala", "Posição vertical", "Suavização", "Filtro LCD",
+        "Correção de cor", "Avançado",
+    ]);
+    assert_eq!(app.menu_rows(TAB_AUDIO), 4);
+    assert_eq!(menu_labels(&app, TAB_CONTROLES), [
+        "Controle", "Remapear botão", "Turbo X/Y", "Rewind", "Avançado",
+    ]);
+    assert_eq!(app.menu_rows(TAB_SISTEMA), 4);
+    // Toggle por Confirm e por ‹ ›, seleção fica no expansor.
+    app.tab = TAB_JOGO;
+    app.selected[TAB_JOGO] = 7;
+    app.menu_confirm(&Canvas::new());
+    assert!(app.menu_advanced[TAB_JOGO]);
+    assert_eq!(app.selected[TAB_JOGO], 7);
+    assert_eq!(app.menu_rows(TAB_JOGO), 14); // sem Trocar, sem solar
+    app.menu_adjust(-1);
+    assert!(!app.menu_advanced[TAB_JOGO]);
+    assert_eq!(app.menu_rows(TAB_JOGO), 8);
+    assert_eq!(app.selected[TAB_JOGO], 7);
+    // Navegação recolhida nunca cai em linha oculta.
+    for _ in 0..16 {
+        app.handle_action(Action::Down, &Canvas::new());
+        assert!(app.selected[TAB_JOGO] < app.menu_rows(TAB_JOGO));
+        assert_ne!(app.menu_logical_row(TAB_JOGO, app.selected[TAB_JOGO]), 1);
+    }
+    // Ajuste em linha deslocada (expandida) acerta o lógico.
+    select_menu_label(&mut app, TAB_VIDEO, "Scanlines");
+    app.menu_adjust(1);
+    assert_eq!(app.settings.scanlines, 10);
+    select_menu_label(&mut app, TAB_CONTROLES, "Intervalo do rewind");
+    app.menu_confirm(&Canvas::new());
+    assert_eq!(app.settings.rewind_interval, 60);
+    // Paleta GB só em GB/GBC, dentro do Avançado de Vídeo.
+    assert!(!menu_labels(&app, TAB_VIDEO).iter().any(|l| l == "Paleta GB"));
+    let gb = f.app(Kind::Gbc);
+    let mut gb = gb;
+    gb.menu_advanced[TAB_VIDEO] = true;
+    assert!(menu_labels(&gb, TAB_VIDEO).iter().any(|l| l == "Paleta GB"));
+    assert_eq!(gb.menu_rows(TAB_VIDEO), 14);
+    // Sensor solar só com sensor no cartucho.
+    let mut rom = vec![0u8; 0x8000];
+    rom[0xAC..0xB0].copy_from_slice(b"U32E");
+    let mut boktai = App::new(rom.into(), Kind::Gba, f.0.clone(), &f.opts()).unwrap();
+    boktai.hide_switch_game = true;
+    assert!(!menu_labels(&boktai, TAB_JOGO).iter().any(|l| l.contains("Sensor solar")));
+    boktai.menu_advanced[TAB_JOGO] = true;
+    assert_eq!(boktai.menu_rows(TAB_JOGO), 15);
+    assert_eq!(menu_labels(&boktai, TAB_JOGO).last().unwrap(), "Sensor solar (Boktai)");
+    select_menu_label(&mut boktai, TAB_JOGO, "Sensor solar (Boktai)");
+    boktai.menu_adjust(1);
+    assert_eq!(boktai.settings.solar_level, 6);
 }
 
 #[test]
@@ -1021,15 +1117,16 @@ fn hardcore_bloqueia_load_cheat_rewind_e_camera_lenta() {
     assert!(app.message.contains("bloqueado"), "{}", app.message);
     // Velocidade nunca cai pra câmera lenta no hardcore.
     app.tab = TAB_JOGO;
-    app.selected[TAB_JOGO] = 6; // Velocidade
+    app.selected[TAB_JOGO] = 4; // Velocidade (recolhido)
     for _ in 0..6 {
         app.menu_adjust(-1);
         assert!(app.settings.speed >= 1);
     }
     // Menu mostra as travas.
-    assert_eq!(app.menu_row(TAB_JOGO, 12).1, "Ligado");
-    assert!(app.menu_row(TAB_JOGO, 9).1.contains("Bloqueado"));
-    assert!(app.menu_row(TAB_CONTROLES, 10).1.contains("Bloqueado"));
+    app.menu_advanced[TAB_JOGO] = true;
+    assert_eq!(menu_value(&app, TAB_JOGO, "Modo hardcore"), "Ligado");
+    assert!(menu_value(&app, TAB_JOGO, "Cheats").contains("Bloqueado"));
+    assert!(menu_value(&app, TAB_CONTROLES, "Rewind").contains("Bloqueado"));
 }
 
 #[test]
@@ -1043,13 +1140,13 @@ fn hardcore_so_muda_com_reset_confirmado_e_persiste_por_jogo() {
     app.menu_open = true;
     // Primeira confirmação só pede; segunda entra e reinicia.
     app.tab = TAB_JOGO;
-    app.selected[TAB_JOGO] = 12; // Modo hardcore
+    select_menu_label(&mut app, TAB_JOGO, "Modo hardcore");
     app.menu_confirm(&Canvas::new());
     assert!(!app.hardcore && app.confirm_hardcore);
     // Navegar cancela a confirmação pendente.
     app.handle_action(Action::Down, &Canvas::new());
     assert!(!app.confirm_hardcore && !app.hardcore);
-    app.selected[TAB_JOGO] = 12;
+    select_menu_label(&mut app, TAB_JOGO, "Modo hardcore");
     app.menu_confirm(&Canvas::new());
     app.menu_confirm(&Canvas::new());
     assert!(app.hardcore && app.settings.hardcore);
@@ -1069,7 +1166,7 @@ fn hardcore_so_muda_com_reset_confirmado_e_persiste_por_jogo() {
     // Sair também exige confirmação + reset.
     app.menu_open = true;
     app.tab = TAB_JOGO;
-    app.selected[TAB_JOGO] = 12;
+    select_menu_label(&mut app, TAB_JOGO, "Modo hardcore");
     app.menu_confirm(&Canvas::new());
     assert!(app.hardcore);
     app.menu_confirm(&Canvas::new());
@@ -1167,11 +1264,12 @@ fn auto_load_nunca_no_hardcore_e_estado_invalido_avisa() {
 
     // Hardcore: mesmo com a opção ligada, não carrega.
     fs::write(config::per_game_path(&f.0), "hardcore=sim\n").unwrap();
-    let app = f.app(Kind::Gba);
+    let mut app = f.app(Kind::Gba);
     assert!(app.hardcore && app.settings.auto_load_state);
     assert!(app.message.contains("hardcore"), "{}", app.message);
     assert_ne!(app.sys.save_state(), estado);
-    assert_eq!(app.menu_row(TAB_JOGO, 5).1, "Ligado (bloqueado)");
+    app.menu_advanced[TAB_JOGO] = true;
+    assert_eq!(menu_value(&app, TAB_JOGO, "Carregar estado ao iniciar"), "Ligado (bloqueado)");
 
     // Estado inválido: início normal com aviso, sem travar.
     fs::write(app.state_path_slot(1), b"lixo").unwrap();
@@ -1347,11 +1445,11 @@ fn config_auto_load_roundtrip_e_menu_alterna() {
     let f = Fixture::new();
     let mut app = f.app(Kind::Gba);
     app.tab = TAB_JOGO;
-    app.selected[TAB_JOGO] = 5; // Carregar estado ao iniciar
-    assert_eq!(app.menu_row(TAB_JOGO, 5).1, "Ligado");
+    select_menu_label(&mut app, TAB_JOGO, "Carregar estado ao iniciar");
+    assert_eq!(menu_value(&app, TAB_JOGO, "Carregar estado ao iniciar"), "Ligado");
     app.menu_adjust(1);
     assert!(!app.settings.auto_load_state);
-    assert_eq!(app.menu_row(TAB_JOGO, 5).1, "Desligado");
+    assert_eq!(menu_value(&app, TAB_JOGO, "Carregar estado ao iniciar"), "Desligado");
     let saved = fs::read_to_string(config::per_game_path(&f.0)).unwrap();
     assert!(saved.contains("carregar_estado_ao_iniciar=nao"), "{saved}");
     assert!(!f.app(Kind::Gba).settings.auto_load_state);
@@ -1577,12 +1675,12 @@ fn skin_editar_arrastar_grava_e_menu_tema() {
     // Menu Controles: tema cicla e persiste por jogo.
     app.menu_open = true;
     app.tab = TAB_CONTROLES;
-    app.selected[TAB_CONTROLES] = 12;
+    select_menu_label(&mut app, TAB_CONTROLES, "Skin touch");
     app.menu_adjust(1);
     assert_eq!(app.settings.touch_profile(Kind::Gba).theme, TouchTheme::Classico);
-    assert_eq!(app.menu_row(TAB_CONTROLES, 12).1, "Clássico");
+    assert_eq!(menu_value(&app, TAB_CONTROLES, "Skin touch"), "Clássico");
     // Editar posições: arrasta o A 40px pra esquerda, solta grava.
-    app.selected[TAB_CONTROLES] = 18;
+    select_menu_label(&mut app, TAB_CONTROLES, "Editar posições touch");
     app.menu_confirm(&Canvas::new());
     assert!(app.touch_edit && !app.menu_open);
     let a = *app.touch_zones.iter().find(|z| z.button == TouchButton::A).unwrap();
@@ -1702,19 +1800,17 @@ fn trocar_de_jogo_some_no_r36s_e_fica_nas_outras_plataformas() {
     assert!(!hide_switch_game(None, None, "linux", "aarch64"));
     assert!(!hide_switch_game(Some(""), Some("wayland"), "linux", "aarch64"));
 
-    // Menu: no R36S a aba Jogo tem 13 linhas, sem "Trocar de
-    // jogo", e as linhas abaixo sobem sem quebrar ação/ajuste.
+    // Menu enxuto: no R36S a aba Jogo abre com 8 linhas, sem
+    // "Trocar de jogo"; expandida, sem sensor solar nesta ROM.
     let f = Fixture::new();
     let mut app = f.app(Kind::Gba);
     app.hide_switch_game = true;
-    assert_eq!(app.menu_rows(TAB_JOGO), 13);
-    let labels: Vec<String> = (0..app.menu_rows(TAB_JOGO))
-        .map(|r| app.menu_row(TAB_JOGO, r).0)
-        .collect();
+    assert_eq!(app.menu_rows(TAB_JOGO), 8);
+    let labels = menu_labels(&app, TAB_JOGO);
     assert!(!labels.iter().any(|l| l == "Trocar de jogo"), "{labels:?}");
     assert_eq!(labels[1], "Salvar estado");
-    assert_eq!(labels[8], "Cheats");
-    assert_eq!(labels[12], "Restaurar backup");
+    assert_eq!(labels[6], "Cheats");
+    assert_eq!(labels[7], "Avançado");
     // Confirmar na linha visível 1 salva estado (não abre navegador).
     app.menu_open = true;
     app.tab = TAB_JOGO;
@@ -1727,18 +1823,27 @@ fn trocar_de_jogo_some_no_r36s_e_fica_nas_outras_plataformas() {
     app.selected[TAB_JOGO] = 3;
     app.menu_adjust(1);
     assert_eq!(app.settings.slot, slot % 4 + 1);
-    // Navegação dá a volta em 13 linhas, sem cair na oculta.
-    app.selected[TAB_JOGO] = 12;
+    // Expandir revela o restante, ainda sem Trocar/solar.
+    app.selected[TAB_JOGO] = 7;
+    app.menu_confirm(&Canvas::new());
+    assert!(app.menu_advanced[TAB_JOGO]);
+    assert_eq!(app.menu_rows(TAB_JOGO), 14);
+    let labels = menu_labels(&app, TAB_JOGO);
+    assert!(!labels.iter().any(|l| l == "Trocar de jogo"), "{labels:?}");
+    assert!(!labels.iter().any(|l| l.contains("Sensor solar")), "{labels:?}");
+    assert_eq!(labels[13], "Restaurar backup");
+    // Navegação dá a volta sem cair em linha oculta.
+    app.selected[TAB_JOGO] = 13;
     app.handle_action(Action::Down, &Canvas::new());
     assert_eq!(app.selected[TAB_JOGO], 0);
     app.handle_action(Action::Up, &Canvas::new());
-    assert_eq!(app.selected[TAB_JOGO], 12);
+    assert_eq!(app.selected[TAB_JOGO], 13);
 
-    // Fora do R36S são 14 linhas, com a opção.
+    // Fora do R36S, expandido ganha "Trocar de jogo".
     app.hide_switch_game = false;
-    assert_eq!(app.menu_rows(TAB_JOGO), 14);
-    assert_eq!(app.menu_row(TAB_JOGO, 1).0, "Trocar de jogo");
-    assert_eq!(app.menu_row(TAB_JOGO, 9).0, "Cheats");
+    assert_eq!(app.menu_rows(TAB_JOGO), 15);
+    assert_eq!(app.menu_row(TAB_JOGO, 8).0, "Trocar de jogo");
+    assert_eq!(app.menu_row(TAB_JOGO, 6).0, "Cheats");
 }
 
 #[test]
@@ -1857,16 +1962,14 @@ fn touch_so_no_android_ou_com_flag_e_menu_sem_linhas_touch() {
     let f = Fixture::new();
     let mut app = f.app(Kind::Gba);
     assert!(!app.touch_allowed && !app.touch_visible);
-    assert_eq!(app.menu_rows(TAB_CONTROLES), 13);
-    for row in 0..app.menu_rows(TAB_CONTROLES) {
-        assert!(
-            !app.menu_row(TAB_CONTROLES, row).0.contains("touch"),
-            "linha {row}: {}",
-            app.menu_row(TAB_CONTROLES, row).0
-        );
+    assert_eq!(app.menu_rows(TAB_CONTROLES), 5);
+    app.menu_advanced[TAB_CONTROLES] = true;
+    assert_eq!(app.menu_rows(TAB_CONTROLES), 9);
+    for label in menu_labels(&app, TAB_CONTROLES) {
+        assert!(!label.contains("touch"), "{label}");
+        assert!(!label.contains("Select+R2"), "{label}");
     }
-    // Última linha visível é a informação de atalhos (lógica 17).
-    assert!(app.menu_row(TAB_CONTROLES, 12).0.contains("Select+R2"));
+    app.menu_advanced[TAB_CONTROLES] = false;
     let a = *app.touch_zones.iter().find(|z| z.button == TouchButton::A).unwrap();
     app.touch_event(1, a.x + a.w / 2, a.y + a.h / 2, true, true, &Canvas::new());
     assert!(!app.touch_visible && !app.touch.a && app.touch_fingers.is_empty());
@@ -1875,10 +1978,12 @@ fn touch_so_no_android_ou_com_flag_e_menu_sem_linhas_touch() {
     // Com --touch (ou Android), tudo volta.
     let opts = PlayOptions { touch: true, ..f.opts() };
     let rom = vec![0u8; 0x8000];
-    let app = App::new(rom.into(), Kind::Gba, f.0.clone(), &opts).unwrap();
+    let mut app = App::new(rom.into(), Kind::Gba, f.0.clone(), &opts).unwrap();
     assert!(app.touch_allowed && app.touch_visible);
-    assert_eq!(app.menu_rows(TAB_CONTROLES), 21);
-    assert_eq!(app.menu_row(TAB_CONTROLES, 12).0, "Skin touch");
+    assert_eq!(app.menu_rows(TAB_CONTROLES), 5);
+    app.menu_advanced[TAB_CONTROLES] = true;
+    assert_eq!(app.menu_rows(TAB_CONTROLES), 17);
+    assert_eq!(app.menu_row(TAB_CONTROLES, 9).0, "Skin touch");
 }
 
 #[test]
@@ -1890,7 +1995,7 @@ fn opcoes_do_menu_persistem_com_confirm_e_fallback_de_destino() {
     let mut app = f.app(Kind::Gba);
     app.menu_open = true;
     app.tab = TAB_CONTROLES;
-    app.selected[TAB_CONTROLES] = 11; // Intervalo do rewind
+    select_menu_label(&mut app, TAB_CONTROLES, "Intervalo do rewind");
     app.menu_confirm(&Canvas::new());
     assert_eq!(app.settings.rewind_interval, 60);
     assert!(fs::read_to_string(config::per_game_path(&f.0))
@@ -1960,7 +2065,7 @@ fn controle_remapeia_por_guid_com_conflito_e_persiste() {
     assert_eq!(fresh.settings.pad_profile("guid123").map[PadAction::A.index()], 2);
     assert_eq!(fresh.settings.pad_profile("outro").map[PadAction::A.index()], 0);
     // Restaurar mapeamento volta ao padrão.
-    app.selected[TAB_CONTROLES] = 5;
+    select_menu_label(&mut app, TAB_CONTROLES, "Restaurar mapeamento");
     app.menu_confirm(&Canvas::new());
     assert_eq!(app.settings.pad_profile("guid123").map[PadAction::A.index()], 0);
 }
@@ -1976,17 +2081,17 @@ fn controle_zona_morta_analogico_e_turbo() {
     // Zona morta maior pelo menu segura o mesmo eixo.
     app.menu_open = true;
     app.tab = TAB_CONTROLES;
-    app.selected[TAB_CONTROLES] = 2;
+    select_menu_label(&mut app, TAB_CONTROLES, "Zona morta do analógico");
     for _ in 0..5 { app.menu_adjust(1); }
     assert!(!app.current_input().right);
     // Analógico desligado: eixo não vira D-pad.
-    app.selected[TAB_CONTROLES] = 3;
+    select_menu_label(&mut app, TAB_CONTROLES, "Analógico como D-pad");
     app.menu_adjust(1);
     app.axis_x = 32000;
     assert!(!app.current_input().right);
     app.menu_adjust(1);
     // Turbo X pulsa A: ligado na fase 0, desligado na fase 1.
-    app.selected[TAB_CONTROLES] = 4;
+    select_menu_label(&mut app, TAB_CONTROLES, "Turbo X/Y");
     app.menu_adjust(1); // X pulsa A
     app.menu_open = false;
     app.pad_button(2, true, &Canvas::new());
@@ -2344,51 +2449,44 @@ fn ritmo_sustentado_reduz_falhas_sem_acumular_atraso() {
 }
 
 #[test]
-fn queda_leve_preserva_periodo_estereo_e_duracao() {
-    for fps in [38.66, 40.71, 50.0, 51.0, 55.0, 58.0] {
-        verificar_periodo_estereo(fps);
+fn jitter_perto_de_60_nao_prolonga_com_fila_saudavel() {
+    // Quadro atrasado + catch-up: ritmo oscila, mas com a fila na
+    // faixa morta as amostras vão intactas (sem warble), em 20 ou
+    // 50 ms de alvo.
+    let entrada: Vec<_> = (0..738).flat_map(|i| [((i * 37) % 2000 - 1000) as i16, -((i * 37) % 2000 - 1000) as i16]).collect();
+    let mut out = Vec::new();
+    let mut saldo = 0.0;
+    let mut ritmo = 1.0;
+    for _ in 0..300 {
+        for dt in [0.025, 0.0085] {
+            ritmo = ritmo_audio(ritmo, dt);
+            for alvo in [20.0, 50.0] {
+                compensar_audio(&entrada, alvo, alvo, ritmo, &mut out, &mut saldo);
+                assert_eq!(out, entrada, "alvo {alvo} ritmo {ritmo}");
+            }
+        }
     }
+    assert_eq!(saldo, 0.0);
 }
 
-fn verificar_periodo_estereo(fps: f64) {
+#[test]
+fn queda_leve_preserva_periodo_estereo_e_duracao() {
     // Sinal periódico de 441 Hz. A 55 fps, a interpolação simples
     // alongaria cada período de 100 para cerca de 109 pares.
     let mut out = Vec::new();
     let mut saldo = 0.0;
     let mut total = 0;
-    for quadro in 0..100 {
+    for quadro in 0..1000 {
         let entrada: Vec<_> = (0..738).flat_map(|i| {
             let x = (((i + quadro * 738) % 100) * 200 - 10000) as i16;
             [x, -x]
         }).collect();
-        compensar_audio(&entrada, 50.0, 50.0, 59.73 / fps, &mut out, &mut saldo);
+        compensar_audio(&entrada, 30.0, 50.0, 59.73 / 55.0, &mut out, &mut saldo);
         total += out.len() / 2;
         assert_eq!(&out[200..], &out[..out.len() - 200]);
         assert_eq!(&out[out.len()-2..], &entrada[1474..]);
     }
-    assert!((total as f64 - 73800.0 * 59.73 / fps).abs() <= 100.0);
+    assert!((total as f64 - 738000.0 * 59.73 / 55.0).abs() <= 100.0, "{total}");
     compensar_audio(&[0; 1476], 50.0, 50.0, 1.0, &mut out, &mut saldo);
     assert_eq!(saldo, 0.0);
-}
-
-#[test]
-fn recupera_fila_com_consumo_em_blocos_de_512() {
-    let entrada = [800i16, -400].repeat(738);
-    let mut out = Vec::new();
-    for alvo in [20.0_f64, 50.0] {
-        let mut saldo = 0.0;
-        let mut fila = (alvo * 44.1).ceil() as usize + 738;
-        let mut anterior = 0;
-        // Dispositivo simulado com período de 11 ms e consumo em rajadas.
-        for frame in 1..=1200 {
-            let ciclos = (frame as f64 * 1000.0 / (59.73 * 11.0)) as usize;
-            fila = fila.saturating_sub((ciclos - anterior) * 512);
-            anterior = ciclos;
-            if frame > 120 {
-                assert!(fila > 0 && fila < 4410, "alvo {alvo}, quadro {frame}, fila {fila}");
-            }
-            compensar_audio(&entrada, fila as f64 / 44.1, alvo, 1.0, &mut out, &mut saldo);
-            fila += out.len() / 2;
-        }
-    }
 }

@@ -27,7 +27,7 @@ impl Glyph {
     pub fn alpha_at(&self, x: usize, y: usize) -> u32 {
         let i = y * self.width as usize + x;
         let byte = self.alpha[i / 2];
-        u32::from(if i % 2 == 0 { byte >> 4 } else { byte & 0xF })
+        u32::from(if i & 1 == 0 { byte >> 4 } else { byte & 0xF })
     }
 }
 

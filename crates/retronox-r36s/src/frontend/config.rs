@@ -224,6 +224,8 @@ pub struct Settings {
     /// volta a decidir o último.
     pub speed_frameskip: bool,
     pub slot: u8,
+    /// Nível do sensor solar (Boktai) 0..=10; 5 = meio do medidor.
+    pub solar_level: u8,
     /// Carrega o savestate mais recente ao abrir o jogo, se
     /// existir (nunca no hardcore; a bateria atual é preservada).
     pub auto_load_state: bool,
@@ -268,6 +270,7 @@ impl Default for Settings {
             frameskip: Frameskip::Auto,
             speed_frameskip: true,
             slot: 1,
+            solar_level: 5,
             auto_load_state: true,
             show_fps: true,
             touch_profiles: [TouchProfile::default(); 3],
@@ -424,6 +427,11 @@ impl Settings {
                         self.slot = n.clamp(1, 4) as u8;
                     }
                 }
+                "nivel_solar" => {
+                    if let Some(n) = num(value) {
+                        self.solar_level = n.clamp(0, 10) as u8;
+                    }
+                }
                 "carregar_estado_ao_iniciar" => {
                     self.auto_load_state = value != "nao"
                 }
@@ -563,6 +571,7 @@ impl Settings {
              frameskip={}\n\
              frameskip_velocidade={}\n\
              slot={}\n\
+             nivel_solar={}\n\
              carregar_estado_ao_iniciar={}\n\
              mostrar_fps={}\n\
              salvar_ajustes_em={}\n\
@@ -599,6 +608,7 @@ impl Settings {
             },
             sim_nao(self.speed_frameskip),
             self.slot,
+            self.solar_level,
             sim_nao(self.auto_load_state),
             sim_nao(self.show_fps),
             match self.scope {
@@ -672,6 +682,7 @@ impl Settings {
         mix(self.hardcore as u64);
         mix(match self.frameskip { Frameskip::Off => 0, Frameskip::Auto => 1, Frameskip::Fixed(n) => 2 + u64::from(n) });
         mix(self.speed_frameskip as u64); mix(u64::from(self.slot));
+        mix(u64::from(self.solar_level));
         mix(self.auto_load_state as u64); mix(self.show_fps as u64);
         for p in &self.touch_profiles { mix(p.signature()); }
         for (guid, profile) in &self.pad_profiles {

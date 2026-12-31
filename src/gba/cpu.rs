@@ -59,6 +59,8 @@ pub struct Cpu {
     pub last_swi_num: u32,
     pub last_swi_pc: u32,
     pub swi_count: u64,
+    #[cfg_attr(feature = "pc-hist", allow(dead_code))]
+    pub(super) idle_cache: idle::IdleCache,
     pub(super) banked: [[u32; 7]; 6], // índice por modo: 0 usr/sys,1 fiq,2 irq,3 svc,4 abt,5 und (r8..r14)
     pub(super) spsr: [u32; 6],
 }
@@ -93,6 +95,7 @@ impl Cpu {
             last_swi_num: 0xFFFF,
             last_swi_pc: 0,
             swi_count: 0,
+            idle_cache: idle::IdleCache::new(),
             banked: [[0; 7]; 6],
             spsr: [0; 6],
         };
@@ -217,27 +220,6 @@ impl Cpu {
     #[cfg(test)]
     pub(super) fn step(&mut self, bus: &mut Bus) -> u32 {
         self.step_until(bus, u32::MAX)
-    }
-
-    #[inline]
-    pub(super) fn step_until(&mut self, bus: &mut Bus, remaining: u32) -> u32 {
-        bus.access_cycles = 0;
-        let base = self.step_inner(bus, remaining);
-        // O custo base já inclui 1 ciclo de acesso típico; somamos só o
-        // excedente dos waitstates + o tempo em que o DMA ocupou o
-        // barramento. Instrução em IWRAM sem acesso externo: base puro.
-        let extra = bus.access_cycles.saturating_sub(1);
-        let dma = std::mem::take(&mut bus.dma_cycles);
-        let total = base + extra + dma;
-        // Timers avançam por instrução (leitura de registrador no meio
-        // do bloco de execução precisa do contador atual); o sync só
-        // acontece no deadline, como antes.
-        bus.advance_timers(total);
-        if bus.profile.enabled {
-            bus.profile.total_cycles += total as u64;
-            bus.profile.instructions += 1;
-        }
-        total
     }
 
     pub(super) fn step_inner(&mut self, bus: &mut Bus, remaining: u32) -> u32 {
@@ -374,6 +356,7 @@ impl Cpu {
 }
 
 impl Cpu {
+    #[inline(always)]
     pub(super) fn step_arm(&mut self, bus: &mut Bus, _remaining: u32) -> u32 {
         let pc = self.regs[15];
         if pc == 0x13C {
@@ -468,7 +451,14 @@ impl Cpu {
                 if op == 0x0aff_fffc && _remaining >= 11
                     && self.regs[0] == 0 && self.cpsr >> 28 == 6
                 {
-                    return 3 + self.iwram_word_wait(bus, pc, _remaining, false);
+                    let grouped = self.iwram_word_wait(bus, pc, _remaining, false);
+                    if grouped > 0 {
+                        return 3 + grouped;
+                    }
+                }
+                #[cfg(not(feature = "pc-hist"))]
+                if op & (1 << 24) == 0 && self.regs[15] < pc && _remaining >= 64 {
+                    return 3 + self.idle_generic_skip(bus, pc, false, _remaining);
                 }
                 3
             }
@@ -897,10 +887,10 @@ impl Cpu {
     // a decodificação entre blocos: o DMA pode reescrever o programa.
     #[cfg(not(feature = "pc-hist"))]
     #[inline(never)]
-    fn iwram_word_wait(&self, bus: &Bus, pc: u32, remaining: u32, thumb: bool) -> u32 {
+    fn iwram_word_wait(&self, bus: &mut Bus, pc: u32, remaining: u32, thumb: bool) -> u32 {
         let start = self.regs[15];
         if !(0x0300_0000..0x0300_8000).contains(&start)
-            || pc >= 0x0300_8000 || self.trace_enabled || bus.profile.enabled
+            || pc >= 0x0300_8000 || self.trace_enabled
             || bus.dma_cycles != 0 || self.regs[0] != 0 || self.cpsr >> 28 != 6
         {
             return 0;
@@ -925,17 +915,27 @@ impl Cpu {
         // LDR 3 + acesso, CMP 1, BEQ 3. Descontar o BEQ corrente.
         let period = 7 + cost;
         let budget = remaining.min(bus.timer_deadline.saturating_sub(bus.timer_pending));
-        budget.saturating_sub(3) / period * period
+        let agrupado = budget.saturating_sub(3) / period * period;
+        // Com LOG ligado o agrupamento continua (senão o LOG mede
+        // outro emulador); os ciclos agrupados entram no polling.
+        #[cfg(feature = "dev-tools")]
+        if bus.profile.enabled && agrupado > 0 {
+            bus.profile.poll_cycles[3] += agrupado as u64;
+            bus.profile.poll_pc[3] = start;
+            bus.profile.ram_addr = addr;
+            bus.profile.instructions += (agrupado / period * 3) as u64;
+        }
+        agrupado
     }
 
     // Só agrupa voltas completas que reproduzem o estado atual de CPU e bus.
     // BEQ após CMP r0,#0. O código é ROM e a única leitura é RAM comum.
     #[cfg(not(feature = "pc-hist"))]
     #[inline(never)]
-    fn repeat_ram_wait(&self, bus: &Bus, pc: u32, remaining: u32) -> u32 {
+    fn repeat_ram_wait(&self, bus: &mut Bus, pc: u32, remaining: u32) -> u32 {
         let start = self.regs[15];
         if !(0x0800_0100..0x0900_0000).contains(&start) || pc >= 0x0900_0000
-            || pc & 1 != 0 || self.trace_enabled || bus.profile.enabled
+            || pc & 1 != 0 || self.trace_enabled
             || bus.dma_cycles != 0 || self.regs[0] != 0 || self.cpsr >> 28 != 6
         {
             return 0;
@@ -983,9 +983,20 @@ impl Cpu {
         let period = fetch + cost + 4;
         let budget = remaining.min(bus.timer_deadline.saturating_sub(bus.timer_pending))
             .saturating_sub(2 + bus.access_cycles);
-        budget / period * period
+        let agrupado = budget / period * period;
+        // Idem iwram_word_wait: LOG não desliga o agrupamento
+        // (Emerald WaitForVBlank); ciclos agrupados vão pro polling.
+        #[cfg(feature = "dev-tools")]
+        if bus.profile.enabled && agrupado > 0 {
+            bus.profile.poll_cycles[3] += agrupado as u64;
+            bus.profile.poll_pc[3] = start;
+            bus.profile.ram_addr = addr;
+            bus.profile.instructions += (agrupado / period * count) as u64;
+        }
+        agrupado
     }
 
+    #[inline(always)]
     pub(super) fn step_thumb(&mut self, bus: &mut Bus, _remaining: u32) -> u32 {
         let pc = self.regs[15];
         let (op16, class) = bus.fetch16_decoded(pc);
@@ -1023,7 +1034,14 @@ impl Cpu {
                         if matches!(op, 0xd0fa..=0xd0fc) && _remaining >= 12
                             && self.regs[0] == 0 && self.cpsr >> 28 == 6
                         {
-                            return 3 + self.repeat_ram_wait(bus, pc, _remaining);
+                            let grouped = self.repeat_ram_wait(bus, pc, _remaining);
+                            if grouped > 0 {
+                                return 3 + grouped;
+                            }
+                        }
+                        #[cfg(not(feature = "pc-hist"))]
+                        if self.regs[15] < pc && _remaining >= 64 {
+                            return 3 + self.idle_generic_skip(bus, pc, true, _remaining);
                         }
                         3
                     } else {
@@ -1038,6 +1056,10 @@ impl Cpu {
                     }
                     let offset = ((op & 0x7FF) as i32) << 21 >> 20;
                     self.regs[15] = (pc as i32).wrapping_add(4).wrapping_add(offset) as u32;
+                    #[cfg(not(feature = "pc-hist"))]
+                    if self.regs[15] < pc && _remaining >= 64 {
+                        return 3 + self.idle_generic_skip(bus, pc, true, _remaining);
+                    }
                     3
                 }
             };
@@ -1855,3 +1877,114 @@ pub(super) fn huffman_decompress(bus: &mut Bus, src: u32) -> Vec<u8> {
 
 // ============================== PPU ==============================
 
+impl Cpu {
+    /// Um passo contabilizado: instrução (ou bloco HALT/idle agrupado)
+    /// com waitstates, DMA e timers no mesmo ponto de sempre.
+    /// `PROFILE` é escolhido uma vez por slice: desligado, nenhum ramo
+    /// de profiler entra no laço quente.
+    #[inline(always)]
+    fn step_accounted<const PROFILE: bool>(&mut self, bus: &mut Bus, remaining: u32) -> u32 {
+        bus.access_cycles = 0;
+        let base = self.step_inner(bus, remaining);
+        // O custo base já inclui 1 ciclo de acesso típico; somamos só o
+        // excedente dos waitstates + o tempo em que o DMA ocupou o
+        // barramento. Instrução em IWRAM sem acesso externo: base puro.
+        let extra = bus.access_cycles.saturating_sub(1);
+        let dma = std::mem::take(&mut bus.dma_cycles);
+        let total = base + extra + dma;
+        // Timers avançam por instrução (leitura de registrador no meio
+        // do bloco de execução precisa do contador atual); o sync só
+        // acontece no deadline, como antes.
+        bus.advance_timers(total);
+        if PROFILE {
+            bus.profile.total_cycles += total as u64;
+            bus.profile.instructions += 1;
+        }
+        total
+    }
+
+    /// Passo único com teto de agrupamento (HALT/idle): semântica
+    /// histórica dos testes e de chamadores sem orçamento de evento.
+    /// Fora de teste/pc-hist quem chama é o slice.
+    #[cfg_attr(not(any(test, feature = "pc-hist")), allow(dead_code))]
+    #[inline]
+    pub(super) fn step_until(&mut self, bus: &mut Bus, remaining: u32) -> u32 {
+        if bus.profile.enabled {
+            self.step_accounted::<true>(bus, remaining)
+        } else {
+            self.step_accounted::<false>(bus, remaining)
+        }
+    }
+
+    /// Slice: executa instruções seguidas até gastar `budget` ciclos,
+    /// sem voltar ao laço do quadro a cada instrução. O orçamento é
+    /// descendente e cada passo recebe o restante, então HALT/idle
+    /// agrupam até a mesma fronteira de antes; passo longo (DMA/SWI)
+    /// pode passar do orçamento igual ao laço antigo, e quem chama
+    /// processa as fronteiras cruzadas. IRQ continua testada antes de
+    /// cada instrução dentro de `step_inner`.
+    #[cfg_attr(feature = "pc-hist", allow(dead_code))]
+    #[inline(always)]
+    pub(super) fn run_slice(&mut self, bus: &mut Bus, budget: u32) -> u32 {
+        // Caminho rápido/lento escolhido uma vez por slice, não por
+        // instrução: profile ligado conta ciclos/instruções; trace
+        // ligado mantém o registro por instrução de step_arm/thumb.
+        // Trace é ferramenta de diagnóstico: o registro por instrução
+        // continua dentro de step_arm/step_thumb, fora deste laço.
+        if bus.profile.enabled {
+            self.run_slice_inner::<true>(bus, budget)
+        } else {
+            self.run_slice_inner::<false>(bus, budget)
+        }
+    }
+
+    #[inline(always)]
+    fn run_slice_inner<const PROFILE: bool>(&mut self, bus: &mut Bus, budget: u32) -> u32 {
+        let mut done = 0u32;
+        while done < budget {
+            // Prólogo rápido: sem HALT e sem IRQ a tomar, vai direto
+            // ao executor do modo; o caminho lento é o step_inner de
+            // sempre (HALT, entrada de IRQ), sem mudar a ordem dos
+            // testes nem o ponto em que a IRQ é tomada.
+            let total = if !bus.halted
+                && !(bus.irq_pending_cached && self.cpsr & 0x80 == 0)
+            {
+                bus.access_cycles = 0;
+                bus.current_pc = self.regs[15];
+                // Amostragem CPU × bus (item A): só dev-tools com
+                // profile ligado; fora da janela é countdown+bool.
+                #[cfg(feature = "dev-tools")]
+                let sample_t0 = if PROFILE {
+                    bus.profile.sample_begin_instruction()
+                } else {
+                    None
+                };
+                let base = if self.thumb() {
+                    self.step_thumb(bus, budget - done)
+                } else {
+                    self.step_arm(bus, budget - done)
+                };
+                #[cfg(feature = "dev-tools")]
+                if let Some(t0) = sample_t0 {
+                    bus.profile.sample_end_instruction(t0);
+                }
+                let total = (base
+                    + bus.access_cycles.saturating_sub(1)
+                    + std::mem::take(&mut bus.dma_cycles))
+                .max(1);
+                bus.advance_timers(total);
+                if PROFILE {
+                    bus.profile.total_cycles += total as u64;
+                    bus.profile.instructions += 1;
+                }
+                total
+            } else {
+                std::hint::cold_path();
+                self.step_accounted::<PROFILE>(bus, budget - done).max(1)
+            };
+            done += total;
+        }
+        done
+    }
+
+}

@@ -7,7 +7,7 @@ pub(super) fn audio_ready(bytes: u32) -> bool {
 }
 
 /// Reserva inicial conforme a latência alvo (task 66): enche até
-/// o alvo (mínimo dois buffers SDL, máximo ~150 ms) antes de tocar.
+/// o alvo (mínimo um buffer SDL, máximo ~150 ms) antes de tocar.
 pub(super) fn audio_ready_alvo(bytes: u32, alvo_ms: u16) -> bool {
     let alvo_bytes = (alvo_ms as u32 * 176_400 / 1000).clamp(4096, 26_460);
     bytes >= alvo_bytes
@@ -812,7 +812,7 @@ pub(super) fn run_game(mut app: App, sdl: &mut Sdl, opts: &PlayOptions) -> Resul
             let mut f = std::fs::File::create(path)
                 .map_err(|e| format!("perf-log: {e}"))?;
             use std::io::Write;
-            writeln!(f, "bloco,sistema,fps_capacidade,frame_ms_medio,frame_ms_p95,frame_ms_max,velocidade,menu_aberto,frame_real_ms_medio,frame_real_ms_max,hitches,rss_kb,audio_fila_ms,audio_underruns,tempo_s,fps_real,quadros_jogo,core_ms,cpu_ms,bus_ms,irq_ms,ppu_ms,timers_ms,dma_ms,som_rtc_ms,audio_sdl_ms,overlay_ms,apresentacao_ms,frameskip_pulados,bus_bios,bus_ewram,bus_iwram,bus_io,bus_palette,bus_vram,bus_oam,bus_gamepak,bus_save,bus_outros,fetch_arm,fetch_thumb,icache_hits,icache_misses,irq_entradas,bateria_pct,temperatura_c,cpu_mhz,pico_quadro,pico_tempo_s,pico_menu,pico_eventos_ms,pico_core_ms,pico_rewind_ms,pico_trabalho_ms,pico_apresentacao_ms,pico_log_ms,pico_save_ms,pico_espera_ms,pico_save_pendente,versao,layout,cpu_governor,cpu_min_mhz,cpu_max_mhz,cpu_hw_max_mhz,frameskip_modo,auto_pulados,turbo_pulados,poll_dispstat,poll_vcount,poll_if,ciclos_total,audio_ritmo,pc_dispstat,pc_vcount,pc_if,auto_quadros_1x,poll_ram,pc_ram,endereco_ram,pgo").map_err(|e|format!("perf-log: {e}"))?;
+            writeln!(f, "bloco,sistema,fps_capacidade,frame_ms_medio,frame_ms_p95,frame_ms_max,velocidade,menu_aberto,frame_real_ms_medio,frame_real_ms_max,hitches,rss_kb,audio_fila_ms,audio_underruns,tempo_s,fps_real,quadros_jogo,core_ms,cpu_ms,bus_ms,irq_ms,ppu_ms,timers_ms,dma_ms,som_rtc_ms,audio_sdl_ms,overlay_ms,apresentacao_ms,frameskip_pulados,bus_bios,bus_ewram,bus_iwram,bus_io,bus_palette,bus_vram,bus_oam,bus_gamepak,bus_save,bus_outros,fetch_arm,fetch_thumb,icache_hits,icache_misses,irq_entradas,bateria_pct,temperatura_c,cpu_mhz,pico_quadro,pico_tempo_s,pico_menu,pico_eventos_ms,pico_core_ms,pico_rewind_ms,pico_trabalho_ms,pico_apresentacao_ms,pico_log_ms,pico_save_ms,pico_espera_ms,pico_save_pendente,versao,layout,cpu_governor,cpu_min_mhz,cpu_max_mhz,cpu_hw_max_mhz,frameskip_modo,auto_pulados,turbo_pulados,poll_dispstat,poll_vcount,poll_if,ciclos_total,audio_ritmo,pc_dispstat,pc_vcount,pc_if,auto_quadros_1x,poll_ram,pc_ram,endereco_ram,pgo,latencia_alvo_ms,audio_fila_min_ms,audio_fila_med_ms,amostra_janelas,amostra_instrucoes,amostra_fetch_ms,amostra_leitura_ms,amostra_escrita_ms,amostra_exec_ms,amostra_passo_ms,amostra_overhead_pct,amostra_freq_mhz").map_err(|e|format!("perf-log: {e}"))?;
             Some(f)
         }
         None => None,
@@ -838,10 +838,17 @@ pub(super) fn run_game(mut app: App, sdl: &mut Sdl, opts: &PlayOptions) -> Resul
     let mut fixed_counter = 0u32;
     let mut prev_work = Duration::ZERO;
     let mut perf_audio_ms = 0.0f64;
+    let mut perf_audio_filas: Vec<f64> = Vec::with_capacity(60);
     let mut last_frame_at: Option<Instant> = None;
     let mut perf_block = 0u64;
     let mut counts = [0u64; 15];
     let mut parts = [0.0f64; 11];
+    // Amostragem CPU × bus (item A): somas por bloco, ms/quadro.
+    let mut amostra = [0.0f64; 5];
+    let mut amostra_janelas = 0u64;
+    let mut amostra_instr = 0u64;
+    let mut amostra_overhead = 0.0f64;
+    let mut amostra_freq_mhz = 0.0f64;
     let mut playing = 0u32;
     let mut filter_cache: Option<(i32, i32, u8, u8)> = None;
     let mut audio_speed_scratch: Vec<i16> = Vec::new();
@@ -1087,6 +1094,19 @@ pub(super) fn run_game(mut app: App, sdl: &mut Sdl, opts: &PlayOptions) -> Resul
                     for (sum, value) in parts[1..4].iter_mut().zip(profile.cpu_bus_irq_ms(core_ms)) {
                         *sum += value;
                     }
+                    #[cfg(feature = "dev-tools")]
+                    {
+                        let ms = profile.sample_ms();
+                        for (sum, value) in amostra.iter_mut().zip(ms) {
+                            *sum += value;
+                        }
+                        amostra_janelas += profile.sample_windows;
+                        amostra_instr += profile.sample_instr;
+                        amostra_overhead += profile.sample_overhead_pct() * ms[4];
+                        if profile.sample_freq_hz > 0 {
+                            amostra_freq_mhz = profile.sample_freq_hz as f64 / 1e6;
+                        }
+                    }
                 } else {
                     parts[1] += core_ms;
                 }
@@ -1185,6 +1205,7 @@ pub(super) fn run_game(mut app: App, sdl: &mut Sdl, opts: &PlayOptions) -> Resul
         }
         if perf_file.is_some() {
             perf_samples.push(work_ms);
+            perf_audio_filas.push(perf_audio_ms);
             let now_frame = Instant::now();
             if let Some(prev) = last_frame_at {
                 let real_ms = now_frame.duration_since(prev).as_secs_f64() * 1000.0;
@@ -1217,6 +1238,10 @@ pub(super) fn run_game(mut app: App, sdl: &mut Sdl, opts: &PlayOptions) -> Resul
                     perf_real.iter().sum::<f64>() / perf_real.len() as f64
                 };
                 let real_max = perf_real.iter().copied().fold(0.0f64, f64::max);
+                let mut filas = perf_audio_filas.clone();
+                filas.sort_by(|a, b| a.partial_cmp(b).unwrap());
+                let fila_min = filas.first().copied().unwrap_or(0.0);
+                let fila_med = filas.get(filas.len() / 2).copied().unwrap_or(0.0);
                 perf_block += 1;
                 let mut means = parts;
                 for v in &mut means { *v /= perf_samples.len() as f64; }
@@ -1233,7 +1258,7 @@ pub(super) fn run_game(mut app: App, sdl: &mut Sdl, opts: &PlayOptions) -> Resul
                     let cpu_mhz = sys.cpu_mhz.map(|v| v.to_string()).unwrap_or_default();
                     if let Err(e) = writeln!(
                         f,
-                        "{},{:?},{:.1},{:.3},{:.3},{:.3},{},{},{:.3},{:.3},{},{},{:.1},{},{:.3},{:.2},{},{:.4},{:.4},{:.4},{:.4},{:.4},{:.4},{:.4},{:.4},{:.4},{:.4},{:.4},{},{counters},{bateria},{temperatura},{cpu_mhz},{peak},{},{},{},{},{auto_pulados},{turbo_pulados},{},{},{},{},{ritmo:.4},{:08X},{:08X},{:08X},{auto_quadros},{},{:08X},{:08X},{}",
+                        "{},{:?},{:.1},{:.3},{:.3},{:.3},{},{},{:.3},{:.3},{},{},{:.1},{},{:.3},{:.2},{},{:.4},{:.4},{:.4},{:.4},{:.4},{:.4},{:.4},{:.4},{:.4},{:.4},{:.4},{},{counters},{bateria},{temperatura},{cpu_mhz},{peak},{},{},{},{},{auto_pulados},{turbo_pulados},{},{},{},{},{ritmo:.4},{:08X},{:08X},{:08X},{auto_quadros},{},{:08X},{:08X},{},{},{:.1},{:.1},{},{},{:.4},{:.4},{:.4},{:.4},{:.4},{:.2},{:.1}",
                         perf_block,
                         app.kind,
                         1000.0 / avg.max(0.001),
@@ -1255,7 +1280,15 @@ pub(super) fn run_game(mut app: App, sdl: &mut Sdl, opts: &PlayOptions) -> Resul
                         if cfg!(feature = "bus-agrupado") { "agrupado" } else { "normal" },
                         crate::sysinfo::cpu_policy_csv(std::path::Path::new("/")),
                         app.settings.frameskip.label(), espera[0], espera[1], espera[2], espera[4], pcs[0], pcs[1], pcs[2],
-                        espera[3], pcs[3], pcs[4], option_env!("CAPI_PGO").unwrap_or("0")
+                        espera[3], pcs[3], pcs[4], option_env!("CAPI_PGO").unwrap_or("0"), app.settings.audio_latency_ms, fila_min, fila_med,
+                        amostra_janelas, amostra_instr,
+                        amostra[0] / perf_samples.len() as f64,
+                        amostra[1] / perf_samples.len() as f64,
+                        amostra[2] / perf_samples.len() as f64,
+                        amostra[3] / perf_samples.len() as f64,
+                        amostra[4] / perf_samples.len() as f64,
+                        if amostra[4] > 0.0 { amostra_overhead / amostra[4] } else { 0.0 },
+                        amostra_freq_mhz
                     ).and_then(|_| f.flush()) {
                         eprintln!("perf-log interrompido: {e}");
                         perf_file = None;
@@ -1264,8 +1297,13 @@ pub(super) fn run_game(mut app: App, sdl: &mut Sdl, opts: &PlayOptions) -> Resul
                 }
                 playing = 0;
                 parts.fill(0.0);
+                amostra.fill(0.0);
+                amostra_janelas = 0;
+                amostra_instr = 0;
+                amostra_overhead = 0.0;
                 counts.fill(0);
                 perf_samples.clear();
+                perf_audio_filas.clear();
                 perf_real.clear();
                 perf_hitches = 0;
                 perf_underruns = 0;
