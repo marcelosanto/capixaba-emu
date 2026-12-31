@@ -1,5 +1,10 @@
 # Novidades do Capixaba Emu
 
+## 0.21.1 — 2026-12-31
+
+- Organização interna do app Android/desktop: código quebrado em componentes (biblioteca, telas, painéis, sessão e controles), sem mudar jogos, saves ou ajustes.
+- Áudio do desktop sem código inseguro no anel de amostras e comentários do código enxutos, pra facilitar a manutenção.
+
 ## 0.21.0 — 2026-12-31
 
 - Menu do R36S enxuto: cada aba abre só com o essencial e o restante fica atrás de Avançado, sem remover nenhum ajuste.
