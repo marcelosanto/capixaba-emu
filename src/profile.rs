@@ -1,14 +1,13 @@
-//! Medição opcional por blocos (tasks 39, 51, 52).
+//! Medição opcional por blocos.
 //! Desligado: `begin` é só um teste de bool e `end` um teste de Option —
 //! nenhum relógio do host é consultado fora do --perf-log.
 //! Ligado: um Instant por chamada de subsistema (PPU por scanline,
 //! som a cada 512 ciclos, timers/DMA por evento), nunca por instrução.
-//! CPU/barramento/IRQ são separados por contadores de ciclos (51):
+//! CPU/barramento/IRQ são separados por contadores de ciclos:
 //! o frontend reparte o resíduo do core proporcionalmente aos ciclos
 //! de barramento e de entrada de IRQ registrados aqui.
 //!
-//! Item A do lote pré-JIT (0.20.8-b): amostragem real CPU × bus, só
-//! com dev-tools. Janelas de 64 instruções a cada 4096 (caminho
+//! Amostragem real CPU × bus, só com dev-tools. Janelas de 64 instruções a cada 4096 (caminho
 //! rápido do slice) são cronometradas com o relógio do host
 //! (cntvct no AArch64, rdtsc no x86_64): dentro da janela, fetch,
 //! leitura e escrita de dados acumulam tempo próprio nos wrappers
@@ -18,7 +17,7 @@
 //! calibrado e descontado em `sample_ms`.
 use std::time::Instant;
 
-/// Baldes da amostragem do item A.
+/// Baldes da amostragem CPU × bus.
 #[allow(dead_code)]
 pub(crate) const SAMPLE_FETCH: usize = 0;
 #[allow(dead_code)]
@@ -50,7 +49,7 @@ pub struct CoreProfile {
     pub obj_ns: u64,
     /// Tempo aninhado já contabilizado (ex.: DMA de FIFO dentro do
     /// timer), pra o nível externo não contar duas vezes. Antes isso
-    /// somava o array inteiro em cada begin/end (task 52).
+    /// somava o array inteiro em cada begin/end.
     nested_ns: u64,
     /// Contadores da task 51 (só avançam com o profiler ligado).
     pub total_cycles: u64,
@@ -82,7 +81,7 @@ pub struct CoreProfile {
     pub idle_grouped_cycles: u64,
     #[cfg(feature = "dev-tools")]
     pub idle_rejects: [u64; 6],
-    /// Amostragem CPU × bus (item A): ticks acumulados por balde
+    /// Amostragem CPU × bus: ticks acumulados por balde
     /// (fetch/leitura/escrita/passo inteiro) nas janelas amostradas.
     #[cfg(feature = "dev-tools")]
     pub sample_ticks: [u64; 4],
@@ -319,6 +318,11 @@ impl CoreProfile {
 /// Relógio de amostragem: cntvct no AArch64 (R36S), rdtsc no x86_64
 /// (só pra testar a lógica na VM; número de VM não vale pro
 /// aparelho), nanos de Instant no resto.
+///
+/// SAFETY: leitura de registrador de contador (cntvct/cntfrq/rdtsc),
+/// sem memória nem efeito colateral; só existe com dev-tools, fora
+/// da build de release. Instant custaria mais por leitura e
+/// poluiria a medição que isto existe pra fazer.
 #[cfg(all(feature = "dev-tools", target_arch = "aarch64"))]
 #[inline]
 fn sample_now() -> u64 {

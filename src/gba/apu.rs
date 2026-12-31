@@ -170,7 +170,7 @@ impl Sound {
 
     /// Ligar o length num passo ímpar do frame sequencer (o próximo
     /// passo não clocka length) clocka o length na hora — quirk do
-    /// hardware, igual ao APU GB (task 21).
+    /// hardware, igual ao APU GB.
     pub(super) fn set_len_enable(&mut self, ch: usize, enable: bool, trigger: bool) {
         if enable && !self.len_enable[ch] && self.frame_seq_step % 2 == 1 {
             let (len, enabled) = match ch {

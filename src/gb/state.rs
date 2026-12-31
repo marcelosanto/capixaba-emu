@@ -92,7 +92,7 @@ impl Gb {
             self.rtc_cycle_acc = r.u32().unwrap() % 4_194_304;
             self.rtc_latch_prev = r.take(1).unwrap()[0];
             self.apu.set_sample_phase(r.u32().unwrap());
-            // TIM1 opcional: estado antigo termina aqui (task 36).
+            // TIM1 opcional: estado antigo termina aqui.
             self.ime_delay = 0;
             self.halt_bug = false;
             self.stat_int_line = false;

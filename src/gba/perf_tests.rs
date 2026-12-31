@@ -52,7 +52,7 @@ fn opaque_row_matches_full_compositor() {
 
 #[test]
 fn janela_tudo_visivel_equivale_sem_janela() {
-    // Compositor de 6 vagas fixas (pré-0.20): WIN0 cobrindo a linha
+    // Compositor de 6 vagas fixas: WIN0 cobrindo a linha
     // com tudo visível (inclusive wrap x1>x2) tem que dar a mesma
     // imagem do caminho sem janela; WINOUT escondendo BG0 revela o
     // backdrop atrás dele.
@@ -238,7 +238,7 @@ fn text_tiles_match_pixel_reference_across_wrap_flip_and_mosaic() {
     }
 }
 
-/// Bench manual (0.18.4): cargo test --release bench_hot_paths -- --ignored --nocapture
+/// Bench manual: cargo test --release bench_hot_paths -- --ignored --nocapture
 #[test]
 #[ignore]
 fn bench_hot_paths() {

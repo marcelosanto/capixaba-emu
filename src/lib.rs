@@ -24,7 +24,7 @@ pub mod apu;
 pub mod gb;
 pub mod gba;
 
-/// Deslocamento do fuso horário local do sistema em segundos (task 37).
+/// Deslocamento do fuso horário local do sistema em segundos.
 /// Usa localtime_r da libc (respeita TZ e /etc/localtime, inclusive
 /// horário de verão); sem libc utilizável, cai para UTC-3.
 pub fn local_offset_secs() -> i64 {
@@ -60,6 +60,8 @@ pub fn local_offset_secs() -> i64 {
             daylight_bias: 0,
         };
         // 0 desconhecido, 1 horário padrão, 2 horário de verão.
+        // SAFETY: info é uma TimeZoneInformation válida e exclusiva;
+        // a API só escreve nela.
         let kind = unsafe { GetTimeZoneInformation(&mut info) };
         if kind <= 2 {
             let extra = if kind == 2 { info.daylight_bias } else { info.standard_bias };
@@ -85,6 +87,8 @@ pub fn local_offset_secs() -> i64 {
         .map(|d| d.as_secs() as i64)
         .unwrap_or(0);
     let mut tm = Tm { sec:0,min:0,hour:0,mday:0,mon:0,year:0,wday:0,yday:0,isdst:0,gmtoff:0,zone:std::ptr::null() };
+    // SAFETY: now/tm válidos e exclusivos; localtime_r só lê now e
+    // escreve em tm (variante reentrante, sem estado global).
     let ok = unsafe { !localtime_r(&now, &mut tm).is_null() };
     if ok && (-12*3600..=14*3600).contains(&tm.gmtoff) { tm.gmtoff } else { -3*3600 }
     }
@@ -109,7 +113,7 @@ pub struct Input {
 pub trait System {
     fn profile(&mut self) -> Option<&mut CoreProfile> { None }
     fn run_frame(&mut self);
-    /// Frameskip (0.15.0): roda o quadro inteiro (CPU, timers, DMA,
+    /// Frameskip: roda o quadro inteiro (CPU, timers, DMA,
     /// IRQ, áudio) pulando só a renderização da PPU. O framebuffer
     /// mantém a imagem anterior. Padrão: ignora o pedido.
     fn run_frame_skip_render(&mut self, skip_render: bool) {
@@ -238,7 +242,7 @@ pub fn fingerprint(bytes: &[u8]) -> u64 {
 
 /// Hash de integridade do selo, por palavra de 8 bytes: o FNV
 /// byte a byte custava ~0,4 ms num estado GBA de 430 KB e o
-/// rewind (task 85) captura a cada 30 quadros. Só detecta
+/// rewind captura a cada 30 quadros. Só detecta
 /// corrupção acidental, como o FNV.
 fn seal_hash(bytes: &[u8]) -> u64 {
     let mut h = 0xcbf29ce484222325u64;

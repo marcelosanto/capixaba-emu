@@ -755,7 +755,7 @@ fn eeprom_does_not_shadow_rom_or_truncate_legacy_data() {
     eeprom_transfer(&mut b, &[1, 1, 0, 0, 0, 0, 0, 0, 0]);
     assert_eq!(b.save[777], 33);
     // ROM >16 MiB com dado real além (tradução expandida): janela
-    // em todo 0x0D mesmo assim (0.19.6) — a biblioteca do jogo usa
+    // em todo 0x0D mesmo assim — a biblioteca do jogo usa
     // 0x0D000000 e o topo 0x0DFFFF00 continua valendo.
     let mut big = vec![0xFFu8; 0x100_0001];
     big[..11].copy_from_slice(b"EEPROM_V122");

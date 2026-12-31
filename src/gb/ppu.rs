@@ -5,7 +5,7 @@ use super::*;
 // ---------- PPU, timer e frame ----------
 impl Gb {
     /// Sinal do timer: TAC ligado E bit selecionado do DIV em 1.
-    /// TIMA incrementa na borda de descida desse sinal (task 21) —
+    /// TIMA incrementa na borda de descida desse sinal —
     /// é isso que faz escrita em DIV/TAC gerar incremento espúrio,
     /// como no hardware (e nos testes de timer do Blargg/mooneye).
     pub(super) fn timer_signal(&self) -> bool {

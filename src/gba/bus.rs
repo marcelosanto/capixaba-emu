@@ -22,7 +22,7 @@ pub(super) fn eeprom_fixo_8k(rom: &[u8]) -> bool {
     // BZM = Minish Cap; AZL = A Link to the Past & Four Swords;
     // U3I = Boktai. Todos EEPROM de 8 KiB; tradução pode apagar a
     // string EEPROM_V da ROM e expandir o tamanho, então o código
-    // do cartucho decide tipo/tamanho/janela (0.19.6). U3I entrou
+    // do cartucho decide tipo/tamanho/janela. U3I entrou
     // na 0.20.7 do GitHub: sem ele a leitura do save após reiniciar
     // caía na validação estrita do bit de preenchimento.
     matches!(
@@ -133,7 +133,7 @@ impl Rtc {
         let solar_present = rom
             .get(0xAC..0xB0)
             .is_some_and(|code| SOLAR_GAME_CODES.iter().any(|c| *c == code));
-        // Relógio inicial no fuso local do sistema (task 37).
+        // Relógio inicial no fuso local do sistema.
         let secs = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_secs() as i64)
@@ -432,7 +432,7 @@ pub struct Bus {
     // Ciclos desde a última sincronização e prazo absoluto relativo a ela.
     pub(super) timer_pending: u32,
     pub(super) timer_deadline: u32,
-    /// Ciclos de barramento (waitstates) acumulados no passo atual (task 18).
+    /// Ciclos de barramento (waitstates) acumulados no passo atual.
     pub(super) access_cycles: u32,
     /// Ciclos gastos por DMA: a CPU fica parada (contenção básica).
     pub(super) dma_cycles: u32,
@@ -448,16 +448,16 @@ pub struct Bus {
     pub(super) prefetch_halfwords: u8,
     pub(super) halted: bool,
     pub(super) prefetch_on: bool,
-    /// IRQ pendente cacheado (task 46): IE & IF & IME sem reler o IO
+    /// IRQ pendente cacheado: IE & IF & IME sem reler o IO
     /// a cada instrução. Atualizado em escrita 0x200/0x202/0x208 e
     /// em request_irq; recalculado ao restaurar estado.
     pub(super) irq_pending_cached: bool,
-    /// WAITCNT decodificado (task 46): custo de halfword ROM por região
+    /// WAITCNT decodificado: custo de halfword ROM por região
     /// [WS0/WS1/WS2][não-sequencial/sequencial], SRAM e prefetch ligado.
     /// Recalculado só na escrita em 0x204, não a cada acesso.
     pub(super) rom_half_cost: [[u32; 2]; 3],
     pub(super) profile: crate::CoreProfile,
-    /// Page table de leitura (0.19.6): por região (addr>>24),
+    /// Page table de leitura: por região (addr>>24),
     /// ponteiro base + máscara + custo — leitura de dados sem
     /// match de região nem bounds check. Ponteiros são das
     /// alocações Box/Arc do próprio Bus (estáveis ao mover o
@@ -501,19 +501,19 @@ pub struct Bus {
     pub(super) key_state: u16,
     pub(super) bg_ref: [[i32; 2]; 2],
     pub(super) sound: Sound,
-    /// Cache de paleta já convertida pra RGB888 (task 09).
+    /// Cache de paleta já convertida pra RGB888.
     pub(super) palette_cache: Box<[u32; 512]>,
     pub(super) rtc: Rtc,
-    /// Lista de OBJ ativos parseada uma vez por mudança de OAM (task 50).
+    /// Lista de OBJ ativos parseada uma vez por mudança de OAM.
     pub(super) obj_list: Vec<ObjEntry>,
     pub(super) obj_list_dirty: bool,
     /// Algum OBJ semitransparente (mode 1) na lista: decide se o
     /// compositor precisa da segunda camada mesmo sem janela.
     pub(super) obj_has_semi: bool,
     /// Algum OBJ de janela (mode 2): só então o compositor de janela
-    /// precisa do caminho completo N=6 (item 6).
+    /// precisa do caminho completo N=6.
     pub(super) obj_has_window: bool,
-    /// Índices de OBJ por scanline (0.19.5, item 6 — Hobbit com PPU
+    /// Índices de OBJ por scanline (Hobbit com PPU
     /// de 7,7 ms/quadro): sem isto cada uma das 160 linhas varria os
     /// 128 OBJ pra achar os da linha. OBJ com mosaico fica em lista
     /// à parte (a linha amostrada depende do mosaico vigente) e é
@@ -538,6 +538,13 @@ pub struct Bus {
 
 /// Página de leitura: kind 0=lento/geral, 1=direto (ptr+máscara),
 /// 2=VRAM (offset não-linear), 3=ROM (custo WAITCNT + limite).
+///
+/// SAFETY (derefs da page table em read8/16/32): ptr é base de
+/// alocação Box/Arc do próprio Bus, montada em refresh_read_pages
+/// e estável enquanto o Bus vive (trocar a ROM chama refresh);
+/// kind 1 mascara o offset pro tamanho exato da região, kind 2
+/// usa vram_offset (< 96K) e kind 3 confere off+largura <=
+/// rom.len() antes de ler. Nenhum outro lugar monta ReadPage.
 #[derive(Clone, Copy)]
 pub(super) struct ReadPage {
     pub(super) ptr: usize,
@@ -573,7 +580,7 @@ pub(super) const THUMB_LUT: [u8; 256] = [
     15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15,
 ];
 
-/// OBJ já parseado pra scanline (task 50): evita reler/redecodificar os
+/// OBJ já parseado pra scanline: evita reler/redecodificar os
 /// 128 atributos a cada uma das 160 linhas quando a OAM não mudou.
 #[derive(Clone, Copy)]
 pub(super) struct ObjEntry {
@@ -719,7 +726,7 @@ impl Bus {
         self.refresh_irq_pending();
     }
 
-    /// Decodifica o WAITCNT uma vez por escrita (task 46).
+    /// Decodifica o WAITCNT uma vez por escrita.
     pub(super) fn refresh_waitcnt(&mut self) {
         let w = self.io16(0x204) as u32;
         let first = [4u32, 3, 2, 8];
@@ -780,7 +787,7 @@ impl Bus {
         self.irq_pending_cached
     }
 
-    /// Custo em ciclos de um acesso ao barramento (tasks 18/46/49).
+    /// Custo em ciclos de um acesso ao barramento.
     /// Regiões internas: IWRAM/IO/OAM 1 ciclo; EWRAM 3 (16 bits) ou 6
     /// (32 bits, barramento de 16); palette/VRAM 1, ou 2 em 32 bits.
     /// ROM/SRAM usam a tabela do WAITCNT já decodificada em
@@ -814,7 +821,7 @@ impl Bus {
         self.account(addr, cost, (0x08..=0x0D).contains(&(addr >> 24)));
     }
 
-    /// Contabiliza um acesso já decodificado (0.15.0): os caminhos
+    /// Contabiliza um acesso já decodificado: os caminhos
     /// quentes de leitura/escrita fundem cobrança + acesso num único
     /// match de região, sem repetir a decodificação em access_cost,
     /// note_write e *_inner. Custo, last_access, profiler e prefetch
@@ -825,7 +832,7 @@ impl Bus {
         self.last_access = addr;
         if self.profile.enabled {
             // LOG desligado é o regime normal: caminho frio fora do
-            // corpo quente (item 3, custo por acesso IWRAM/ROM).
+            // corpo quente (custo por acesso IWRAM/ROM).
             std::hint::cold_path();
             self.profile.count_region(addr, 1);
             self.profile.bus_accesses += 1;
@@ -844,7 +851,7 @@ impl Bus {
         }
     }
 
-    /// Custo de halfword em ROM pela tabela WAITCNT (0.15.0), com
+    /// Custo de halfword em ROM pela tabela WAITCNT, com
     /// sequencial detectado pelo último acesso — mesmo cálculo de
     /// access_cost, sem o match de região.
     #[inline]
@@ -890,7 +897,7 @@ impl Bus {
 
     #[inline(always)]
     fn charge_external_fetch(&mut self, addr: u32, width: u32) {
-        // 0.19.5 (item 2): fetch sequencial em ROM é o dominante
+        // 0.19.5: fetch sequencial em ROM é o dominante
         // (Thumb 64-78 mil/quadro). Buffer de prefetch começando
         // exatamente aqui: custo 1, avança sem divisão/fim de buffer.
         // Sem prefetch e sequencial: custo S direto da região.
@@ -964,7 +971,7 @@ impl Bus {
         if addr >> 24 == 7 { self.obj_list_dirty = true; }
     }
 
-    /// Amostragem CPU × bus (item A, só dev-tools): cronometra o
+    /// Amostragem CPU × bus (só dev-tools): cronometra o
     /// acesso quando ele cai numa janela amostrada; fora dela é um
     /// teste de bool, e sem dev-tools o wrapper some no inline.
     #[inline(always)]
@@ -1105,7 +1112,7 @@ impl Bus {
         if self.profile.enabled {
             self.profile.observe_read(self.current_pc, addr, 1);
         }
-        // Page table (0.19.6): região -> ponteiro+máscara+custo.
+        // Page table: região -> ponteiro+máscara+custo.
         if addr >> 24 < 16 {
             let page = self.read_pages[(addr >> 24) as usize];
             if page.kind == 1 {
@@ -1217,7 +1224,7 @@ impl Bus {
     }
 
     pub(super) fn read16_inner(&mut self, addr: u32) -> u16 {
-        // Caminho rápido direto nas fatias (task 09), sem 2x read8.
+        // Caminho rápido direto nas fatias, sem 2x read8.
         match addr >> 24 {
             0x02 => return read_u16_at(&*self.ewram, (addr as usize) & 0x3_FFFE),
             0x03 => return read_u16_at(&*self.iwram, (addr as usize) & 0x7FFE),
@@ -1543,7 +1550,7 @@ impl Bus {
     fn write32_impl(&mut self, addr: u32, val: u32) {
         #[cfg(feature = "dev-tools")]
         if self.profile.enabled { self.profile.break_poll(); }
-        // Caminho quente fundido (0.15.0) pra RAM/ROM.
+        // Caminho quente fundido pra RAM/ROM.
         let a = addr & !3;
         match a >> 24 {
             0x02 => {
@@ -1651,7 +1658,7 @@ impl Bus {
         }
     }
 
-    /// Cópia em bloco pro CpuSet/CpuFastSet (task 49): mesmo resultado
+    /// Cópia em bloco pro CpuSet/CpuFastSet: mesmo resultado
     /// e mesma cobrança de ciclos da sequência read/write, sem passar
     /// pelo match de região a cada elemento. Só regiões sem efeito
     /// colateral: fonte ROM/EWRAM/IWRAM, destino EWRAM/IWRAM/VRAM/
@@ -1846,11 +1853,14 @@ impl Bus {
     }
 }
 
-/// Leitura direta de região fixa com máscara (task 49): o offset já
+/// Leitura/escrita direta de região fixa com máscara: o offset já
 /// vem mascarado pro tamanho da região, então dispensa bounds check e
-/// montagem byte a byte. `off + largura <= len` é garantido pela
-/// máscara de cada região (EWRAM 256K, IWRAM 32K, palette/OAM 1K,
-/// VRAM via vram_offset alinhado).
+/// montagem byte a byte.
+///
+/// SAFETY: todo chamador garante `off + largura <= len` pela máscara
+/// da região (EWRAM 256K, IWRAM 32K, palette/OAM 1K, VRAM via
+/// vram_offset alinhado; ROM confere o limite antes). Trocar por
+/// from_le_bytes poria bounds check no fetch/leitura quente.
 #[inline]
 pub(super) fn read_u16_at(mem: &[u8], off: usize) -> u16 {
     debug_assert!(off + 2 <= mem.len());
@@ -1994,7 +2004,7 @@ impl Bus {
                 self.refresh_irq_pending();
             }
             0x204 => {
-                // WAITCNT: decodifica uma vez (task 46)
+                // WAITCNT: decodifica uma vez
                 self.set_io16(off, val);
                 self.refresh_waitcnt();
             }

@@ -187,7 +187,7 @@ impl Bus {
         );
         out.extend_from_slice(&s.wave_ram);
         out.extend(s.ds_current.map(|x| x as u8));
-        // Extensão PSG fiel (0.7.0): estado interno que o formato antigo
+        // Extensão PSG fiel: estado interno que o formato antigo
         // não tinha. Estados antigos terminam antes daqui e continuam
         // legíveis (a leitura só entra se sobrarem bytes).
         out.extend_from_slice(b"PSG1");
@@ -210,13 +210,13 @@ impl Bus {
         }
         words!(s.duty_pos[0], s.duty_pos[1]);
         out.extend_from_slice(&s.wave_ram_b);
-        // Extensão RTC1 (0.8.0): GPIO/RTC S-3511A.
+        // Extensão RTC1: GPIO/RTC S-3511A.
         out.extend_from_slice(b"RTC1");
         let r = &self.rtc;
         words!(r.data, r.direction, r.control, r.status, r.cycle_acc);
         out.extend_from_slice(&r.datetime);
         out.extend_from_slice(&r.alarm);
-        // Extensão TIM1 (0.11.0, task 36): temporização do barramento.
+        // Extensão TIM1: temporização do barramento.
         out.extend_from_slice(b"TIM1");
         words!(
             self.last_access,
@@ -322,7 +322,7 @@ impl Bus {
         s.wave_ram.copy_from_slice(r.take(16)?);
         s.ds_current = [r.take(1)?[0] as i8, r.take(1)?[0] as i8];
         if r.remaining() > 0 {
-            // Extensão PSG1 (0.7.0+); estado antigo acaba aqui.
+            // Extensão PSG1; estado antigo acaba aqui.
             if r.take(4)? != b"PSG1" {
                 return None;
             }
@@ -348,7 +348,7 @@ impl Bus {
             s.duty_pos[1] = word!(7);
             s.wave_ram_b.copy_from_slice(r.take(16)?);
             if r.remaining() > 0 {
-                // Extensão RTC1 (0.8.0+); estado 0.7.0 acaba aqui.
+                // Extensão RTC1; estado 0.7.0 acaba aqui.
                 if r.take(4)? != b"RTC1" {
                     return None;
                 }

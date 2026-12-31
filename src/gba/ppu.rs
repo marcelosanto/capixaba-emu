@@ -6,17 +6,16 @@ pub(super) fn palette_color(bus: &Bus, index: usize) -> u32 {
     pal(bus, index & 0x1FF)
 }
 
-/// Paleta sem bounds check (item 6): todo chamador prova idx < 512
-/// (byte de tile, 256+byte, base de paleta 16 cores + nibble).
+/// Paleta: a máscara prova idx < 512 pro compilador, que dispensa
+/// o bounds check sem precisar de get_unchecked.
 #[inline(always)]
 fn pal(bus: &Bus, idx: usize) -> u32 {
-    debug_assert!(idx < 512);
-    unsafe { *bus.palette_cache.get_unchecked(idx) }
+    bus.palette_cache[idx & 0x1FF]
 }
 
 pub(super) fn blend_colors(a: u32, b: u32, eva: u32, evb: u32) -> u32 {
     if eva + evb <= 16 {
-        // SWAR (task 12): R+B num u32, G noutro. A soma por canal é
+        // SWAR: R+B num u32, G noutro. A soma por canal é
         // <= 255*16, o resultado é <= 255 (sem clamp) e o spill de
         // B/G cai em bits que a máscara descarta após o >>4 —
         // idêntico ao escalar abaixo (verificado exaustivo por canal).
@@ -54,7 +53,7 @@ pub(super) fn brightness(color: u32, evy: u32, brighten: bool) -> u32 {
 /// sem bool/padding implícito — a inicialização das 6 vagas por
 /// pixel do caminho janela/blending vira memset, em vez da
 /// escrita elemento a elemento que custava ~4x a PPU densa
-/// comum justamente nas intros/diálogos (pré-0.20).
+/// comum justamente nas intros/diálogos.
 #[derive(Clone, Copy)]
 pub(super) struct Pixel {
     color: u32,
@@ -310,7 +309,7 @@ pub(super) fn render_scanline(bus: &mut Bus, y: usize, fb: &mut [u32]) {
 
     for x in 0..WIDTH {
         let ctrl_bits: u8 = ctrl_of(x, obj_window_mask[x]);
-        // Topo e segundo visíveis conforme a janela (task 19): as
+        // Topo e segundo visíveis conforme a janela: as
         // vagas são fixas por camada (0-3 BG, 4 OBJ, 5 backdrop),
         // então a seleção varre as 6 pela chave de prioridade —
         // chaves são únicas entre camadas, sem empate. Esconder as
@@ -380,7 +379,7 @@ pub(super) fn compose_layers<const N: usize>(bus: &mut Bus, y: usize, dispcnt: u
         }
         // Janela conhecida antes de compor (sem WINOBJ ativo): camada
         // escondida nem entra — topo/segundo já nascem visíveis e o
-        // caminho N=6 vira N=2 (item 6, Hobbit). Backdrop sempre passa.
+        // caminho N=6 vira N=2 (Hobbit). Backdrop sempre passa.
         if let Some(ctrl) = ctrl_filter {
             if p.layer() != 5 && ctrl[x] & (1 << p.layer()) == 0 { return; }
         }
@@ -670,7 +669,9 @@ pub(super) fn render_affine_scanline<const N: usize>(
     let mut fx = bus.bg_ref[bg - 2][0];
     let mut fy = bus.bg_ref[bg - 2][1];
     let mut cached_tile = usize::MAX;
-    let mut tile_off = 0usize;
+    // Tile cacheado como fatia de 64 bytes: índice por pixel
+    // ((py&7)*8 + (px&7) <= 63) dispensa bounds check.
+    let mut tile_bytes: &[u8; 64] = &[0; 64];
     for x in 0..WIDTH {
         // mosaic afim: amostra a coluna do bloco (aproximação igual à
         // anterior, que amostava sample_x na fórmula)
@@ -695,9 +696,12 @@ pub(super) fn render_affine_scanline<const N: usize>(
         if tile_idx != cached_tile {
             cached_tile = tile_idx;
             let tile = bus.vram[screen_base + tile_idx] as usize;
-            tile_off = char_base + tile * 64;
+            // char_base <= 0xC000 e tile*64 <= 0x3FC0: sempre dentro
+            // dos 96K de VRAM.
+            let tile_off = char_base + tile * 64;
+            tile_bytes = bus.vram[tile_off..tile_off + 64].try_into().unwrap();
         }
-        let idx = unsafe { *bus.vram.get_unchecked(tile_off + (py as usize & 7) * 8 + (px as usize & 7)) } as usize;
+        let idx = tile_bytes[(py as usize & 7) * 8 + (px as usize & 7)] as usize;
         if idx != 0 {
             put(layers, x, pal(bus, idx));
         }
@@ -721,7 +725,7 @@ pub(super) fn obj_size(shape: u16, size: u16) -> (usize, usize) {
     }
 }
 
-/// Reparseia os 128 OBJ uma vez por mudança de OAM (task 50).
+/// Reparseia os 128 OBJ uma vez por mudança de OAM.
 /// Desabilitados e modo proibido ficam fora; a ordem de OAM (que
 /// decide orçamento e empate) é preservada.
 pub(super) fn rebuild_obj_list(bus: &mut Bus) {
@@ -799,10 +803,10 @@ pub(super) fn render_obj_scanline<const N: usize>(
     let one_dim = dispcnt & 0x0040 != 0;
     let mode = dispcnt & 7;
     let obj_base = if mode >= 3 { 0x1_4000 } else { 0x1_0000 };
-    // Limite de OBJ por scanline (task 19): ~1210 ciclos de avaliação
+    // Limite de OBJ por scanline: ~1210 ciclos de avaliação
     // por linha (954 no HBlank forçado); coluna custa 1, afim custa 2.
     let mut obj_budget: i32 = if dispcnt & 0x0020 != 0 { 954 } else { 1210 };
-    // OAM já foi decodificada e agrupada por linha (item 6): só os
+    // OAM já foi decodificada e agrupada por linha: só os
     // OBJ desta scanline + os com mosaico, mesclados na ordem de OAM
     // (orçamento e empate idênticos à varredura completa anterior).
     let mut indices = [0u16; 128];
@@ -861,8 +865,9 @@ pub(super) fn render_obj_scanline<const N: usize>(
                 if e.color256 {
                     let row_off = tile_off + row_in_tile * 8;
                     if row_off + 8 <= bus.vram.len() {
+                        let row: &[u8; 8] = bus.vram[row_off..row_off + 8].try_into().unwrap();
                         for sxx in sx..seg_end {
-                            let v = unsafe { *bus.vram.get_unchecked(row_off + (sxx & 7)) } as usize;
+                            let v = row[sxx & 7] as usize;
                             if v != 0 {
                                 put_pixel(layers, (e.x + sxx as i32) as usize,
                                     Pixel::from_base(pixel_base, pal(bus, 256 + v)));
@@ -872,8 +877,9 @@ pub(super) fn render_obj_scanline<const N: usize>(
                 } else {
                     let row_off = tile_off + row_in_tile * 4;
                     if row_off + 4 <= bus.vram.len() {
+                        let row: &[u8; 4] = bus.vram[row_off..row_off + 4].try_into().unwrap();
                         for sxx in sx..seg_end {
-                            let byte = unsafe { *bus.vram.get_unchecked(row_off + ((sxx & 7) >> 1)) };
+                            let byte = row[(sxx & 7) >> 1];
                             let nib = if sxx & 1 == 0 { byte & 0xF } else { byte >> 4 };
                             if nib != 0 {
                                 put_pixel(layers, (e.x + sxx as i32) as usize,
@@ -887,7 +893,7 @@ pub(super) fn render_obj_scanline<const N: usize>(
             continue;
         }
         if !e.affine {
-            // Caminho comum (task 50): linha de tile fixa, sem divisão
+            // Caminho comum: linha de tile fixa, sem divisão
             // por pixel; offset do tile só muda a cada 8 colunas.
             let mut ty = (sample_y - e.y) as usize;
             if e.flip_y {

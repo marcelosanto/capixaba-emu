@@ -229,7 +229,7 @@ impl Cpu {
             if pending || (bus.io16(0x200) & bus.io16(0x202)) != 0 {
                 bus.halted = false;
             } else {
-                // HALT: nada muda até IRQ/timer (task 45). O orçamento
+                // HALT: nada muda até IRQ/timer. O orçamento
                 // `remaining` já vem limitado pelo run_frame à próxima
                 // fronteira de evento (HBlank/fim de linha, bloco de
                 // áudio de 512 ciclos, overflow de timer), então pular
@@ -437,7 +437,7 @@ impl Cpu {
             4 => self.exec_arm_block_transfer(bus, op, pc),
             5 => {
                 // B / BL. B pra si mesmo é loop de espera: registradores
-                // e flags não mudam, só IRQ/timer tiram daqui (task 45).
+                // e flags não mudam, só IRQ/timer tiram daqui.
                 if op & 0x0FFF_FFFF == 0x0AFF_FFFE {
                     self.regs[15] = pc;
                     return bus.idle_skip();
@@ -1951,7 +1951,7 @@ impl Cpu {
             {
                 bus.access_cycles = 0;
                 bus.current_pc = self.regs[15];
-                // Amostragem CPU × bus (item A): só dev-tools com
+                // Amostragem CPU × bus: só dev-tools com
                 // profile ligado; fora da janela é countdown+bool.
                 #[cfg(feature = "dev-tools")]
                 let sample_t0 = if PROFILE {

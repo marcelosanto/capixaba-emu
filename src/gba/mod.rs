@@ -488,7 +488,7 @@ impl System for Gba {
         let mut hblank_done = false;
         self.bus.set_io16(0x006, 0);
         while cycles < CYCLES_PER_FRAME {
-            // Execução em bloco (task 48): roda instruções seguidas até
+            // Execução em bloco: roda instruções seguidas até
             // a próxima fronteira de evento (HBlank, fim de linha,
             // overflow de timer ou bloco de áudio de 512 ciclos), sem
             // voltar ao laço do quadro a cada instrução. IRQ continua

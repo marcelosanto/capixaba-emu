@@ -57,7 +57,7 @@ impl Bus {
         let mut dst = self.dma[ch].internal_dst;
         // DMA3 transfere um bit por halfword. Só altere a capacidade
         // após receber um comando válido, preservando saves antigos com padding.
-        // Auto-detecção (0.19.6): tradução pode apagar a string
+        // Auto-detecção: tradução pode apagar a string
         // EEPROM_V e a detecção cair pra SRAM — aí toda escrita
         // em 0x0D era ignorada e o jogo nunca criava save. DMA3
         // halfword pra 0x0D com contagem de comando EEPROM
@@ -163,13 +163,13 @@ impl Bus {
                 self.dma[ch].count as u32
             };
         }
-        // Contenção: a CPU espera o DMA terminar (task 18). O custo sai
+        // Contenção: a CPU espera o DMA terminar. O custo sai
         // dos acessos reais + 2 ciclos de setup por transferência.
         let spent = self.access_cycles - cycles_before;
         self.access_cycles = cycles_before;
         self.dma_cycles += spent + 2;
         self.profile.end(stamp, crate::DMA);
-        self.clear_prefetch(); // DMA ocupa o barramento (task 38)
+        self.clear_prefetch(); // DMA ocupa o barramento
     }
 
     pub(super) fn schedule_timers(&mut self) {
@@ -184,7 +184,7 @@ impl Bus {
     }
 
     /// Quantos ciclos dá pra pular num loop de espera sem mudar o
-    /// estado observável (task 45): teto de 128 ciclos e nunca além
+    /// estado observável: teto de 128 ciclos e nunca além
     /// do próximo overflow de timer — IRQ/DMA de FIFO continuam
     /// disparando no ciclo certo; VBlank/HBlank são processados pelo
     /// run_frame ao fim do passo, com atraso máximo do teto.
@@ -298,7 +298,7 @@ impl Bus {
     }
 
     pub(super) fn step_timers(&mut self, cycles: u32) {
-        // Caminho rápido: nenhum timer ligado (task 09).
+        // Caminho rápido: nenhum timer ligado.
         if self.timers.iter().all(|t| t.control & 0x80 == 0) {
             return;
         }

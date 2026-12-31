@@ -195,7 +195,7 @@ impl System for Gb {
         out.extend_from_slice(&self.rtc_cycle_acc.to_le_bytes());
         out.push(self.rtc_latch_prev);
         out.extend_from_slice(&self.apu.sample_phase().to_le_bytes());
-        // Extensão TIM1 (0.11.0, task 36): temporização que faltava.
+        // Extensão TIM1: temporização que faltava.
         out.extend_from_slice(b"TIM1");
         out.push(self.ime_delay);
         out.push(self.halt_bug as u8);

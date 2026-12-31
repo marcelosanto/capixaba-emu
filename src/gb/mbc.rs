@@ -97,7 +97,7 @@ impl Gb {
                     .duration_since(std::time::UNIX_EPOCH)
                     .map(|d| d.as_secs())
                     .unwrap_or(0);
-                // Fuso local do sistema (task 37), não mais UTC-3 fixo.
+                // Fuso local do sistema, não mais UTC-3 fixo.
                 let local = (secs as i64 + crate::local_offset_secs()).rem_euclid(86400);
                 [
                     (local % 60) as u8,
